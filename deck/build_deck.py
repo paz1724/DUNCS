@@ -3588,6 +3588,8 @@ def add_doa_all_reuse_slide():
 
 
 _E150 = Path(r"C:/GitHub/DUNCS/data/simulations/results/eval_150.json")
+# The same 400-scene run scored with the OLD raw-error matching, kept for the before/after slide.
+_E150_RAW = _E150.with_name("eval_150_rawmatch.json")
 # ML-AP and DU-MFOCUSS-guarded are DROPPED from the table: measured over 120 single-source
 # scenes they are duplicate rows, not independent methods. ML-AP returns the IDENTICAL
 # estimate to ML (beamscan) and ML-2D on 100% of scenes -- at M=1 the deterministic-ML
@@ -3605,29 +3607,29 @@ _E150_METHODS = ["ML (beamscan)", "ML-2D (joint)", "MUSIC (classical)",
 _E150_OWN = {}
 _E150_READ = {
     "single": [
-        'Widening SNR to U(6,30)\u202fdB broke the tie. The methods now separate. Classical MUSIC leads clean synthetic at 1.82°/1\u202f%, then SubspaceNet-MUSIC 1.86° and DoAFormer 1.97°. ML, ML-2D, MFOCUSS and DU-MFOCUSS sit together at 2.02–2.03°. The bound is 1.78°.',
+        'Widening SNR to U(6,30)\u202fdB broke the tie. The methods now separate. Classical MUSIC leads clean synthetic at 1.82°/1\u202f%, then SubspaceNet-MUSIC 1.86° and DoAFormer 1.97°. ML, ML-2D, MFOCUSS and DU-MFOCUSS sit together at 2.02–2.03°. The median bound is 1.06°.',
         'SPICE is the outlier at 2.39°/10\u202f%. It is the only method that misses a lone source at all. Every other row holds 0–1\u202f% MD. Measured separately in the 6–12\u202fdB band, SPICE ran 16.08° against 2.2° for the rest. Its structured covariance fit collapses at low SNR.',
         "At the old 25–30\u202fdB range every cell read the same value. Only 21–28\u202f% of each method's error was its own back then. The rest was the shared noise realization. Cross-method spread is 0.07° at 24–30\u202fdB and 17.4° at 6–12\u202fdB. Low SNR is where estimators actually differ.",
     ],
     "reuse15": [
-        'Two independent sources ≥15° apart, now reaching down to 6\u202fdB. SubspaceNet-MUSIC leads Synth→Synth at 3.24°/20\u202f%. ML-2D and classical MUSIC both read 3.48°. DoAFormer is the best on detection at 4.06°/5\u202f%.',
-        'ML beamscan fails outright at 6.15°/73\u202f% MD. A 1-D scan cannot place two peaks inside one ≈50° beam. The same likelihood searched jointly fixes it: ML-2D reads 3.48°/12\u202f%.',
-        'The sparse methods struggle at this SNR. MFOCUSS 5.23°/42\u202f%, SPICE 5.08°/41\u202f%, DU-MFOCUSS 5.36°/45\u202f%. All three sit at or above the 5.80° bound. None is resolving the pair reliably.',
+        'Two independent sources ≥15° apart, now reaching down to 6\u202fdB. SubspaceNet-MUSIC leads Synth→Synth at 3.33°/16\u202f%. ML-2D reads 3.52°/12\u202f%, classical MUSIC 3.63°/23\u202f%. DoAFormer is the best on detection at 4.06°/5\u202f%.',
+        'ML beamscan fails outright at 6.26°/62\u202f% MD. A 1-D scan cannot place two peaks inside one ≈50° beam. The same likelihood searched jointly fixes it: ML-2D reads 3.52°/12\u202f%.',
+        'The classical sparse pair struggles at this SNR. MFOCUSS 5.28°/37\u202f%, SPICE 5.16°/34\u202f%, both well above the 3.42° median bound. DU-MFOCUSS separates from them at 4.73°/25\u202f%, beating the method it unfolds on both metrics.',
     ],
     "reuse25": [
-        'Widening the pair to ≥25° helps every method. Classical MUSIC 2.95°/18\u202f%, ML-2D 3.13°/8\u202f%, SubspaceNet-MUSIC 3.16°/14\u202f%. Miss-rates fall against the 15° case throughout, which is the aperture signature.',
-        "DoAFormer holds the best detection at 4.12°/7\u202f%. Its RMS is higher than MUSIC's, but it misses far fewer sources. Read RMS and MD together here.",
-        'ML beamscan still fails at 5.54°/74\u202f%. Even a 25–40° pair sits inside a single beamwidth. The three sparse methods stay at 4.6–5.1° with 32–40\u202f% MD.',
+        'Widening the pair to ≥25° helps most methods. Classical MUSIC 2.99°/16\u202f%, ML-2D 3.15°/8\u202f%, SubspaceNet-MUSIC 3.19°/12\u202f%. Five of eight miss-rates fall against the 15° case, the aperture signature. DU-MFOCUSS, DoAFormer and ML beamscan rise slightly.',
+        "DoAFormer holds the best detection at 4.13°/7\u202f%, just ahead of ML-2D at 8\u202f%. Its RMS is higher than MUSIC's, but it misses far fewer sources. Read RMS and MD together here.",
+        'ML beamscan still fails at 5.63°/68\u202f%. Even a 25–40° pair sits inside a single beamwidth. The three sparse methods stay at 4.4–4.9° with 27–36\u202f% MD.',
     ],
     "multipath15": [
-        'Coherent pairs at ρ\u202f=\u202f0.9, the decisive scenario. DoAFormer leads decisively at 2.87°/1\u202f%. SubspaceNet-MUSIC follows at 2.98°/16\u202f%. Both read below the 6.53° bound, which a biased learned estimator is allowed to do.',
-        'The classical methods collapse here. Classical MUSIC 5.23°/56\u202f%, MFOCUSS 5.66°/42\u202f%, SPICE 5.82°/50\u202f%. ML beamscan is unusable at 8.27°/92\u202f%. Coherence plus low SNR is the hardest combination in the benchmark.',
-        'DU-MFOCUSS is the disappointment at 6.66°/64\u202f%. It is worse than the MFOCUSS it unfolds. Its DataSim training loss also ran high. That is an open bug hunt, not a caption.',
+        'Coherent pairs at ρ\u202f=\u202f0.9, the decisive scenario. DoAFormer leads decisively at 2.87°/1\u202f%. SubspaceNet-MUSIC follows at 3.12°/13\u202f%. Both read below the 5.22° median bound, which a biased learned estimator is allowed to do.',
+        'The classical methods collapse here. Classical MUSIC 5.66°/49\u202f%, MFOCUSS 5.75°/38\u202f%, SPICE 6.04°/41\u202f%. ML beamscan is unusable at 8.36°/84\u202f%. Coherence plus low SNR is the hardest combination in the benchmark.',
+        'DU-MFOCUSS was the disappointment here at 6.66°/64\u202f%, worse than the MFOCUSS it unfolds. Three bugs and an SNR feature later it reads 4.13°/18\u202f% against MFOCUSS at 5.75°/38\u202f%. The miss-rate fell by more than half. See ‘DU-MFOCUSS lost to the method it unfolds’.',
     ],
     "multipath25": [
-        'Coherent pairs at 25°. DoAFormer leads at 2.78°/0\u202f%, a clean sweep on detection. Then SubspaceNet-MUSIC 3.24°/14\u202f% and ML-2D 4.02°/19\u202f%. The bound is 5.59°.',
-        "ML beamscan detects nothing at all. MD is 100\u202f% in all three columns, so its RMS is undefined and shown as ‘—’. A coherent pair merges into one lobe and the single peak clears neither source's threshold.",
-        'DU-MFOCUSS again trails the method it unfolds, 6.19°/71\u202f% against MFOCUSS at 5.41°/42\u202f%. The same regression as ≥15°. Both cells are flagged, not explained.',
+        'Coherent pairs at 25°. DoAFormer leads at 2.78°/0\u202f%, a clean sweep on detection. Then SubspaceNet-MUSIC 3.31°/13\u202f% and ML-2D 4.04°/18\u202f%. The median bound is 4.39°.',
+        "ML beamscan detects almost nothing. MD is 99\u202f% in all three columns, so its RMS rests on 1\u202f% of sources. A coherent pair merges into one lobe, and the single peak rarely clears either source's threshold.",
+        "DU-MFOCUSS now leads MFOCUSS here too, 3.84°/21\u202f% against 5.46°/41\u202f%. It was 6.19°/71\u202f% before the lp-floor fix. DU's miss-rate is lower in all 12 pair cells and ties at 0\u202f% on singles. Its RMS is lower in 13 of 15.",
     ],
 }
 
@@ -3884,8 +3886,89 @@ def add_mp_why_slide():
         ])
 
 
-def add_e150_table_slide(scen, title, subtitle):
-    """Corrected 150 MHz performance table: 8 methods + CRLB row, 3 train->test columns."""
+# Budgets for the two scoring metrics. These MUST match doa_scenes.MAP_BUDGET_DEG and
+# doa_scenes.GOSPA_C_DEG -- they are restated here rather than imported because build_deck is
+# meant to run on python-pptx + matplotlib alone, without pulling in numpy/torch.
+_E150_MAP_BUDGET_DEG = 10.0
+_E150_GOSPA_C_DEG = 10.0
+_E150_GOSPA_P = 2                       # must match doa_scenes.GOSPA_P
+# Sources per scene in each eval_150 scenario (eval_150.SCEN), for the sqrt(M) in GOSPA.
+_E150_SOURCES = {"single": 1, "reuse15": 2, "reuse25": 2, "multipath15": 2, "multipath25": 2}
+
+# slot in the stored cell -> how that one metric is named, ramped, formatted and coloured.
+# Cell layout written by deck/eval_150.py: [RMS_detected, MD%, RMS_all, MAP%, GOSPA].
+_E150_METRIC = {
+    "gospa": dict(slot=4, unit="GOSPA\u00b0", fmt="{:.2f}", lower_is_better=True, span_floor=0.05),
+    "map":   dict(slot=3, unit="MAP\u202f%",   fmt="{:.0f}", lower_is_better=False, span_floor=2.0),
+}
+
+_E150_METRIC_NOTE = {
+    "gospa": (
+        "GOSPA\u00b0 is the (c\u202f=\u202f10\u00b0, p\u202f=\u202f2, \u03b1\u202f=\u202f2) optimal-assignment cost, RMS-aggregated over the 400 scenes. "
+        "Estimates are matched to truths, each matched pair contributes its squared error, and a pair further apart "
+        "than c contributes a flat c\u1d56 instead. So an unlocated source costs a FIXED amount rather than dropping out "
+        "of the average. That is the defect it fixes: RMS could be improved by missing the hard sources. LOWER IS BETTER."
+    ),
+    "map": (
+        "MAP\u202f% is the mean angle precision. Sweep a precision budget x from 0\u00b0 to 10\u00b0, plot the share of ALL sources "
+        "located to within x\u00b0, and take the area under that curve. Equivalently, average max(0, 1 \u2212 |error| / 10\u00b0) over "
+        "every source. A source missed by 10\u00b0 or more contributes nothing, so MAP cannot be improved by missing either. "
+        "It reads as a score out of 100. HIGHER IS BETTER."
+    ),
+    "rms_md": (
+        "RMS\u00b0 is the root-mean-square of the errors over DETECTED sources, pooled across all 400 scenes. "
+        "MD% is the share of all sources that were missed. "
+        "A method that misses its hard scenes is flattered on RMS. Always read RMS and MD together."
+    ),
+}
+
+
+def _metric_read(scen, cells, cols, metric):
+    """Reading bullets generated from the data, so they cannot drift from the table above them."""
+    spec = _E150_METRIC[metric]
+    slot, low = spec["slot"], spec["lower_is_better"]
+    c0 = cols[0]
+
+    def g(m, i):
+        v = cells.get(f"{scen}|{c0}|{m}")
+        return (v[i] if v and len(v) > i and v[i] is not None else float("nan"))
+
+    def rank(i, lower):
+        bad = 1e9 if lower else -1e9
+        key = (lambda t: (t[0] if t[0] == t[0] else bad)) if lower else (lambda t: -(t[0] if t[0] == t[0] else bad))
+        return sorted(((g(m, i), m) for m in _E150_METHODS), key=key)
+
+    order = rank(slot, low)
+    rms = rank(0, True)                      # the metric this replaced
+    f = spec["fmt"].format
+    unit = "\u00b0" if metric == "gospa" else "\u202f%"
+    b1 = (f"On {c0}, {order[0][1]} leads at {f(order[0][0])}{unit}. "
+          f"Then {order[1][1]} at {f(order[1][0])}{unit} and {order[2][1]} at {f(order[2][0])}{unit}. "
+          + ("Lower is better here." if low else "Higher is better here."))
+    if rms[0][1] != order[0][1]:
+        b2 = (f"The metric change moves the winner. Old RMS crowned {rms[0][1]} at {rms[0][0]:.2f}\u00b0. "
+              f"But it missed {g(rms[0][1], 1):.0f}\u202f% of sources, which RMS never charged it for. "
+              f"{order[0][1]} wins once every source is paid for.")
+    else:
+        b2 = (f"{order[0][1]} led on the old RMS too, at {rms[0][0]:.2f}\u00b0. "
+              "So this ranking is not an artifact of the metric. "
+              "Where the two disagree, trust this one: a miss cannot hide inside it.")
+    b3 = (f"Weakest row is {order[-1][1]}, at {f(order[-1][0])}{unit}. "
+          f"Its miss-rate is {g(order[-1][1], 1):.0f}\u202f%, and this score charges it for that. "
+          "The hidden appendix shows the same cells as RMS\u00b0 / MD\u202f%.")
+    return [b1, b2, b3]
+
+
+def add_e150_table_slide(scen, title, subtitle, metric="gospa"):
+    """Corrected 150 MHz performance table: 8 methods + CRLB row, 3 train->test columns.
+
+    metric="gospa" / "map" -- one measurement per table, in the body of the deck. The cell is a
+        single number and the RAG colour is that number, so the colour needs no decoding.
+    metric="rms_md" -- the hidden appendix at the end. RMS and MD stay together there because RMS
+        alone is misleading: missing the hard sources improves it.
+
+    All three read the SAME 400 scenes and the SAME per-source errors. Only aggregation differs.
+    """
     data = _json.loads(_E150.read_text(encoding="utf-8"))
     cells = data["cells"]; cols = data["columns"]; ncol = len(cols)
     sl = add_blank(title, theme="Results", subtitle=subtitle)
@@ -3894,19 +3977,26 @@ def add_e150_table_slide(scen, title, subtitle):
     # snapshots that REPLACES their estimate. No other method gets it, and because it is the same
     # computation for both, the two agreed to 1e-3 on 90% of single-source scenes, which is what
     # made this column read identically across ten very different algorithms. The refinement is
-    # kept (it is a real part of the deployed estimator, guarded to isolated sources) but the
-    # unrefined readout is now shown beside it, so no number is misattributed. The twin is only
-    # drawn where it actually differs -- on pairs the 60-deg guard suppresses refinement and the
-    # two rows would be identical.
+    # kept (it is a real part of the deployed estimator, guarded to isolated sources); the
+    # unrefined readout is scored in eval_150_traces.npz so no number is misattributed.
     rows = [(m, False) for m in _E150_METHODS]
-    def _fin(c):                                   # finite RMS values only: a method with 100% MD
-        v = [cv(m, c)[0] for m in _E150_METHODS]   # has NO detected sources, so its RMS is undefined
-        v = [x for x in v if x == x]               # (NaN) -- exclude it from the colour normalization
-        return v or [0.0]
-    rlo = [min(_fin(c)) for c in cols]
-    rhi = [max(_fin(c)) for c in cols]
-    mlo = [min(cv(m, c)[1] for m in _E150_METHODS) for c in cols]
-    mhi = [max(cv(m, c)[1] for m in _E150_METHODS) for c in cols]
+    SINGLE = metric != "rms_md"
+    spec = _E150_METRIC.get(metric)
+
+    def _ext(i):                               # per-column (min, max) of cell slot i, NaN-safe
+        lo, hi = [], []
+        for c in cols:
+            v = [cv(m, c)[i] for m in _E150_METHODS if cv(m, c) is not None and len(cv(m, c)) > i]
+            v = [x for x in v if x == x]
+            lo.append(min(v) if v else 0.0)
+            hi.append(max(v) if v else 1.0)
+        return lo, hi
+
+    if SINGLE:
+        vlo, vhi = _ext(spec["slot"])
+    else:
+        rlo, rhi = _ext(0)                     # RMS over detected sources; NaN where nothing was
+        mlo, mhi = _ext(1)                     # ever detected, so it is excluded from the ramp
     mw = 2.95; x0 = 0.3; fw = min(2.5, (13.05 - x0 - mw) / ncol); y = 1.32
     pitch = min(0.34, (5.40 - (y + 0.54 + 0.36)) / max(len(rows), 1))   # leave room for the method note
     cx = x0
@@ -3921,14 +4011,35 @@ def add_e150_table_slide(scen, title, subtitle):
         cx += fw
     y += 0.54
     cx = x0                                                     # CRLB reference row
+    # The stored CRLB is a bound in DEGREES, so it can only be shown in the units of the table it
+    # sits in. Under GOSPA that is direct -- GOSPA is degrees. Under MAP it is converted: the MAP
+    # an estimator would score if EVERY source landed exactly on the median bound. Neither is a
+    # bound on the metric itself, and the legend says so.
+    crb_lab = ("CRLB (MAP at the bound)" if metric == "map" else
+               "CRLB (median bound, \u00b0)" if metric == "gospa" else "CRLB (median bound)")
     _add_card(sl, cx, y, mw - 0.07, 0.34, fill=_HEAT_CRB)
-    _add_text(sl, cx + 0.08, y, mw - 0.2, 0.34, "CRLB (bound)", size=8.8, bold=True, color=COL_TEXT,
+    _add_text(sl, cx + 0.08, y, mw - 0.2, 0.34, crb_lab, size=8.8, bold=True, color=COL_TEXT,
               anchor=MSO_ANCHOR.MIDDLE)
     cx += mw
     for c in cols:
         v = cells.get(f"{scen}|{c}|CRLB")
         _add_card(sl, cx, y, fw - 0.06, 0.34, fill=_HEAT_CRB)
-        _add_text(sl, cx + 0.03, y, fw - 0.12, 0.34, (f"{v[0]:.2f}" if v else "—"), size=9.4,
+        # MEDIAN per-scene bound, not the RMS over scenes. The per-scene CRB is heavy-tailed --
+        # reuse-15 measures median 3.28 deg, p90 9.76, max 28.24 -- because a near-collinear pair at
+        # 6 dB has an enormous bound. An RMS over that tail is set by a handful of scenes. The
+        # methods cannot follow it: where the bound explodes they simply MISS, and a miss is capped
+        # by the detection threshold, so an untruncated bound was being compared against a truncated
+        # error. That put the "bound" ABOVE the best method in 12 of 15 cells. On the median it is
+        # 2 of 15, and both are coherent-pair cells where sigma-hat squared absorbs the unmodeled
+        # correlated component (crb_scene calls itself conservative for exactly that reason).
+        b = v[2] if v and len(v) > 2 and v[2] is not None else None
+        if b is None:
+            txt = "\u2014"
+        elif metric == "map":
+            txt = f"{100.0 * max(0.0, 1.0 - b / _E150_MAP_BUDGET_DEG):.0f}"
+        else:
+            txt = f"{b:.2f}"
+        _add_text(sl, cx + 0.03, y, fw - 0.12, 0.34, txt, size=9.4,
                   italic=True, color=COL_TEXT, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
         cx += fw
     y += 0.36
@@ -3941,23 +4052,38 @@ def add_e150_table_slide(scen, title, subtitle):
                   bold=(not is_own), italic=is_own, color=(COL_SUB if is_own else mcol), anchor=MSO_ANCHOR.MIDDLE)
         cx += mw
         for ci, c in enumerate(cols):
-            r, md = cv(m, c)[0], cv(m, c)[1]
-            undetected = not (r == r)              # NaN => nothing was ever detected
+            cell = cv(m, c)
             # Colour on a span that MEANS something, so equal numbers get equal colour. Plain
             # min-max stretched a 0.01 deg difference across the whole red-green ramp: on the
             # single-source column 1.56 read green and 1.57 read yellow, which is why the colours
-            # contradicted the numbers. The span now has a floor -- 5% of the column best or
-            # 0.05 deg for RMS, 5 points for MD -- so the ramp only saturates over a difference
-            # a reader would actually call a difference.
-            span_r = max(rhi[ci] - rlo[ci], 0.05, 0.05 * rlo[ci])
-            span_m = max(mhi[ci] - mlo[ci], 5.0)
-            tr = 1.0 if undetected else min(1.0, (r - rlo[ci]) / span_r)
-            tm = min(1.0, (md - mlo[ci]) / span_m)
+            # contradicted the numbers. The span keeps a floor -- 5% of the column best, or the
+            # metric's own floor -- so the ramp only saturates over a difference a reader would
+            # actually call a difference. t = 0 is green (best), t = 1 is red (worst).
+            if SINGLE:
+                val = cell[spec["slot"]] if cell is not None and len(cell) > spec["slot"] else float("nan")
+                if val is None:
+                    val = float("nan")
+                span = max(vhi[ci] - vlo[ci], spec["span_floor"], 0.05 * abs(vlo[ci]))
+                if val != val:                 # no value at all -> worst end of the ramp
+                    t = 1.0
+                elif spec["lower_is_better"]:
+                    t = min(1.0, (val - vlo[ci]) / span)
+                else:
+                    t = min(1.0, (vhi[ci] - val) / span)
+                # two decimals for GOSPA: at one decimal a real spread collapses and neighbouring
+                # methods look artificially equal, which is the bug that started this whole hunt.
+                txt = "\u2014" if val != val else spec["fmt"].format(val)
+            else:
+                r, md = cell[0], cell[1]
+                undetected = not (r == r)      # NaN => nothing was ever detected
+                span_r = max(rhi[ci] - rlo[ci], 0.05, 0.05 * rlo[ci])
+                span_m = max(mhi[ci] - mlo[ci], 5.0)
+                tr = 1.0 if undetected else min(1.0, (r - rlo[ci]) / span_r)
+                tm = min(1.0, (md - mlo[ci]) / span_m)
+                t = 0.5 * tr + 0.5 * tm
+                txt = f"\u2014/{md:.0f}" if undetected else f"{r:.2f}/{md:.0f}" if r < 10 else f"{r:.1f}/{md:.0f}"
             _add_card(sl, cx, y, fw - 0.06, pitch - 0.02,
-                      fill=(COL_CARD_BG2 if is_own else _heat_color(0.5 * tr + 0.5 * tm)))
-            # two decimals below 10 deg: at one decimal the real spread (1.56 / 1.57 / 1.67 /
-            # 1.68 / 1.69) collapsed to "1.6" and "1.7" and the cells looked artificially equal.
-            txt = f"—/{md:.0f}" if undetected else f"{r:.2f}/{md:.0f}" if r < 10 else f"{r:.1f}/{md:.0f}"
+                      fill=(COL_CARD_BG2 if is_own else _heat_color(t)))
             _add_text(sl, cx + 0.03, y, fw - 0.12, pitch - 0.02, txt, size=(8.6 if is_own else 9.6),
                       italic=is_own, color=(COL_SUB if is_own else COL_TEXT),
                       align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
@@ -3965,29 +4091,149 @@ def add_e150_table_slide(scen, title, subtitle):
         y += pitch
     _add_text(sl, 0.3, y + 0.03, 12.85, 0.5,
               "HOW THESE NUMBERS WERE MADE. 400 independent realizations per cell. Each draws a fresh scene, signals and noise. "
-              "One fixed seed per scenario×column, so every method sees the SAME 400 scenes. The comparison is therefore paired. "
+              "One fixed seed per scenario\u00d7column, so every method sees the SAME 400 scenes. The comparison is therefore paired. "
               "Per scene, estimates are matched one-to-one to the true angles by Hungarian assignment. A source counts as DETECTED "
-              "if its matched error clears the threshold. That threshold is half the true separation, capped at 10°. RMS° is the root-mean-square of the "
-              "errors over DETECTED sources, pooled across all 400 scenes. MD% is the share of all sources that were missed. "
-              "A method that misses its hard scenes is flattered on RMS. Always read RMS and MD together.",
+              "if its matched error clears the threshold. That threshold is half the true separation, capped at 10\u00b0. "
+              + _E150_METRIC_NOTE[metric],
               size=7.0, italic=True, color=COL_SUB)
     _add_text(sl, 0.3, y + 0.55, 12.85, 0.26,
-              "RMS° / MD%  ·  per-column RAG heatmap (green = best on both metrics)  ·  columns = train→test domain  ·  "
-              "150 MHz recorded ULA3, N=5, T=8, SNR ~U(6,30) dB, N=400 scenes/cell, reproducible seeds  ·  "
-              "detection threshold ≤ half the source separation  ·  CRLB = deterministic conditional bound (plug-in σ̂², P̂s)  ·  "
+              (f"every cell is {spec['unit']} and nothing else  \u00b7  "
+               f"the RAG colour IS that number ({'lower' if spec['lower_is_better'] else 'higher'} = greener)"
+               if SINGLE else
+               "RMS\u00b0 / MD%  \u00b7  per-column RAG heatmap over both numbers") +
+              "  \u00b7  columns = train\u2192test domain  \u00b7  "
+              "150 MHz recorded ULA3, N=5, T=8, SNR ~U(6,30) dB, N=400 scenes/cell, reproducible seeds  \u00b7  "
+              "detection threshold \u2264 half the source separation  \u00b7  " +
+              ("the CRLB row is the MAP an estimator would score if every source landed exactly on the median bound \u2014 a reference, not a bound on MAP  \u00b7  "
+               if metric == "map" else
+               "the CRLB row is in DEGREES, directly comparable to GOSPA\u2019s localization term  \u00b7  " if metric == "gospa" else "") +
+              "CRLB = MEDIAN per-scene deterministic conditional bound (plug-in \u03c3\u0302\u00b2, P\u0302s); "
+              "the per-scene bound is heavy-tailed, so its RMS is set by a few near-singular scenes. A BIASED learned estimator may legitimately sit below it  \u00b7  "
               "CRLB is the deterministic conditional bound.",
               size=7.2, italic=True, color=COL_SUB)
     _add_card(sl, 0.3, y + 0.85, 12.75, SLIDE_H - (y + 0.85) - 0.12, fill=COL_CARD_BG2)
     _add_text(sl, 0.48, y + 0.91, 12.4, 0.26, "Reading", size=10.5, bold=True, color=THEMES["Final"][1])
-    bullets(sl, 0.52, y + 1.19, 12.4, SLIDE_H - (y + 1.19) - 0.18, _E150_READ[scen], size=8.2)
+    bullets(sl, 0.52, y + 1.19, 12.4, SLIDE_H - (y + 1.19) - 0.18,
+            _metric_read(scen, cells, cols, metric) if SINGLE else _E150_READ[scen], size=8.2)
     return sl
 
 
-def add_e150_single():     return add_e150_table_slide("single", "Performance — Single-source (150 MHz, corrected)", "Eight methods plus the CRLB on the recorded ULA3 at the TRUE 150 MHz carrier. Cell = RMS° / MD%.")
-def add_e150_reuse15():    return add_e150_table_slide("reuse15", "Performance — Reuse ≥15° (independent sources)", "Two INDEPENDENT sources 15° apart — 0.3× the Rayleigh limit at 150 MHz. Cell = RMS° / MD%.")
-def add_e150_reuse25():    return add_e150_table_slide("reuse25", "Performance — Reuse ≥25° (independent sources)", "Two INDEPENDENT sources 25° apart — less sub-Rayleigh, so miss-rates drop. Cell = RMS° / MD%.")
-def add_e150_multipath15():return add_e150_table_slide("multipath15", "Performance — Multipath ≥15° (COHERENT, ρ=0.9)", "Two PARTIALLY COHERENT sources 15° apart — the decisive scenario for subspace methods. Cell = RMS° / MD%.")
-def add_e150_multipath25():return add_e150_table_slide("multipath25", "Performance — Multipath ≥25° (COHERENT, ρ=0.9)", "Two PARTIALLY COHERENT sources 25° apart. Cell = RMS° / MD%.")
+def add_gospa_crlb_slide():
+    """GOSPA and the CRLB, and the single quantity that connects them.
+
+    They are NOT two forms of the same calculation. The CRLB is derived from the likelihood of the
+    measurement and knows nothing about scoring; GOSPA is a scoring rule applied to the estimates
+    after the fact and knows nothing about the array. Searching for a GOSPA term inside F(theta)
+    is therefore a search for something that does not exist.
+
+    What they share is the per-source angular error e_m = |theta_m - theta_m_hat|. GOSPA is a
+    function OF e; the CRLB is a lower bound ON e. That is the whole connection, and substituting
+    the bound into the score is the only legitimate way to put the two on one axis.
+    """
+    data = _json.loads(_E150.read_text(encoding="utf-8"))
+    cells, cols = data["cells"], data["columns"]
+    sl = add_blank("GOSPA and the CRLB \u2014 two calculations, one shared quantity", theme="Results",
+                   subtitle="They meet at exactly one place: e\u2098, the per-source angular error. "
+                            "GOSPA is a function OF e\u2098. The CRLB is a lower bound ON e\u2098. Nothing else is shared.")
+    R, D, F = THEMES["Results"][1], THEMES["DUNCS"][1], THEMES["Final"][1]
+
+    # ---------------- 1. GOSPA is a function of e ----------------
+    _add_text(sl, 0.5, 1.06, 12.3, 0.22,
+              "1 \u00b7 GOSPA \u2014 a SCORING rule. Input: the errors e\u2098. It never sees the array, the noise, or the likelihood.",
+              size=10.5, bold=True, color=R)
+    _eq(sl, r"\mathrm{GOSPA}_{c,p,\alpha}(\Theta,\hat{\Theta})=\min_{\gamma}\left[\sum_{(i,j)\in\gamma}e_{ij}^{p}+\frac{c^{p}}{\alpha}\left(n_{miss}+n_{false}\right)\right]^{1/p},\qquad e_{ij}=\left|\theta_{i}-\hat{\theta}_{j}\right|",
+        0.35, 1.30, h=0.38, center_w=12.65)
+    _eq(sl, r"\alpha=2,\;|\Theta|=|\hat{\Theta}|=M\;\Rightarrow\;\mathrm{GOSPA}_{s}=\left[\sum_{m=1}^{M}\min\left(e_{m}^{p},\;c^{p}\right)\right]^{1/p},\qquad \mathrm{GOSPA}_{cell}=\sqrt{\frac{1}{S}\sum_{s=1}^{S}\mathrm{GOSPA}_{s}^{2}}",
+        0.35, 1.70, h=0.40, center_w=12.65)
+    _add_text(sl, 0.5, 2.12, 12.3, 0.26,
+              "\u03b3 is the optimal pairing, by Hungarian assignment. The source count is SUPPLIED, so the pairing is one-to-one and e\u2098 is well defined. "
+              "A pair further apart than c costs exactly c\u1d56. S\u202f=\u202f400 scenes, c\u202f=\u202f10\u00b0, p\u202f=\u202f2.",
+              size=7.8, italic=True, color=COL_SUB)
+
+    # ---------------- 2. the CRLB is a bound on e ----------------
+    _add_text(sl, 0.5, 2.42, 12.3, 0.22,
+              "2 \u00b7 CRLB \u2014 an ESTIMATION bound. Input: the array, the noise, the geometry. Output: a floor on the same e\u2098.",
+              size=10.5, bold=True, color=D)
+    _eq(sl, r"x(t)=A(\theta)\,s(t)+n(t),\qquad n(t)\sim\mathcal{CN}\left(0,\;\sigma^{2}I_{N}\right),\qquad \Pi_{A}^{\perp}=I_{N}-A\left(A^{H}A\right)^{-1}A^{H}",
+        0.35, 2.66, h=0.34, center_w=12.65)
+    _eq(sl, r"F(\theta)=\frac{2T}{\sigma^{2}}\,\mathrm{Re}\left[\left(D^{H}\Pi_{A}^{\perp}D\right)\odot\hat{P}_{s}^{T}\right],\qquad D=\left[\frac{\partial a(\theta_{1})}{\partial\theta},\;\ldots,\;\frac{\partial a(\theta_{M})}{\partial\theta}\right]",
+        0.35, 3.02, h=0.40, center_w=12.65)
+    _eq(sl, r"b_{m}=\frac{180}{\pi}\sqrt{\left[F^{-1}(\theta)\right]_{mm}}\;[\mathrm{deg}]\qquad\Rightarrow\qquad \mathbb{E}\left[e_{m}^{2}\right]\geq b_{m}^{2}",
+        0.35, 3.44, h=0.38, center_w=12.65)
+    _add_text(sl, 0.5, 3.86, 12.3, 0.34,
+              "THERE IS NO GOSPA TERM IN F(\u03b8), AND THERE SHOULD NOT BE. F is built from the likelihood of the measurement: the manifold derivative D, the noise \u03c3\u0302\u00b2 and the source "
+              "covariance P\u0302s. It is computed before any estimate exists, so it cannot contain a score. The last equation is the ONLY place the two subjects touch \u2014 both sides are e\u2098.",
+              size=7.8, italic=True, color=COL_WARN)
+
+    # ---------------- 3. the substitution ----------------
+    _add_text(sl, 0.5, 4.22, 12.3, 0.22,
+              "3 \u00b7 The link \u2014 GOSPA takes e\u2098 as input, the CRLB bounds e\u2098, so substitute one into the other",
+              size=10.5, bold=True, color=F)
+    _eq(sl, r"e_{m}\equiv\left|\theta_{m}-\hat{\theta}_{m}\right|,\qquad \mathrm{GOSPA}_{s}=g\left(e_{1},\ldots,e_{M}\right),\qquad \mathbb{E}\left[e_{m}^{2}\right]\geq b_{m}^{2}",
+        0.35, 4.46, h=0.36, center_w=12.65)
+    _eq(sl, r"e_{m}\rightarrow b_{m}\;\Rightarrow\;\mathrm{GOSPA}^{\star}=\left[\sum_{m=1}^{M}\min\left(b_{m}^{p},\;c^{p}\right)\right]^{1/p}=b\sqrt{M}\;\;(b<c),\qquad \mathrm{MAP}^{\star}=\frac{100}{M}\sum_{m=1}^{M}\max\left(0,\;1-\frac{b_{m}}{E}\right)",
+        0.35, 4.84, h=0.40, center_w=12.65)
+
+    # ---------------- the numbers ----------------
+    SCEN = [("single", "Single-source", 1), ("reuse15", "Reuse \u226515\u00b0", 2), ("reuse25", "Reuse \u226525\u00b0", 2),
+            ("multipath15", "Multipath \u226515\u00b0", 2), ("multipath25", "Multipath \u226525\u00b0", 2)]
+    heads = ["scenario", "M", "median b\u2098 [\u00b0]", "GOSPA\u2605 = b\u221aM", "best GOSPA", "MAP\u2605", "best MAP"]
+    ws = [2.5, 0.7, 1.55, 1.75, 1.55, 1.1, 1.35]
+    x0, y = 0.35 + (12.65 - sum(ws)) / 2.0, 5.30
+    for jj, h in enumerate(heads):
+        cx = x0 + sum(ws[:jj])
+        _add_card(sl, cx, y, ws[jj] - 0.06, 0.28, fill=THEMES["Results"][1])
+        _add_text(sl, cx + 0.04, y, ws[jj] - 0.14, 0.28, h, size=8.2, bold=True, color=COL_TITLE_FG,
+                  align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+    y += 0.30
+    c0 = cols[0]
+    for scen, lab, M in SCEN:
+        crb = cells.get(f"{scen}|{c0}|CRLB")
+        b = crb[2] if crb and len(crb) > 2 and crb[2] is not None else float("nan")
+        gstar = (M * min(b, _E150_GOSPA_C_DEG) ** 2) ** 0.5
+        mstar = 100.0 * max(0.0, 1.0 - b / _E150_MAP_BUDGET_DEG)
+        gv = [cells[f"{scen}|{c0}|{m}"][4] for m in _E150_METHODS if len(cells[f"{scen}|{c0}|{m}"]) > 4]
+        mv = [cells[f"{scen}|{c0}|{m}"][3] for m in _E150_METHODS if len(cells[f"{scen}|{c0}|{m}"]) > 3]
+        beat = bool(gv) and min(gv) < gstar
+        vals = [lab, str(M), f"{b:.2f}", f"{gstar:.2f}", f"{min(gv):.2f}" if gv else "\u2014",
+                f"{mstar:.0f}", f"{max(mv):.0f}" if mv else "\u2014"]
+        for jj, v in enumerate(vals):
+            cx = x0 + sum(ws[:jj])
+            _add_card(sl, cx, y, ws[jj] - 0.06, 0.27,
+                      fill=(COL_CARD_BG2 if (beat and jj in (4, 6)) else COL_CARD_BG))
+            _add_text(sl, cx + 0.04, y, ws[jj] - 0.14, 0.27, v, size=8.2,
+                      bold=(jj in (3, 5)), color=(COL_OK if (beat and jj in (4, 6)) else COL_TEXT),
+                      align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+        y += 0.29
+    _add_text(sl, 0.35, y + 0.03, 12.65, 0.42,
+              "GOSPA\u2605 and MAP\u2605 are what a method scores if every e\u2098 equals its own bound exactly. They are REFERENCE POINTS, not bounds on the metric: min(\u00b7,c\u1d56) is concave, "
+              "so a bound on \u0045[e\u00b2] does not give a bound on \u0045[GOSPA]. Two further reasons a real method can beat them. The per-scene bound is heavy-tailed, so its MEDIAN is not the mean of "
+              "what the methods face. And the CRLB constrains UNBIASED estimators, while a learned one trades bias for variance. Highlighted cells are where the best method beats the reference.",
+              size=7.2, italic=True, color=COL_SUB)
+    return sl
+
+
+# One measurement per table. GOSPA is the cost target; MAP is the same errors read as a
+# score out of 100. RMS/MD stays paired, hidden, at the end -- RMS alone flatters a method
+# that misses, which is exactly why it stopped being the headline.
+def add_e150_single_gospa():       return add_e150_table_slide("single", "GOSPA — Single-source", "Eight methods plus the CRLB on the recorded ULA3 at the TRUE 150 MHz carrier. Cell = GOSPA°, lower is better.", metric="gospa")
+def add_e150_reuse15_gospa():      return add_e150_table_slide("reuse15", "GOSPA — Reuse ≥15°", "Two INDEPENDENT sources 15° apart — 0.3× the Rayleigh limit at 150 MHz. Cell = GOSPA°, lower is better.", metric="gospa")
+def add_e150_reuse25_gospa():      return add_e150_table_slide("reuse25", "GOSPA — Reuse ≥25°", "Two INDEPENDENT sources 25° apart — less sub-Rayleigh, so miss-rates drop. Cell = GOSPA°, lower is better.", metric="gospa")
+def add_e150_multipath15_gospa():  return add_e150_table_slide("multipath15", "GOSPA — Multipath ≥15° (coherent, ρ=0.9)", "Two PARTIALLY COHERENT sources 15° apart — the decisive scenario for subspace methods. Cell = GOSPA°, lower is better.", metric="gospa")
+def add_e150_multipath25_gospa():  return add_e150_table_slide("multipath25", "GOSPA — Multipath ≥25° (coherent, ρ=0.9)", "Two PARTIALLY COHERENT sources 25° apart. Cell = GOSPA°, lower is better.", metric="gospa")
+
+def add_e150_single_map():         return add_e150_table_slide("single", "MAP — Single-source", "Eight methods plus the CRLB on the recorded ULA3 at the TRUE 150 MHz carrier. Cell = MAP %, higher is better.", metric="map")
+def add_e150_reuse15_map():        return add_e150_table_slide("reuse15", "MAP — Reuse ≥15°", "Two INDEPENDENT sources 15° apart — 0.3× the Rayleigh limit at 150 MHz. Cell = MAP %, higher is better.", metric="map")
+def add_e150_reuse25_map():        return add_e150_table_slide("reuse25", "MAP — Reuse ≥25°", "Two INDEPENDENT sources 25° apart — less sub-Rayleigh, so miss-rates drop. Cell = MAP %, higher is better.", metric="map")
+def add_e150_multipath15_map():    return add_e150_table_slide("multipath15", "MAP — Multipath ≥15° (coherent, ρ=0.9)", "Two PARTIALLY COHERENT sources 15° apart — the decisive scenario for subspace methods. Cell = MAP %, higher is better.", metric="map")
+def add_e150_multipath25_map():    return add_e150_table_slide("multipath25", "MAP — Multipath ≥25° (coherent, ρ=0.9)", "Two PARTIALLY COHERENT sources 25° apart. Cell = MAP %, higher is better.", metric="map")
+
+# The superseded view. Duplicated at the END of every deck and marked hidden.
+def add_e150_single_rms():         return add_e150_table_slide("single", "Appendix · RMS / MD — Single-source", "Eight methods plus the CRLB on the recorded ULA3 at the TRUE 150 MHz carrier. Cell = RMS° / MD %. Superseded by the GOSPA and MAP tables in the body of this deck.", metric="rms_md")
+def add_e150_reuse15_rms():        return add_e150_table_slide("reuse15", "Appendix · RMS / MD — Reuse ≥15°", "Two INDEPENDENT sources 15° apart — 0.3× the Rayleigh limit at 150 MHz. Cell = RMS° / MD %. Superseded by the GOSPA and MAP tables in the body of this deck.", metric="rms_md")
+def add_e150_reuse25_rms():        return add_e150_table_slide("reuse25", "Appendix · RMS / MD — Reuse ≥25°", "Two INDEPENDENT sources 25° apart — less sub-Rayleigh, so miss-rates drop. Cell = RMS° / MD %. Superseded by the GOSPA and MAP tables in the body of this deck.", metric="rms_md")
+def add_e150_multipath15_rms():    return add_e150_table_slide("multipath15", "Appendix · RMS / MD — Multipath ≥15° (coherent, ρ=0.9)", "Two PARTIALLY COHERENT sources 15° apart — the decisive scenario for subspace methods. Cell = RMS° / MD %. Superseded by the GOSPA and MAP tables in the body of this deck.", metric="rms_md")
+def add_e150_multipath25_rms():    return add_e150_table_slide("multipath25", "Appendix · RMS / MD — Multipath ≥25° (coherent, ρ=0.9)", "Two PARTIALLY COHERENT sources 25° apart. Cell = RMS° / MD %. Superseded by the GOSPA and MAP tables in the body of this deck.", metric="rms_md")
 
 
 _MULTICOL_METHODS = ["ML", "MFOCUSS", "SPICE (IAA)", "SubspaceNet-MUSIC", "DoAFormer", "DU-MFOCUSS", "DU-MFOCUSS-guarded"]
@@ -4834,36 +5080,55 @@ def add_refine_footing_slide():
 
 
 _DF_TRACE_DIR = Path(r"C:/GitHub/DUNCS/data/simulations/Plots")
-_DF_TRACE_READ = {
-    "single": "Look for panels whose curves sit on top of each other. That is an algorithm reproducing the all-method mean rather than estimating independently. Measured identical-estimate rates over 120 scenes: ML (beamscan), ML-2D, ML-AP and classical MUSIC agree on 100 / 100 / 99 % of scenes. At M = 1 the deterministic-ML criterion over one angle IS the beamscan. MFOCUSS = DU-MFOCUSS on 100 %, because DU’s learned sparsity is gated to M ≥ 2. Only SubspaceNet-MUSIC is independent. Since SNR was widened to U(6,30) dB the methods separate here, so these panels should no longer sit on top of each other.",
-    "reuse15": "Two independent sources, and the control for the whole diagnosis. Here the traces genuinely differ between algorithms. Identical-estimate rates collapse to about 0 % between families. MFOCUSS versus DU-MFOCUSS is 12 %. That proves the single-source degeneracy was specific to M = 1. It was not a wiring fault in the harness. On pairs the refinement never fires, so nothing is masked here.",
-    "reuse25": "Wider pairs, same control. Watch the spread between panels rather than any single curve. Where two algorithms spike on the same seeds at the same heights, they are returning the same estimate. Where one spikes alone, that estimator failed by itself on that scene.",
-    "multipath15": "Coherent pairs. Spikes shared by every panel are the geometry, usually a merged lobe the array cannot resolve. A spike in one panel alone is that estimator failing by itself. That is the case worth opening. At 6 dB many of these scenes are genuinely unresolvable.",
-    "multipath25": "Coherent pairs at 25°, read the same way as ≥15°. DU-MFOCUSS on Sim→Sim is the panel to watch. It trails the MFOCUSS it unfolds, at 6.19°/71 % against 5.41°/42 %. That is an open item, not an explained one.",
+_DF_CDF_READ = {
+    "single": "Read one curve as: what share of sources did this method place to within x degrees? "
+              "Seven of the eight curves are nearly identical here. At M\u202f=\u202f1 the ML criterion over one "
+              "angle IS the beamscan. DU gates its learned sparsity to M\u202f\u2265\u202f2, so it reduces to MFOCUSS. "
+              "SPICE is the exception. Its curve flattens at 0.90 and never closes, which is its 10\u202f% miss-rate "
+              "drawn directly. Those sources are not slightly wrong; they are somewhere else entirely.",
+    "reuse15": "Two independent sources 15\u201340\u00b0 apart, the hardest non-coherent case. The curves now separate "
+               "clearly, which is the control for the single-source degeneracy. ML beamscan is the flat one: a "
+               "1-D scan cannot place two peaks inside one beam, so most of its sources never arrive. Where a "
+               "curve crosses the 10\u00b0 line tells you the miss-rate. Where it sits at 2\u00b0 tells you the precision.",
+    "reuse25": "Wider pairs, so every curve shifts left and up. Compare the curves at the 10\u00b0 line for detection "
+               "and at 2\u20133\u00b0 for precision. A method can win one and lose the other. The old RMS\u202f/\u202fMD pair "
+               "made you reconstruct that trade by hand. MAP integrates the whole curve instead.",
+    "multipath15": "Coherent pairs at \u03c1\u202f=\u202f0.9, the decisive scenario. DoAFormer is the only curve that reaches "
+                   "1.0 before the budget line: it places essentially every source inside 10\u00b0. The classical "
+                   "subspace and sparse methods stall between 0.5 and 0.6. A merged lobe gives them nothing "
+                   "to resolve. ML beamscan stays near zero until 7\u00b0.",
+    "multipath25": "Still coherent, but wider, so the geometry penalty eases while the coherence penalty stays. "
+                   "DoAFormer again closes before the budget. DU-MFOCUSS sits well left of the MFOCUSS it unfolds. "
+                   "That is the containment property holding after the lp-floor fix. The gap between those two "
+                   "curves is what the three bug fixes bought.",
 }
 
-def add_df_trace_slide(scen, title):
-    """Per-realization DF-error traces: the diagnostic for 'why are all the numbers the same?'."""
+def add_df_cdf_slide(scen, title):
+    """CDF of |DF error|, one panel per algorithm -- the whole error distribution, not one number."""
     sl = add_blank(title, theme="Results",
-                   subtitle="One PANEL PER ALGORITHM. Solid = that algorithm’s running MEAN |DF error| over realizations 1..n, one line per train→test domain. Dotted, same colour = the mean over the DEPLOYED methods. A solid line HIDING its dotted twin tracks the crowd exactly. That algorithm is not contributing an independent estimate. The per-scene value counts ALL sources. A miss enters at its true error, clipped at 90°. Panel titles therefore give RMS_all, the table’s THIRD statistic. Pair panels read well above the table headline. This is a 150-realization diagnostic pass. The SHAPE is the evidence, not the absolute level.")
-    fig = _DF_TRACE_DIR / f"df_traces_{scen}.png"
+                   subtitle="One PANEL PER ALGORITHM, three curves per panel, one per train\u2192test domain. "
+                            "Each curve is the empirical CDF of |DF error| over EVERY source in all 400 scenes. "
+                            "Higher and further left is better. This is the curve MAP integrates.")
+    fig = _DF_TRACE_DIR / f"df_cdf_{scen}.png"
     if fig.exists():
         # _png_size_in takes a target HEIGHT (not width) and returns (w, h) at the true aspect.
         # Passing a width here silently produced a SQUARE picture and distorted the plot.
-        w, h = _png_size_in(str(fig), 5.25)
+        w, h = _png_size_in(str(fig), 4.95)
         if w > 12.7:                                   # clamp to the text column, keeping aspect
             h *= 12.7 / w
             w = 12.7
-        sl.shapes.add_picture(str(fig), Inches((SLIDE_W - w) / 2), Inches(1.12), Inches(w), Inches(h))
-        y = 1.12 + h + 0.08
+        sl.shapes.add_picture(str(fig), Inches((SLIDE_W - w) / 2), Inches(1.30), Inches(w), Inches(h))
+        y = 1.30 + h + 0.10
     else:
-        _add_text(sl, 0.5, 3.0, 12.3, 0.5, "[df_traces_%s.png not built — run deck/eval_150.py then deck/df_error_plots.py]" % scen,
+        _add_text(sl, 0.5, 3.0, 12.3, 0.5, "[df_cdf_%s.png not built \u2014 run deck/eval_150.py then deck/df_error_plots.py]" % scen,
                   size=12, italic=True, color=COL_WARN)
         y = 4.0
     _add_card(sl, 0.35, y, 12.65, SLIDE_H - y - 0.12, fill=COL_CARD_BG2)
     _add_text(sl, 0.5, y + 0.05, 12.3, 0.26, "What this shows", size=10.5, bold=True, color=THEMES["Final"][1])
-    bullets(sl, 0.55, y + 0.32, 12.3, SLIDE_H - (y + 0.32) - 0.16, [_DF_TRACE_READ[scen]], size=8.2)
+    bullets(sl, 0.55, y + 0.32, 12.3, SLIDE_H - (y + 0.32) - 0.16, [_DF_CDF_READ[scen]], size=8.2)
     return sl
+
+
 _DF_AXIS_READ = {
     "az": "The seed-average hides WHERE the error lives. This panel puts it back. Each point averages every source whose true azimuth falls in that bin. Clean synthetic traces a clear U. Error is lowest near boresight and rises toward both cone edges. That is the manifold and the aperture, not the estimator. A method whose curve is flat where others rise is genuinely doing something different.",
     "snr": "SNR is drawn U(6,30) dB per seed, independently of azimuth. Each point averages every seed whose drawn SNR falls in that bin. A downward slope means the cell is noise-limited. A flat line means it is limited by something else. On the DataSim columns that something else is the unresolvable echo. Extra SNR cannot remove a bias that the geometry put there.",
@@ -4913,6 +5178,501 @@ def add_echo_strength_slide():
              "Single-source DataSim fell 1.61° → 1.18° in the sweep, and the 400-seed benchmark confirmed it at 1.20°. EVERY Sim column moved, not just single source, which is what weakening a channel does rather than patching one cell. Synth→Synth was unchanged to the last digit: the control proving nothing else moved. CAVEAT: ρ_refl = 0 is a MODELLING choice, a fully decorrelated echo, so a real channel sits somewhere on the ladder above.",
              COL_OK, 1.22),
         ])
+
+def add_du_containment_slide():
+    R = THEMES["DUNCS"][1]
+    return _journey_slide(
+        "DU-MFOCUSS lost to the method it unfolds", "DUNCS",
+        "DU-MFOCUSS contains MFOCUSS as a strict special case, so it can never legitimately lose to it. It lost on every coherent-pair cell. Each step: what was ruled out, what was found, what it bought.",
+        [
+            ("① The invariant, and the violation",
+             "DU unfolds MFOCUSS: with a fixed schedule it IS MFOCUSS, so a loss is a bug by construction rather than a tuning gap. Yet MFOCUSS won all six multipath cells — Sim→Sim 5.68°/44 % against DU at 6.36°/50 %. The first test was therefore not a sweep but a containment check: DU at INIT, no checkpoint, against MFOCUSS on the same scenes.",
+             COL_WARN, 1.10),
+            ("② It failed at INIT, which clears training of blame",
+             "DU at init read 74 % MD on multipath-15 where MFOCUSS read 45 %. Training could not be the cause, because the untrained model was already losing. That moved the search from the optimizer to the model, and it is why no time went on learning rates or epochs.",
+             R, 1.02),
+            ("③ Bug 1 — DU never inherited the source-adaptive lp floor",
+             "MFOCUSS took a source-adaptive lp floor in fa00e88: p_min 0.01 for one source, 0.6 for a pair. p → 0 drives the reweighting toward L0, which is right for a lone source and wrong for a sub-Rayleigh pair — the dictionary is nearly collinear there, so committing hard to one atom collapses the pair. DU was source-adaptive in lambda and in the grid, but not in p. Its docstring still claimed ‘untrained DU-MFOCUSS IS MFOCUSS’, which stopped being true the day MFOCUSS changed.",
+             COL_WARN, 1.24),
+            ("④ Bug 2 — the extension tail quietly undid Bug 1",
+             "Applying the floor fixed reuse (init MD 52 → 33 %) but barely moved multipath. The reason: 80 of DU’s 100 iterations run in an extension tail that anneals p toward 0.01 regardless of source count. The learned layers applied the floor; the tail threw it away. The tail target is now source-adaptive too.",
+             COL_WARN, 1.06),
+            ("⑤ Bug 3 — the floor VALUE was MFOCUSS’s, not DU’s",
+             "Swept at init, 120 seeds per cell, RMS_all/MD%. At 0.60: multipath-15 18.9/56, multipath-25 17.0/54. At 0.75: 15.5/35 and 13.6/39. At 0.90: 15.0/41 and 14.8/45. At 1.00 it collapses to 52.8/82. So 0.75, mid-plateau rather than one step from the cliff — 0.80 would have been. Two other suspects were measured and REFUTED: the MCP de-bias term (identical results) and the coarse pair grid (identical results).",
+             R, 1.24),
+            ("⑥ Result — the invariant holds again",
+             "Multipath-15 Sim→Sim 6.36°/50 % → 4.32°/22 %; multipath-25 6.24°/51 % → 4.41°/27 %. DU now beats MFOCUSS on BOTH metrics in all six pair cells, and in 13 of 15 overall. The two it does not win are single-source cells differing by 0.01° at 0 % MD, below the run-to-run noise. NOTE the training loss ROSE (best-val 21.9 → 42.2): the floor constrains the model, and the loss is not the thing to optimize here.",
+             COL_OK, 1.20),
+        ])
+
+def add_map_metric_slide():
+    """Why RMSE + MD can be gamed, and the one number that cannot."""
+    sl = add_blank("A better score \u2014 mean angle precision (MAP)", theme="Results",
+                   subtitle="RMSE is averaged over the sources a method FOUND. Miss the hard ones and your own average improves. MAP fixes that by scoring every source.")
+    R = THEMES["Results"][1]
+    _add_card(sl, 0.35, 1.12, 12.65, 1.42, fill=COL_CARD_BG2)
+    _add_text(sl, 0.5, 1.18, 12.3, 0.26, "The problem, in one measured example", size=10.5, bold=True, color=COL_WARN)
+    bullets(sl, 0.55, 1.46, 12.3, 1.0, [
+        "On coherent pairs MUSIC beat MFOCUSS on the headline RMS in 4 of 6 cells.",
+        "But MUSIC missed 49\u201354\u202f% of sources where MFOCUSS missed 38\u201347\u202f%.",
+        "Scored over ALL sources, MFOCUSS wins every one of those cells, by 5 to 9 degrees.",
+        "The ranking was an artifact of which sources each method chose to be judged on.",
+    ], size=8.6)
+
+    _add_text(sl, 0.5, 2.70, 12.3, 0.3, "The precision curve, and its area", size=11.5, bold=True, color=R)
+    _add_text(sl, 0.5, 3.02, 12.3, 0.26,
+              "x = an angular error budget.  y = the share of sources whose error falls under it.  MAP is the normalized area under that curve.",
+              size=9, color=COL_SUB)
+    _eq(sl, r"\mathrm{MAP}=\frac{1}{E}\int_{0}^{E}P\left(|\hat{\theta}-\theta|\leq x\right)dx"
+            r"\;=\;\frac{1}{S}\sum_{i=1}^{S}\max\left(0,\,1-\frac{|\hat{\theta}_i-\theta_i|}{E}\right)",
+        0.5, 3.38, h=0.62, center_w=12.3)
+
+    _add_card(sl, 0.35, 4.22, 6.2, 2.9, fill=COL_CARD_BG)
+    _add_text(sl, 0.5, 4.28, 5.9, 0.26, "Why the integral collapses to a mean", size=10.5, bold=True, color=R)
+    bullets(sl, 0.55, 4.58, 5.9, 2.4, [
+        "The area under an empirical CDF up to E is E[(E \u2212 err)\u207a].",
+        "Divide by E and it becomes a per-source score in [0, 1].",
+        "1 means exact. 0 means the error reached the budget.",
+        "So no curve has to be stored to score a run.",
+        "Budget E = 10\u00b0 here, matching the detection cap.",
+    ], size=8.4)
+
+    _add_card(sl, 6.78, 4.22, 6.22, 2.9, fill=COL_CARD_BG)
+    _add_text(sl, 6.93, 4.28, 5.9, 0.26, "What it buys", size=10.5, bold=True, color=THEMES["Final"][1])
+    bullets(sl, 6.98, 4.58, 5.9, 2.4, [
+        "Every source counts, so missing one cannot help you.",
+        "Bounded in [0, 1], so one hopeless scene cannot dominate.",
+        "Accuracy and detection fold into a single number.",
+        "Measured: ML beamscan reads 2.9\u20133.5\u202f% at 15\u00b0 and 0.1\u20130.2\u202f% at 25\u00b0, on coherent pairs.",
+        "Its RMS of 8.1\u20139.1\u00b0 never conveyed that it had simply failed.",
+    ], size=8.4)
+    return sl
+
+
+def add_gospa_slide():
+    """GOSPA as the single cost target: localization, misses and false alarms, decomposed."""
+    sl = add_blank("One cost target \u2014 GOSPA, not OSPA", theme="Results",
+                   subtitle="Asked for: a single number covering RMS error, missed detections and false alarms. GOSPA gives it, in degrees, and still lets the three parts be read separately.")
+    R = THEMES["Results"][1]
+    _eq(sl, r"\mathrm{GOSPA}(c,p)^{p}=\min_{\gamma}\left[\sum_{(i,j)\in\gamma}d(\theta_i,\hat{\theta}_j)^{p}"
+            r"+\frac{c^{p}}{\alpha}\left(n_{miss}"
+            r"+n_{false}\right)\right]",
+        0.35, 1.16, h=0.72, center_w=12.65)
+
+    _add_card(sl, 0.35, 2.06, 12.65, 1.34, fill=COL_CARD_BG2)
+    _add_text(sl, 0.5, 2.12, 12.3, 0.26, "Read it in three parts, with \u03b1 = 2", size=10.5, bold=True, color=R)
+    bullets(sl, 0.55, 2.40, 12.3, 0.92, [
+        "LOCALIZATION \u2014 assigned pairs contribute their distance, but only if they are closer than the cutoff c.",
+        "MISSED \u2014 each unmatched true source costs c\u1d56/2. FALSE \u2014 each spurious estimate costs c\u1d56/2.",
+        "An estimate further than c from every truth is not a large error. It is one miss plus one false alarm, and the minimization says so.",
+    ], size=8.6)
+
+    _add_card(sl, 0.35, 3.56, 6.2, 1.9, fill=COL_CARD_BG)
+    _add_text(sl, 0.5, 3.62, 5.9, 0.26, "Why not OSPA", size=10.5, bold=True, color=COL_WARN)
+    bullets(sl, 0.55, 3.92, 5.9, 1.45, [
+        "OSPA divides by max(|X|, |Y|).",
+        "A cardinality error smears across the whole set.",
+        "Its value shifts with how many sources are present.",
+        "It answers how different two sets are.",
+        "GOSPA answers what each failure mode cost you.",
+    ], size=8.4)
+
+    _add_card(sl, 6.78, 3.56, 6.22, 1.9, fill=COL_CARD_BG)
+    _add_text(sl, 6.93, 3.62, 5.9, 0.26, "Settings used here", size=10.5, bold=True, color=R)
+    bullets(sl, 6.98, 3.92, 5.9, 1.45, [
+        "c = 10\u00b0, the same cutoff as the detection cap and the MAP budget.",
+        "p = 2, so localization keeps its RMS character.",
+        "\u03b1 = 2, the only setting that decomposes.",
+        "Units are degrees, so the number stays readable.",
+        "Every performance table in this deck now reads MAP % / GOSPA°.",
+        "The old RMS° / MD % tables are duplicated verbatim at the END of the deck, marked hidden.",
+        "Same 400 scenes, same per-source errors; only the aggregation differs. Unhide them to compare.",
+    ], size=8.4)
+
+    _add_card(sl, 0.35, 5.62, 12.65, 1.6, fill=COL_CARD_BG2)
+    _add_text(sl, 0.5, 5.68, 12.3, 0.26, "One limitation, stated plainly", size=10.5, bold=True, color=COL_WARN)
+    bullets(sl, 0.55, 5.96, 12.3, 1.18, [
+        "Every method here is HANDED the true source count, so the number of estimates always equals the number of truths.",
+        "A miss therefore forces a false alarm: the two terms are equal by construction and FA carries no independent information.",
+        "GOSPA only separates them once the model order is ESTIMATED rather than supplied. Until then, read the FA column as a restatement of MD.",
+    ], size=8.6)
+    return sl
+
+
+def _eq_scaled(sl, eq, x, y, *, w_max, h_max, scale=0.72, font=18, dpi=220):
+    """Place an equation at ONE common scale of its natural size, so neighbouring equations
+    share a font size. Only an equation too big for its (w_max, h_max) zone is shrunk further.
+    Left-aligned at x, vertically centred in the zone."""
+    from PIL import Image
+    png = render_eq(eq, fontsize=font, dpi=dpi)
+    with Image.open(png) as im:
+        w_nat, h_nat = im.size[0] / dpi, im.size[1] / dpi
+    k = min(scale, w_max / w_nat, h_max / h_nat)
+    w, h = w_nat * k, h_nat * k
+    sl.shapes.add_picture(png, Inches(x), Inches(y + (h_max - h) / 2.0), Inches(w), Inches(h))
+    return w, h
+
+
+def _deriv_rows(sl, rows, color, *, y=1.16, pitch=1.19, card_h=1.15, eq_h=0.52, eq_w=9.6):
+    """Derivation layout: one card per step -- label, equation, then short bullets."""
+    for i, (name, eq, pts) in enumerate(rows):
+        _add_card(sl, 0.4, y, 12.5, card_h, fill=COL_CARD_BG if i % 2 else COL_CARD_BG2)
+        _add_text(sl, 0.55, y + 0.08, 2.5, card_h - 0.1, name, size=11, bold=True, color=color)
+        _eq_scaled(sl, eq, 3.15, y + 0.05, w_max=eq_w, h_max=eq_h)
+        bullets(sl, 3.15, y + eq_h + 0.07, eq_w, card_h - eq_h - 0.09, pts, size=8.6, gap=0.02)
+        y += pitch
+    return y
+
+
+def add_gospa_deriv_slide():
+    """GOSPA from the textbook definition to the number in a table cell, step by step."""
+    c, p = _E150_GOSPA_C_DEG, _E150_GOSPA_P
+    N = _json.loads(_E150.read_text(encoding="utf-8"))["meta"]["N"]
+    sl = add_blank("GOSPA \u2014 derivation: from the definition to the table cell", theme="Results",
+                   subtitle=f"Settings: c = {c:.0f}\u00b0, p = {p}, \u03b1 = 2. Scene: M truths \u03b8, M estimates \u03b8\u0302, M handed to every method.")
+    R = THEMES["Results"][1]
+    _deriv_rows(sl, [
+        ("1 \u00b7 Definition",
+         r"\mathrm{GOSPA}^{p}=\min_{\gamma\in\Gamma}\left[\sum_{(i,j)\in\gamma}d(\theta_i,\hat{\theta}_j)^{p}+\frac{c^{p}}{\alpha}\left(|X|-|\gamma|\right)+\frac{c^{p}}{\alpha}\left(|Y|-|\gamma|\right)\right],\quad\alpha=2",
+         ["\u03b3 pairs truths X with estimates Y one-to-one, using only pairs closer than c.",
+          "Each kept pair pays its distance to the power p.",
+          "An unpaired truth is a miss. An unpaired estimate is a false alarm. Each costs c\u1d56/2."]),
+        ("2 \u00b7 The count is given",
+         r"|X|=|Y|=M,\qquad e_{m}^{\sigma}=\left|\theta_{m}-\hat{\theta}_{\sigma(m)}\right|,\qquad \mathrm{keep}:\ \left(e_{m}^{\sigma}\right)^{p}\quad\mathrm{or}\quad\mathrm{drop}:\ \frac{c^{p}}{2}+\frac{c^{p}}{2}=c^{p}",
+         ["Every method is handed M, so estimates and truths have equal counts.",
+          "Fix a permutation \u03c3 that pairs each truth with one estimate.",
+          "Dropping a pair costs one miss plus one false alarm: c\u1d56 in total."]),
+        ("3 \u00b7 Collapse per pair",
+         r"\mathrm{GOSPA}^{p}=\min_{\sigma\in S_{M}}\sum_{m=1}^{M}\min\left(e_{m}^{\sigma},\,c\right)^{p}",
+         ["Each pair independently takes the cheaper of keep and drop.",
+          "So GOSPA caps every error at c, then sums the p-th powers.",
+          "The minimum over \u03c3 is part of the definition, on the CAPPED errors."]),
+        ("4 \u00b7 Decomposition",
+         r"\mathrm{GOSPA}^{p}=\sum_{m:\,e_{m}<c}e_{m}^{p}+\frac{c^{p}}{2}\,n_{\mathrm{MD}}+\frac{c^{p}}{2}\,n_{\mathrm{FA}},\qquad n_{\mathrm{MD}}=n_{\mathrm{FA}}=\#\left\{m:\,e_{m}\geq c\right\}",
+         ["Localization, misses and false alarms stay separately readable.",
+          "With M handed over, every miss forces a false alarm.",
+          "So FA restates MD until the model order is estimated."]),
+        (f"5 \u00b7 Table cell, p = {p}",
+         r"\mathrm{GOSPA}_{\mathrm{cell}}=\sqrt{\frac{1}{N}\sum_{n=1}^{N}\mathrm{GOSPA}_{n}^{2}}=\sqrt{M}\cdot\sqrt{\frac{1}{NM}\sum_{n,m}\min\left(e_{n,m},\,c\right)^{2}}",
+         [f"Each cell is the RMS of per-scene GOSPA over N = {N} scenes.",
+          "That equals \u221aM times the capped per-source RMSE.",
+          "So a pair's CRLB reference is b\u221aM, not b."]),
+    ], R)
+    return sl
+
+
+def add_map_deriv_slide():
+    """MAP from the area under the precision curve to a plain mean, and its link to GOSPA."""
+    E, c = _E150_MAP_BUDGET_DEG, _E150_GOSPA_C_DEG
+    data = _json.loads(_E150.read_text(encoding="utf-8"))
+    cells, cols = data["cells"], data["columns"]
+    # Check the step-5 inequality on every table cell (rounding slack: MAP 0.1 %, GOSPA 0.01 deg).
+    slack, ok, tot = 0.1, 0, 0
+    for scen, M in _E150_SOURCES.items():
+        for col in cols:
+            for m in _E150_METHODS:
+                v = cells[f"{scen}|{col}|{m}"]
+                tot += 1
+                ok += v[3] >= 100.0 * (1.0 - v[4] / (E * M ** 0.5)) - slack
+    # Worked example: the best-GOSPA method on the first column of the coherent 15-deg pairs.
+    ex_scen, ex_col = "multipath15", cols[0]
+    ex_m = min(_E150_METHODS, key=lambda m: cells[f"{ex_scen}|{ex_col}|{m}"][4])
+    ex = cells[f"{ex_scen}|{ex_col}|{ex_m}"]
+    ex_bound = 100.0 * (1.0 - ex[4] / (E * _E150_SOURCES[ex_scen] ** 0.5))
+    sl = add_blank("MAP \u2014 derivation: from the precision curve to a plain mean", theme="Results",
+                   subtitle=f"Budget E = {E:.0f}\u00b0. e\u2096 = error of source k after matching, over all K = NM sources, missed ones included.")
+    R = THEMES["Results"][1]
+    _deriv_rows(sl, [
+        ("1 \u00b7 Precision curve",
+         r"P(x)=\frac{1}{K}\sum_{k=1}^{K}\mathbf{1}\left[e_{k}\leq x\right],\qquad x\in\left[0,\,E\right],\qquad K=NM",
+         ["P(x) is the share of ALL sources located within x degrees.",
+          "Missed sources stay in K, at their true error."]),
+        ("2 \u00b7 Normalized area",
+         r"\mathrm{MAP}=\frac{1}{E}\int_{0}^{E}P(x)\,dx=\frac{1}{K}\sum_{k=1}^{K}\frac{1}{E}\int_{0}^{E}\mathbf{1}\left[x\geq e_{k}\right]dx",
+         ["Divide by E, so a perfect method scores exactly 1.",
+          "Then swap the finite sum and the integral."]),
+        ("3 \u00b7 Closed form",
+         r"\int_{0}^{E}\mathbf{1}\left[x\geq e\right]dx=\left(E-e\right)_{+}\quad\Rightarrow\quad\mathrm{MAP}=\frac{1}{K}\sum_{k=1}^{K}\max\left(0,\,1-\frac{e_{k}}{E}\right)",
+         ["Each source scores linearly: 1 when exact, 0 at the budget E.",
+          "No curve needs storing. The score is a plain mean."]),
+        ("4 \u00b7 Capped-error form",
+         r"\max\left(0,\,1-\frac{e}{E}\right)=1-\frac{\min(e,E)}{E}\quad\Rightarrow\quad\mathrm{MAP}=1-\frac{1}{E}\cdot\frac{1}{K}\sum_{k=1}^{K}\min\left(e_{k},\,E\right)",
+         ["MAP is one minus the capped mean error, divided by E.",
+          "Tables print 100 \u00d7 MAP. Higher is better.",
+          "CRLB reference: MAP\u2605 = 100 \u00b7 max(0, 1 \u2212 b/E)."]),
+        (f"5 \u00b7 Link to GOSPA (c = E = {c:.0f}\u00b0)",
+         r"\frac{1}{K}\sum_{k}\min(e_{k},E)\leq\sqrt{\frac{1}{K}\sum_{k}\min(e_{k},E)^{2}}\quad\Rightarrow\quad\mathrm{MAP}\geq1-\frac{\mathrm{GOSPA}_{\mathrm{cell}}}{E\sqrt{M}}",
+         ["Same capped errors: MAP takes their mean, GOSPA takes their RMS.",
+          f"Mean \u2264 RMS, so the bound holds in {ok} of {tot} table cells.",
+          f"Example, {ex_m}, multipath \u226515\u00b0, {ex_col}: GOSPA {ex[4]:.2f}\u00b0 gives MAP \u2265 {ex_bound:.0f}. The table reads {ex[3]:.0f}."]),
+    ], R)
+    return sl
+
+
+def add_md_deriv_slide():
+    """MD as the eval_150 scorer computes it (doa_scenes.score_scene): match, threshold, pool."""
+    c = _E150_GOSPA_C_DEG
+    meta = _json.loads(_E150.read_text(encoding="utf-8"))["meta"]
+    n_mis = sum(meta.get("count_mismatch", {}).values())
+    sl = add_blank("MD \u2014 derivation: from matched errors to the miss-rate", theme="Results",
+                   subtitle=f"MD = share of true sources NOT detected. Same matching as GOSPA. Threshold \u03c4 \u2264 c = {c:.0f}\u00b0, set by the pair's separation.")
+    R = THEMES["Results"][1]
+    _deriv_rows(sl, [
+        ("1 \u00b7 Error after matching",
+         r"e_{m}=\left|\theta_{m}-\hat{\theta}_{\sigma^{\star}(m)}\right|,\qquad \sigma^{\star}=\arg\min_{\sigma}\sum_{m}\min\left(\left|\theta_{m}-\hat{\theta}_{\sigma(m)}\right|,\,c\right)^{p}",
+         ["The same capped-cost matching as GOSPA step 3, solved by Hungarian assignment.",
+          "A truth left with no estimate gets e = 180\u00b0, so it is always missed.",
+          f"Measured: {n_mis} such truths in this run, since every method returns M estimates."]),
+        ("2 \u00b7 Detection threshold",
+         r"\tau=\min\left(c,\;\frac{1}{2}\min_{i\neq j}\left|\theta_{i}-\theta_{j}\right|\right)\;\;(M\geq2),\qquad \tau=c\;\;(M=1)",
+         ["Half the separation, so one estimate can never be credited to both truths.",
+          "A fixed 10\u00b0 threshold scored an unresolved 15\u00b0 pair, both estimates at the midpoint, as two hits.",
+          "Capped at c, the same cutoff GOSPA and MAP use."]),
+        ("3 \u00b7 Detected or missed",
+         r"d_{m}=\mathbf{1}\left[e_{m}\leq\tau\right],\qquad n_{\mathrm{MD}}=\sum_{m=1}^{M}\left(1-d_{m}\right)",
+         ["A source is detected when its matched estimate lies within \u03c4.",
+          "With M handed to every method, each miss is also one false alarm."]),
+        ("4 \u00b7 Table cell",
+         r"\mathrm{MD}=\frac{100}{NM}\sum_{n=1}^{N}\sum_{m=1}^{M}\left(1-d_{n,m}\right)\,\%,\qquad \mathrm{RMS}_{\mathrm{det}}=\sqrt{\frac{\sum_{n,m}d_{n,m}\,e_{n,m}^{2}}{\sum_{n,m}d_{n,m}}}",
+         [f"Pooled over all N\u00b7M sources, N = {meta['N']} scenes. Not a per-scene average.",
+          "RMS_det covers detected sources only. Read it next to MD, never alone."]),
+        ("5 \u00b7 Link to GOSPA and MAP",
+         r"M=1:\;\tau=c\;\Rightarrow\;n_{\mathrm{MD}}=\#\left\{m:\,e_{m}>c\right\}=n_{\mathrm{MD}}^{\mathrm{GOSPA}},\qquad e_{m}>\tau\;\Rightarrow\;\max\left(0,\,1-\frac{e_{m}}{E}\right)<1-\frac{\tau}{E}",
+         ["Singles: MD counts exactly GOSPA's misses, apart from the boundary e = c.",
+          "Pairs: \u03c4 \u2264 c, so MD can flag a source that GOSPA still localizes.",
+          "A missed source adds less than 1 \u2212 \u03c4/E to MAP. A detected one adds at least that."]),
+    ], R)
+    return sl
+
+
+def add_match_gap_slide(truths=(0.0, 15.0), ests=(14.5, 60.0), single_tol=0.01):
+    """GOSPA step 3 needs the CAPPED-cost matching; the scorer used the RAW one. Found, fixed,
+    re-measured. The worked example is computed here in plain Python from the two matching rules;
+    the impact table compares the same 400-scene run scored both ways (_E150_RAW vs _E150)."""
+    from itertools import permutations
+    c, p, E = _E150_GOSPA_C_DEG, _E150_GOSPA_P, _E150_MAP_BUDGET_DEG
+
+    def score(perm):
+        e = [abs(truths[m] - ests[perm[m]]) for m in range(len(truths))]
+        g = sum(min(x, c) ** p for x in e) ** (1.0 / p)
+        a = 100.0 * sum(max(0.0, 1.0 - x / E) for x in e) / len(e)
+        return e, g, a
+
+    perms = list(permutations(range(len(ests)), len(truths)))
+    raw = min(perms, key=lambda s: sum(abs(truths[m] - ests[s[m]]) for m in range(len(truths))))
+    cap = min(perms, key=lambda s: sum(min(abs(truths[m] - ests[s[m]]), c) ** p for m in range(len(truths))))
+
+    sl = add_blank("GOSPA & MAP — the scorer's matching, found and fixed", theme="Results",
+                   subtitle="Step 3 minimizes over σ on CAPPED errors. The scorer matched on RAW errors. It now matches on capped ones.")
+    R = THEMES["Results"][1]
+    _add_card(sl, 0.4, 1.16, 12.5, 1.34, fill=COL_CARD_BG2)
+    _add_text(sl, 0.55, 1.24, 2.5, 0.4, "Scorer did (before)", size=11, bold=True, color=COL_WARN)
+    _eq_scaled(sl, r"\sigma_{\mathrm{raw}}=\arg\min_{\sigma}\sum_{m}\left|\theta_{m}-\hat{\theta}_{\sigma(m)}\right|",
+               3.15, 1.18, w_max=9.6, h_max=0.42)
+    _add_text(sl, 0.55, 1.66, 2.5, 0.4, "Scorer does now", size=11, bold=True, color=COL_OK)
+    _eq_scaled(sl, r"\sigma^{\star}=\arg\min_{\sigma}\sum_{m}\min\left(\left|\theta_{m}-\hat{\theta}_{\sigma(m)}\right|,\,c\right)^{p}",
+               3.15, 1.60, w_max=9.6, h_max=0.42)
+    bullets(sl, 3.15, 2.06, 9.6, 0.42, [
+        "On a line, raw matching always pairs in sorted order. One wild estimate could steal a good one.",
+        "doa_scenes.score_scene now matches on the capped cost. MD %, MAP, RMS and GOSPA share it.",
+    ], size=9.4, gap=0.02)
+
+    y = 2.6
+    tr = ", ".join(f"{t:g}°" for t in truths); es = ", ".join(f"{t:g}°" for t in ests)
+    _add_text(sl, 0.55, y, 12.2, 0.3, f"Worked example — truths {{{tr}}}, estimates {{{es}}}",
+              size=11, bold=True, color=R)
+    y += 0.34
+    heads = ["matching", "pairs", "errors", f"located (e < {c:.0f}°)", "GOSPA°", "MAP %"]
+    ws = [2.6, 2.9, 2.0, 1.8, 1.5, 1.5]
+    x0 = 0.4 + (12.5 - sum(ws)) / 2.0
+    for j, h in enumerate(heads):
+        cx = x0 + sum(ws[:j])
+        _add_card(sl, cx, y, ws[j] - 0.06, 0.3, fill=R)
+        _add_text(sl, cx + 0.04, y, ws[j] - 0.14, 0.3, h, size=9.5, bold=True, color=COL_TITLE_FG,
+                  align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+    y += 0.33
+    for lab, perm, col in [("Before (raw errors)", raw, COL_WARN), ("Now (capped)", cap, COL_OK)]:
+        e, g, a = score(perm)
+        vals = [lab,
+                ", ".join(f"{truths[m]:g}°→{ests[perm[m]]:g}°" for m in range(len(truths))),
+                ", ".join(f"{x:g}°" for x in e),
+                f"{sum(x < c for x in e)} of {len(e)}", f"{g:.2f}", f"{a:.1f}"]
+        for j, v in enumerate(vals):
+            cx = x0 + sum(ws[:j])
+            _add_card(sl, cx, y, ws[j] - 0.06, 0.32, fill=COL_CARD_BG)
+            _add_text(sl, cx + 0.04, y, ws[j] - 0.14, 0.32, v, size=10, bold=(j == 0),
+                      color=(col if j == 0 else COL_TEXT), align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+        y += 0.35
+
+    # ---- Measured impact: the same scenes, scored both ways ----
+    before = _json.loads(_E150_RAW.read_text(encoding="utf-8"))["cells"]
+    after_d = _json.loads(_E150.read_text(encoding="utf-8"))
+    after, cols = after_d["cells"], after_d["columns"]
+    pair_cells = [(s_, c_) for s_, M_ in _E150_SOURCES.items() if M_ > 1 for c_ in cols]
+    # Matching cannot touch a single source, so any single-source move is run-to-run GPU noise in
+    # the learned/iterative readouts. Measured: 2 of 400 scenes in one cell, 0.06 deg each.
+    # Compared at the table's own 0.01 resolution, so float residue (2.35 - 2.34) cannot trip it.
+    single_d = max(abs(a_ - b_) for c_ in cols for m in _E150_METHODS
+                   for a_, b_ in zip(after[f"single|{c_}|{m}"], before[f"single|{c_}|{m}"]) if a_ is not None)
+    n_mis = sum(after_d["meta"].get("count_mismatch", {}).values())
+    scored = {k.split("|")[2] for k in after if not k.endswith("|CRLB")}      # every scored method
+    n_scenes = after_d["meta"]["N"] * len(cols) * len(_E150_SOURCES) * len(scored)
+
+    def mean_slot(cells, m, i):
+        return sum(cells[f"{s_}|{c_}|{m}"][i] for s_, c_ in pair_cells) / len(pair_cells)
+
+    y += 0.1
+    tw = 7.55
+    _add_text(sl, 0.55, y, tw, 0.3, f"Measured impact — mean over the {len(pair_cells)} pair cells, before → now",
+              size=11, bold=True, color=R)
+    y += 0.32
+    th = ["method", "MD %", "GOSPA°", "MAP %"]
+    tws = [2.35, 1.7, 1.75, 1.75]
+    for j, h in enumerate(th):
+        cx = 0.4 + sum(tws[:j])
+        _add_card(sl, cx, y, tws[j] - 0.06, 0.27, fill=R)
+        _add_text(sl, cx + 0.04, y, tws[j] - 0.14, 0.27, h, size=9, bold=True, color=COL_TITLE_FG,
+                  align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+    y += 0.29
+    for m in _E150_METHODS:
+        vals = [m] + [f"{mean_slot(before, m, i):{f}} → {mean_slot(after, m, i):{f}}"
+                      for i, f in ((1, ".0f"), (4, ".2f"), (3, ".0f"))]
+        for j, v in enumerate(vals):
+            cx = 0.4 + sum(tws[:j])
+            _add_card(sl, cx, y, tws[j] - 0.06, 0.25, fill=COL_CARD_BG)
+            _add_text(sl, cx + 0.04, y, tws[j] - 0.14, 0.25, v, size=8.6, bold=(j == 0),
+                      color=COL_TEXT, align=(PP_ALIGN.LEFT if j == 0 else PP_ALIGN.CENTER), anchor=MSO_ANCHOR.MIDDLE)
+        y += 0.265
+
+    # the single largest MD shift among the shown rows, so the headline is read off the data
+    md_d, md_m, md_s, md_c = min((after[f"{s_}|{c_}|{m}"][1] - before[f"{s_}|{c_}|{m}"][1], m, s_, c_)
+                                 for s_, c_ in pair_cells for m in _E150_METHODS)
+    ry = 4.04
+    _add_card(sl, 8.2, ry, 4.7, 2.98, fill=COL_CARD_BG)
+    _add_text(sl, 8.35, ry + 0.06, 4.4, 0.3, "What changed", size=11, bold=True, color=R)
+    bullets(sl, 8.4, ry + 0.4, 4.4, 2.5, [
+        "Matching cost is now min(|Δθ|, c)ᵖ, the pairing GOSPA's definition minimizes.",
+        "GOSPA is scored from the two sets, with its cardinality term.",
+        f"Largest MD shift: {md_m}, {md_s}, {md_c}: "
+        f"{before[f'{md_s}|{md_c}|{md_m}'][1]} → {after[f'{md_s}|{md_c}|{md_m}'][1]} %.",
+        f"Methods returning ≠ M estimates: {n_mis} of {n_scenes:,} scored scene-methods.",
+        (f"Single-source rows unchanged, up to {single_d:.2f}° of run-to-run GPU noise." if round(single_d, 2) <= single_tol else
+         "Single-source rows changed — investigate before trusting the tables."),
+        "Every table, CDF and the GUI data now use the fixed matching.",
+    ], size=9.6, gap=0.03)
+    return sl
+
+
+def add_narrowband_slide():
+    """What the narrowband approximation actually costs at this bandwidth."""
+    sl = add_blank("Narrowband \u2014 what dropping s(t\u2212\u03c4) actually costs", theme="Background",
+                   subtitle="The scene generator now keeps the propagation delay on the signal envelope instead of assuming it away. Here is the measurement that says how much it matters.")
+    T = THEMES["Background"][1]
+    _add_text(sl, 0.5, 1.14, 12.3, 0.26, "The model that was used, and the one now used", size=11, bold=True, color=T)
+    _eq(sl, r"\mathrm{narrowband:}\; x_n(t)=a_n(\theta)\,s(t)"
+            r"\qquad \mathrm{exact:}\; x_n(t)=a_n(\theta)\,s(t-\tau_n),"
+            r"\qquad \tau_n=\frac{n\,d\sin\theta}{c}",
+        0.35, 1.46, h=0.56, center_w=12.65)
+    _add_text(sl, 0.5, 2.14, 12.3, 0.5,
+              "The carrier phase exp(\u2212j2\u03c0f\u2080\u03c4\u2099) was ALWAYS exact \u2014 it comes from the recorded manifold. "
+              "Only the envelope term s(t\u2212\u03c4\u2099) was being dropped. It is now applied as an exact phase ramp across the signal spectrum, so no interpolation error is added.",
+              size=9, color=COL_SUB)
+
+    _add_text(sl, 0.5, 2.76, 12.3, 0.3, "When it matters: the product B\u00b7\u03c4\u2098\u2090\u2093", size=11, bold=True, color=T)
+    _eq(sl, r"\tau_{max}=\frac{(N-1)d}{c}=6.14\,\mathrm{ns}\quad\Rightarrow\quad"
+            r"\mathrm{valid\;while}\;B\ll\frac{1}{\tau_{max}}=163\,\mathrm{MHz}",
+        0.35, 3.08, h=0.5, center_w=12.65)
+
+    rows = [("10 kHz  (this system)", "6.1\u00d710\u207b\u2075", "0.00024\u00b0", "0.020\u00b0", "6 / 500"),
+            ("1 MHz", "6.1\u00d710\u207b\u00b3", "0.024\u00b0", "0.14\u00b0", "320 / 500"),
+            ("20 MHz", "0.12", "0.49\u00b0", "2.76\u00b0", "478 / 500"),
+            ("100 MHz", "0.61", "2.49\u00b0", "14.22\u00b0", "496 / 500")]
+    x0, ws, y = 1.15, [3.3, 2.1, 2.2, 2.2, 2.3], 3.78
+    for j, h in enumerate(["signal bandwidth", "B\u00b7\u03c4\u2098\u2090\u2093", "mean |change|", "max |change|", "scenes changed"]):
+        cx = x0 + sum(ws[:j])
+        _add_card(sl, cx, y, ws[j] - 0.08, 0.42, fill=THEMES["Results"][1])
+        _add_text(sl, cx + 0.05, y, ws[j] - 0.18, 0.42, h, size=9.5, bold=True, color=COL_TITLE_FG,
+                  align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+    y += 0.46
+    for ri, r in enumerate(rows):
+        cx = x0
+        for j, v in enumerate(r):
+            _add_card(sl, cx, y, ws[j] - 0.08, 0.44, fill=(COL_CARD_BG2 if ri == 0 else COL_CARD_BG))
+            _add_text(sl, cx + 0.05, y, ws[j] - 0.18, 0.44, v, size=10, bold=(ri == 0),
+                      color=(COL_OK if ri == 0 else COL_TEXT), align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+            cx += ws[j]
+        y += 0.48
+
+    _add_card(sl, 0.35, y + 0.18, 12.65, SLIDE_H - (y + 0.18) - 0.12, fill=COL_CARD_BG2)
+    _add_text(sl, 0.5, y + 0.24, 12.3, 0.26, "Verdict", size=10.5, bold=True, color=THEMES["Final"][1])
+    bullets(sl, 0.55, y + 0.52, 12.3, SLIDE_H - (y + 0.52) - 0.18, [
+        "At 10 kHz the change is 0.00024\u00b0, which is one eightieth of the estimator\u2019s own grid step.",
+        "494 of 500 scenes return a bit-identical answer; the 6 that move shift by exactly one grid cell.",
+        "For scale, the CRLB here is 1.06\u20131.78\u00b0. The effect is some 7000\u00d7 smaller.",
+        "It is kept because it is the correct model, not because it moves a number. It only bites above roughly 1 MHz.",
+        "So the narrowband assumption is NOT a source of DF bias on this system. A real-data bias has to come from elsewhere, such as the recorded-manifold calibration or the GT heading convention.",
+    ], size=8.4)
+    return sl
+def add_snr_feature_slide():
+    """Telling the learned model how noisy the scene is -- estimated, validated, and capped."""
+    sl = add_blank("Giving the model the SNR \u2014 estimated, not handed over", theme="DUNCS",
+                   subtitle="The learned models train across SNR U(6,30)\u202fdB but were never told which end of it they were in. The true SNR does not exist at deployment, so it is estimated from the snapshots.")
+    D = THEMES["DUNCS"][1]
+
+    _add_text(sl, 0.5, 1.12, 12.3, 0.28, "The estimator: split the eigenvalues into signal and noise", size=11, bold=True, color=D)
+    _eq(sl, r"\hat{\sigma}^{2}=\frac{1}{N-M}\sum_{i=1}^{N-M}\lambda_i,"
+            r"\qquad \hat{P}_s=\frac{1}{M}\sum_{i=N-M+1}^{N}\lambda_i-\hat{\sigma}^{2},"
+            r"\qquad \widehat{\mathrm{SNR}}=10\log_{10}\frac{\hat{P}_s}{\hat{\sigma}^{2}}",
+        0.35, 1.46, h=0.56, center_w=12.65)
+    _add_text(sl, 0.5, 2.14, 12.3, 0.44,
+              "The noise floor is the MEAN of the noise-subspace eigenvalues, not the single smallest one. "
+              "At T\u202f=\u202f8 snapshots the smallest eigenvalue is biased low by 81\u202f%, the tail mean by 14\u202f% \u2014 the same measurement that came out of the SPICE investigation.",
+              size=9, color=COL_SUB)
+
+    _add_text(sl, 0.5, 2.68, 12.3, 0.28, "Validated against the simulator\u2019s own SNR field, 4139 real DataSim instances", size=11, bold=True, color=D)
+    rows = [("5\u201310 dB", "461", "+1.66", "1.35", "usable"),
+            ("10\u201320 dB", "724", "+1.85", "1.23", "usable"),
+            ("20\u201330 dB", "906", "+1.95", "1.28", "usable"),
+            ("30\u201345 dB", "833", "\u22121.52", "4.70", "degrading"),
+            ("45\u201390 dB", "1211", "\u221216.86", "8.60", "collapsed")]
+    x0, ws, y = 2.2, [2.3, 1.5, 1.9, 1.7, 2.3], 3.02
+    for j, h in enumerate(["true SNR band", "n", "bias [dB]", "std [dB]", "verdict"]):
+        cx = x0 + sum(ws[:j])
+        _add_card(sl, cx, y, ws[j] - 0.08, 0.4, fill=THEMES["Results"][1])
+        _add_text(sl, cx + 0.05, y, ws[j] - 0.18, 0.4, h, size=9.5, bold=True, color=COL_TITLE_FG,
+                  align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+    y += 0.44
+    for band, n, bias, std, verdict in rows:
+        cx = x0
+        good = verdict == "usable"
+        for j, v in enumerate([band, n, bias, std, verdict]):
+            _add_card(sl, cx, y, ws[j] - 0.08, 0.42, fill=(COL_CARD_BG if good else COL_CARD_BG2))
+            _add_text(sl, cx + 0.05, y, ws[j] - 0.18, 0.42, v, size=9.5,
+                      bold=(j == 4), color=(COL_OK if good else COL_WARN) if j == 4 else COL_TEXT,
+                      align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+            cx += ws[j]
+        y += 0.46
+
+    _add_card(sl, 0.35, y + 0.16, 6.2, SLIDE_H - (y + 0.16) - 0.12, fill=COL_CARD_BG2)
+    _add_text(sl, 0.5, y + 0.22, 5.9, 0.26, "Why it collapses above 30\u202fdB", size=10.5, bold=True, color=COL_WARN)
+    bullets(sl, 0.55, y + 0.52, 5.9, SLIDE_H - (y + 0.52) - 0.18, [
+        "Real instances carry MULTIPATH.",
+        "The echoes sit in the same noise subspace this averages over.",
+        "At high SNR they dominate it.",
+        "So it reports signal-to-ECHO, not signal-to-noise, and saturates.",
+        "That is physics, not a coding error \u2014 which is why the fix is a cap, not a patch.",
+    ], size=8.4)
+
+    _add_card(sl, 6.78, y + 0.16, 6.22, SLIDE_H - (y + 0.16) - 0.12, fill=COL_CARD_BG2)
+    _add_text(sl, 6.93, y + 0.22, 5.9, 0.26, "What was done about it", size=10.5, bold=True, color=THEMES["Final"][1])
+    bullets(sl, 6.98, y + 0.52, 5.9, SLIDE_H - (y + 0.52) - 0.18, [
+        "Capped at 30\u202fdB, so a saturated reading cannot pose as a confident high-SNR value.",
+        "Below 30\u202fdB the bias is a steady +1.7 to +2.0\u202fdB, which a learned feature absorbs.",
+        "Where a true SNR is recorded, as in the DataSim database, use that instead of estimating.",
+        "Fed to DU-MFOCUSS as a third hypernetwork input, scaled (SNR\u221218)/12 to land near [\u22121, 1].",
+        "The layer stays ZERO-initialized, so containment with MFOCUSS is untouched.",
+    ], size=8.4)
+    return sl
 
 def add_m3_slide():
     sl = add_blank("Beyond two sources — M=3 evaluation (synthetic + real triples)", theme="Results",
@@ -5480,6 +6240,14 @@ def main():
         # ===== synth vs mitvah study (ULA3-trained; sim vs real eval) =====
         ("Correlated (multipath) sample generation", add_correlated_gen_slide),
         ("Metrics — what the table numbers mean", add_metrics_slide),
+        ("A better score — mean angle precision (MAP)", add_map_metric_slide),
+        ("One cost target — GOSPA, not OSPA", add_gospa_slide),
+        ("GOSPA — derivation, definition to table cell", add_gospa_deriv_slide),
+        ("MAP — derivation, precision curve to plain mean", add_map_deriv_slide),
+        ("MD — derivation, matched errors to miss-rate", add_md_deriv_slide),
+        ("GOSPA & MAP — where the scorer departs from step 3", add_match_gap_slide),
+        ("Narrowband — what dropping s(t−τ) costs", add_narrowband_slide),
+        ("Giving the model the SNR — estimated, not handed over", add_snr_feature_slide),
         ("Single-source performance — synthetic · real · Data-from-Sim", add_single_comparison_slide),
         ("Reuse / close-pair performance — synthetic · real · Data-from-Sim", add_reuse_comparison_slide),
         ("Close-pair at 25° separation — aperture trend", add_reuse25_comparison_slide),
@@ -5532,12 +6300,13 @@ def main():
         ("Real-data eval — the sim-to-real gap that wasn't", add_real_scale_bug_slide),
         ("Specular echoes — the DataSim floor that wasn't physics", add_echo_model_slide),
         ("Why every cell read the same number", add_refine_footing_slide),
+        ("DU-MFOCUSS lost to the method it unfolds", add_du_containment_slide),
         ("DataSim multipath strength — the cap that never capped", add_echo_strength_slide),
-        ("DF error per realization — single source", lambda s="single": add_df_trace_slide(s, "DF error per realization — single source")),
-        ("DF error per realization — reuse ≥15°", lambda s="reuse15": add_df_trace_slide(s, "DF error per realization — reuse ≥15°")),
-        ("DF error per realization — reuse ≥25°", lambda s="reuse25": add_df_trace_slide(s, "DF error per realization — reuse ≥25°")),
-        ("DF error per realization — multipath ≥15°", lambda s="multipath15": add_df_trace_slide(s, "DF error per realization — multipath ≥15°")),
-        ("DF error per realization — multipath ≥25°", lambda s="multipath25": add_df_trace_slide(s, "DF error per realization — multipath ≥25°")),
+        ("DF error CDF — single source", lambda s="single": add_df_cdf_slide(s, "DF error CDF — single source")),
+        ("DF error CDF — reuse ≥15°", lambda s="reuse15": add_df_cdf_slide(s, "DF error CDF — reuse ≥15°")),
+        ("DF error CDF — reuse ≥25°", lambda s="reuse25": add_df_cdf_slide(s, "DF error CDF — reuse ≥25°")),
+        ("DF error CDF — multipath ≥15°", lambda s="multipath15": add_df_cdf_slide(s, "DF error CDF — multipath ≥15°")),
+        ("DF error CDF — multipath ≥25°", lambda s="multipath25": add_df_cdf_slide(s, "DF error CDF — multipath ≥25°")),
         ("DF error vs source azimuth — single source", lambda s="single", k="az": add_df_axis_slide(s, k, "DF error vs source azimuth — single source")),
         ("DF error vs source azimuth — reuse ≥15°", lambda s="reuse15", k="az": add_df_axis_slide(s, k, "DF error vs source azimuth — reuse ≥15°")),
         ("DF error vs source azimuth — reuse ≥25°", lambda s="reuse25", k="az": add_df_axis_slide(s, k, "DF error vs source azimuth — reuse ≥25°")),
@@ -5662,6 +6431,14 @@ def main():
             # 4 — performance comparison (the 3 cases)
             ("Correlated (multipath) sample generation", add_correlated_gen_slide),
             ("Metrics — what the table numbers mean", add_metrics_slide),
+            ("A better score — mean angle precision (MAP)", add_map_metric_slide),
+            ("One cost target — GOSPA, not OSPA", add_gospa_slide),
+            ("GOSPA — derivation, definition to table cell", add_gospa_deriv_slide),
+            ("MAP — derivation, precision curve to plain mean", add_map_deriv_slide),
+            ("MD — derivation, matched errors to miss-rate", add_md_deriv_slide),
+            ("GOSPA & MAP — where the scorer departs from step 3", add_match_gap_slide),
+            ("Narrowband — what dropping s(t−τ) costs", add_narrowband_slide),
+            ("Giving the model the SNR — estimated, not handed over", add_snr_feature_slide),
             ("Single-source performance — synthetic · real · Data-from-Sim", add_single_comparison_slide),
         ("Reuse / close-pair performance — synthetic · real · Data-from-Sim", add_reuse_comparison_slide),
         ("Close-pair at 25° separation — aperture trend", add_reuse25_comparison_slide),
@@ -5691,12 +6468,13 @@ def main():
         ("Real-data eval — the sim-to-real gap that wasn't", add_real_scale_bug_slide),
         ("Specular echoes — the DataSim floor that wasn't physics", add_echo_model_slide),
         ("Why every cell read the same number", add_refine_footing_slide),
+        ("DU-MFOCUSS lost to the method it unfolds", add_du_containment_slide),
         ("DataSim multipath strength — the cap that never capped", add_echo_strength_slide),
-        ("DF error per realization — single source", lambda s="single": add_df_trace_slide(s, "DF error per realization — single source")),
-        ("DF error per realization — reuse ≥15°", lambda s="reuse15": add_df_trace_slide(s, "DF error per realization — reuse ≥15°")),
-        ("DF error per realization — reuse ≥25°", lambda s="reuse25": add_df_trace_slide(s, "DF error per realization — reuse ≥25°")),
-        ("DF error per realization — multipath ≥15°", lambda s="multipath15": add_df_trace_slide(s, "DF error per realization — multipath ≥15°")),
-        ("DF error per realization — multipath ≥25°", lambda s="multipath25": add_df_trace_slide(s, "DF error per realization — multipath ≥25°")),
+        ("DF error CDF — single source", lambda s="single": add_df_cdf_slide(s, "DF error CDF — single source")),
+        ("DF error CDF — reuse ≥15°", lambda s="reuse15": add_df_cdf_slide(s, "DF error CDF — reuse ≥15°")),
+        ("DF error CDF — reuse ≥25°", lambda s="reuse25": add_df_cdf_slide(s, "DF error CDF — reuse ≥25°")),
+        ("DF error CDF — multipath ≥15°", lambda s="multipath15": add_df_cdf_slide(s, "DF error CDF — multipath ≥15°")),
+        ("DF error CDF — multipath ≥25°", lambda s="multipath25": add_df_cdf_slide(s, "DF error CDF — multipath ≥25°")),
         ("DF error vs source azimuth — single source", lambda s="single", k="az": add_df_axis_slide(s, k, "DF error vs source azimuth — single source")),
         ("DF error vs source azimuth — reuse ≥15°", lambda s="reuse15", k="az": add_df_axis_slide(s, k, "DF error vs source azimuth — reuse ≥15°")),
         ("DF error vs source azimuth — reuse ≥25°", lambda s="reuse25", k="az": add_df_axis_slide(s, k, "DF error vs source azimuth — reuse ≥25°")),
@@ -5755,14 +6533,23 @@ def main():
             ("All models — end-to-end flow", add_all_models_flow_slide),
             ("NN training — loss curves", add_loss_curves_slide),
             ("Metrics — what the table numbers mean", add_metrics_slide),
+            ("A better score — mean angle precision (MAP)", add_map_metric_slide),
+            ("One cost target — GOSPA, not OSPA", add_gospa_slide),
+            ("GOSPA — derivation, definition to table cell", add_gospa_deriv_slide),
+            ("MAP — derivation, precision curve to plain mean", add_map_deriv_slide),
+            ("MD — derivation, matched errors to miss-rate", add_md_deriv_slide),
+            ("GOSPA & MAP — where the scorer departs from step 3", add_match_gap_slide),
+            ("Narrowband — what dropping s(t−τ) costs", add_narrowband_slide),
+            ("Giving the model the SNR — estimated, not handed over", add_snr_feature_slide),
             ("Specular echoes — the DataSim floor that wasn't physics", add_echo_model_slide),
             ("Why every cell read the same number", add_refine_footing_slide),
+            ("DU-MFOCUSS lost to the method it unfolds", add_du_containment_slide),
             ("DataSim multipath strength — the cap that never capped", add_echo_strength_slide),
-            ("DF error per realization — single source", lambda s="single": add_df_trace_slide(s, "DF error per realization — single source")),
-            ("DF error per realization — reuse ≥15°", lambda s="reuse15": add_df_trace_slide(s, "DF error per realization — reuse ≥15°")),
-            ("DF error per realization — reuse ≥25°", lambda s="reuse25": add_df_trace_slide(s, "DF error per realization — reuse ≥25°")),
-            ("DF error per realization — multipath ≥15°", lambda s="multipath15": add_df_trace_slide(s, "DF error per realization — multipath ≥15°")),
-            ("DF error per realization — multipath ≥25°", lambda s="multipath25": add_df_trace_slide(s, "DF error per realization — multipath ≥25°")),
+            ("DF error CDF — single source", lambda s="single": add_df_cdf_slide(s, "DF error CDF — single source")),
+            ("DF error CDF — reuse ≥15°", lambda s="reuse15": add_df_cdf_slide(s, "DF error CDF — reuse ≥15°")),
+            ("DF error CDF — reuse ≥25°", lambda s="reuse25": add_df_cdf_slide(s, "DF error CDF — reuse ≥25°")),
+            ("DF error CDF — multipath ≥15°", lambda s="multipath15": add_df_cdf_slide(s, "DF error CDF — multipath ≥15°")),
+            ("DF error CDF — multipath ≥25°", lambda s="multipath25": add_df_cdf_slide(s, "DF error CDF — multipath ≥25°")),
             ("DF error vs source azimuth — single source", lambda s="single", k="az": add_df_axis_slide(s, k, "DF error vs source azimuth — single source")),
             ("DF error vs source azimuth — reuse ≥15°", lambda s="reuse15", k="az": add_df_axis_slide(s, k, "DF error vs source azimuth — reuse ≥15°")),
             ("DF error vs source azimuth — reuse ≥25°", lambda s="reuse25", k="az": add_df_axis_slide(s, k, "DF error vs source azimuth — reuse ≥25°")),
@@ -5773,11 +6560,17 @@ def main():
             ("DF error vs SNR — reuse ≥25°", lambda s="reuse25", k="snr": add_df_axis_slide(s, k, "DF error vs SNR — reuse ≥25°")),
             ("DF error vs SNR — multipath ≥15°", lambda s="multipath15", k="snr": add_df_axis_slide(s, k, "DF error vs SNR — multipath ≥15°")),
             ("DF error vs SNR — multipath ≥25°", lambda s="multipath25", k="snr": add_df_axis_slide(s, k, "DF error vs SNR — multipath ≥25°")),
-            ("Performance — Single-source", add_e150_single),
-            ("Performance — Reuse ≥15°", add_e150_reuse15),
-            ("Performance — Reuse ≥25°", add_e150_reuse25),
-            ("Performance — Multipath ≥15° (coherent)", add_e150_multipath15),
-            ("Performance — Multipath ≥25° (coherent)", add_e150_multipath25),
+            ("GOSPA and the CRLB — two calculations", add_gospa_crlb_slide),
+            ("GOSPA — Single-source", add_e150_single_gospa),
+            ("GOSPA — Reuse ≥15°", add_e150_reuse15_gospa),
+            ("GOSPA — Reuse ≥25°", add_e150_reuse25_gospa),
+            ("GOSPA — Multipath ≥15° (coherent)", add_e150_multipath15_gospa),
+            ("GOSPA — Multipath ≥25° (coherent)", add_e150_multipath25_gospa),
+            ("MAP — Single-source", add_e150_single_map),
+            ("MAP — Reuse ≥15°", add_e150_reuse15_map),
+            ("MAP — Reuse ≥25°", add_e150_reuse25_map),
+            ("MAP — Multipath ≥15° (coherent)", add_e150_multipath15_map),
+            ("MAP — Multipath ≥25° (coherent)", add_e150_multipath25_map),
             ("DOA (correct) — single r1", lambda: add_doa_correct_slide("doa_correct_single_r1.png", "DOA power spectra (correct algorithms) — single-source · realization 1", "ML beamscan + classical MUSIC + MFOCUSS + SPICE + SubspaceNet-MUSIC + retrained DU-MFOCUSS power spectra; DoAFormer = angle markers; GT = green dashed. Rendered by the cArray Plot_DOA; every marker is the method own forward() readout.", "single")),
             ("DOA (correct) — single r2", lambda: add_doa_correct_slide("doa_correct_single_r2.png", "DOA power spectra (correct algorithms) — single-source · realization 2", "ML beamscan + MFOCUSS + SPICE + SubspaceNet-MUSIC + retrained DU-MFOCUSS power spectra; DoAFormer = angle markers; GT = green dashed.", "single")),
             ("DOA (correct) — reuse15 r1", lambda: add_doa_correct_slide("doa_correct_reuse15_r1.png", "DOA power spectra (correct algorithms) — reuse ≥15° (non-coherent) · realization 1", "Two INDEPENDENT sources 15–40° apart (sub-Rayleigh at 150 MHz). Same overlay; MFOCUSS and DU-MFOCUSS now plot as spikes.", "reuse15")),
@@ -5793,8 +6586,15 @@ def main():
             ("CRB calculation — Sim column", add_crb_sim_slide),
             ("Model tradeoffs — which method, when", add_tradeoffs_rebuilt_slide),
             ("Conclusions", add_conclusions_slide),
+            ("[hidden] Appendix · RMS/MD — Single-source", add_e150_single_rms),
+            ("[hidden] Appendix · RMS/MD — Reuse ≥15°", add_e150_reuse15_rms),
+            ("[hidden] Appendix · RMS/MD — Reuse ≥25°", add_e150_reuse25_rms),
+            ("[hidden] Appendix · RMS/MD — Multipath ≥15° (coherent)", add_e150_multipath15_rms),
+            ("[hidden] Appendix · RMS/MD — Multipath ≥25° (coherent)", add_e150_multipath25_rms),
         ]
         out_path = Path(r"G:/My Drive/DOA_AI/MFOCUSS_AI_Improvements_Compact_Heatmap.pptx")
+
+    _HIDDEN_TAG = "[hidden] "
 
     import re as _re
 
@@ -5815,7 +6615,7 @@ def main():
         "Experimental setup": "4 · Performance studies",
         "Run flow — L0: main.py → end of run": "5 · Code & execution",
         "Performance — synthetic": "6 · Performance results",
-        "Performance — Single-source (heatmap)": "3 · Performance (heatmap tables)",
+        "GOSPA and the CRLB — two calculations": "3 · Performance (one metric per table)",
         "Bug hunt — ESPRIT 48% miss-rate → fixed": "7 · Bug hunts, adaptations & benchmarks",
         "Why these blocks & algorithms": "8 · Conclusions & appendix",
     }
@@ -5823,9 +6623,17 @@ def main():
     sec = 0
     cur_section = "1 · Introduction"
     for label, fn in builders:
+        # A "[hidden] " prefix builds the slide, marks it skipped in the show, and keeps it out
+        # of the contents and the section numbering -- so adding one shifts nothing else.
+        hidden = label.startswith(_HIDDEN_TAG)
+        if hidden:
+            label = label[len(_HIDDEN_TAG):]
         cur_section = SECTION_BREAKS.get(label, cur_section)
         fn()
         sl = list(prs.slides)[-1]
+        if hidden:
+            sl._element.set("show", "0")
+            continue
         page = len(list(prs.slides)) + 1   # +1 accounts for the TOC inserted later
         if label.startswith("Appendix"):
             toc_entries.append((label, page, sl, cur_section))

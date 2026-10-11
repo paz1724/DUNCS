@@ -73,6 +73,18 @@ DATASIM_REFL_COHERENCE = 0.0     # correlation between an echo's waveform and it
 SEP_MAX_DEG = 40.0               # pair separation ~ U(gap, SEP_MAX): the project's definition,
                                  # i.e. reuse>=15 is U(15,40) and reuse>=25 is U(25,40)
 FRONT_CONE_DEG = 70.0            # |theta| <= 70 (the configured doa_range)
+SIGNAL_BW_HZ = 10e3              # signal bandwidth, used ONLY to apply the propagation delay to
+                                 # the signal envelope (see EXACT_DELAY). 10 kHz is this system's
+                                 # operating bandwidth.
+EXACT_DELAY = True               # keep s(t - tau) rather than the narrowband s(t). The carrier
+                                 # phase was always exact (it comes from the recorded manifold);
+                                 # this restores the ENVELOPE delay the narrowband model drops.
+                                 # Measured at 10 kHz: mean |change| 0.00024 deg, 494/500 scenes
+                                 # bit-identical, against a 1.06-1.78 deg CRLB. Kept for
+                                 # correctness, not for accuracy; it only bites above ~1 MHz.
+ELEMENT_SPACING_M = 0.460        # recovered from the recorded manifold's own phase slope at
+                                 # 150 MHz (d/lambda = 0.230); tau_max = 4d/c = 6.14 ns
+C_M_S = 299792458.0
 EDGE_MARGIN_DEG = 2.0            # keep sources/reflections off the very cone edge
 
 
@@ -93,6 +105,26 @@ def draw_angles(rng, n_src, gap_deg=None, lo=-65.0, hi=65.0, sep_max=SEP_MAX_DEG
     sep = rng.uniform(gap, float(sep_max))       # U(gap, 40) -- the project's reuse definition
     a = rng.uniform(lo, hi - sep)
     return np.sort([a, a + sep])
+
+
+def _apply_envelope_delay(A, s, angles_deg, bw_hz=SIGNAL_BW_HZ):
+    """Sum the sources with the propagation delay kept on the ENVELOPE: x_n = sum_m A[n,m] s_m(t - tau_nm).
+
+    The delay is applied as an exact phase ramp across the signal's own spectrum, so there is no
+    interpolation error. A[n, m] still carries the carrier phase from the recorded manifold, which
+    was already exact; only the envelope term is restored here.
+    """
+    N, M = A.shape
+    T = s.shape[1]
+    f = np.fft.fftfreq(T, d=1.0 / float(bw_hz))                  # baseband bins of the signal
+    n_idx = np.arange(N)
+    out = np.zeros((N, T), dtype=complex)
+    for m in range(M):
+        tau = n_idx * ELEMENT_SPACING_M * np.sin(np.deg2rad(angles_deg[m])) / C_M_S   # [N]
+        Sf = np.fft.fft(s[m])                                     # [T]
+        delayed = np.fft.ifft(Sf[None, :] * np.exp(-2j * np.pi * f[None, :] * tau[:, None]), axis=1)
+        out += A[:, m:m + 1] * delayed
+    return out
 
 
 def make_scene(steer, angles_deg, rng, *, T=8, rho=0.0, powers=None, datasim=False,
@@ -126,7 +158,7 @@ def make_scene(steer, angles_deg, rng, *, T=8, rho=0.0, powers=None, datasim=Fal
     if powers is not None:
         s = s * np.sqrt(np.asarray(powers, float))[:, None]
 
-    clean = A @ s
+    clean = _apply_envelope_delay(A, s, angles_deg) if EXACT_DELAY else A @ s
     if datasim:                                                               # calibrated multipath
         for si, a in enumerate(angles_deg):
             k = int(rng.integers(DATASIM_NREFL[0], DATASIM_NREFL[1] + 1))
@@ -161,7 +193,80 @@ def detection_threshold(gt_deg, cap_deg=10.0):
     return float(min(cap_deg, 0.5 * np.min(np.diff(np.sort(gt)))))
 
 
-def score_scene(pred_deg, gt_deg, cap_deg=10.0):
+MAP_BUDGET_DEG = 10.0            # angular error budget E for MAP; matches the detection cap so
+                                 # the two metrics describe the same notion of "close enough"
+
+
+def mean_angle_precision(errs_deg, budget_deg=MAP_BUDGET_DEG):
+    """Normalized area under the precision curve, in [0, 1]. 1 = every source exact.
+
+    The curve is: share of sources with error <= x, for x in [0, budget]. Its normalized integral
+    reduces to mean(max(0, 1 - err/budget)), so no curve has to be built to score a run.
+    Computed over EVERY source, missed ones included at their true error, which is what makes it
+    impossible to improve by dropping the hard sources.
+    """
+    import numpy as _np
+    e = _np.asarray(errs_deg, dtype=float).ravel()
+    if e.size == 0:
+        return 0.0
+    return float(_np.clip(1.0 - e / float(budget_deg), 0.0, 1.0).mean())
+
+
+GOSPA_C_DEG = 10.0               # GOSPA cutoff; same "close enough" as the detection cap and MAP
+GOSPA_P = 2                      # squared distances, so localization keeps its RMS character
+
+
+def gospa(errs_deg, c_deg=GOSPA_C_DEG, p=GOSPA_P):
+    """GOSPA (alpha = 2) for one scene, in degrees. Lower is better.
+
+        GOSPA^p = min over assignments [ sum d^p + (c^p / 2)(n_miss + n_false) ]
+
+    Every method here is HANDED the true source count, so |estimates| = |truths|, and score_scene
+    matches on the capped cost min(d, c)^p -- the assignment GOSPA minimizes over. Under alpha = 2
+    an assigned pair beyond the cutoff costs c^p -- half miss, half false -- so the whole thing
+    collapses to
+
+        GOSPA^p = sum over sources of min(err^p, c^p)
+
+    This form needs equal counts. gospa_sets() scores straight from the two sets and stays exact
+    when a method returns fewer estimates than truths.
+
+    Unlike RMS over DETECTED sources, this cannot be improved by missing the hard ones: a miss
+    costs a fixed c^p rather than being dropped from the average. Unlike OSPA it does not divide by
+    max(|X|,|Y|), so the value does not drift with how many sources happen to be present.
+
+    Caveat worth repeating: with the source count supplied, a miss forces a false alarm, so the two
+    terms are equal by construction. They only separate once model order is estimated.
+    """
+    import numpy as _np
+    e = _np.asarray(errs_deg, dtype=float).ravel()
+    if e.size == 0:
+        return float(c_deg)
+    return float((_np.minimum(e ** p, float(c_deg) ** p)).sum() ** (1.0 / p))
+
+
+def gospa_sets(pred_deg, gt_deg, c_deg=GOSPA_C_DEG, p=GOSPA_P):
+    """GOSPA (alpha = 2) for one scene, straight from the estimate and truth SETS, in degrees.
+
+        GOSPA^p = min over assignments sum min(d, c)^p  +  (c^p / 2) * | |X| - |Y| |
+
+    The cardinality term is what gospa(errs) cannot see. A truth left unmatched because a method
+    returned too FEW estimates is a miss only, costing c^p/2. Its 180-deg sentinel in errs_all
+    reads as a matched pair beyond c, costing c^p -- a miss AND a false alarm that never happened.
+    """
+    from scipy.optimize import linear_sum_assignment
+    pred = np.atleast_1d(pred_deg).astype(float)
+    gt = np.atleast_1d(gt_deg).astype(float)
+    D = np.minimum(np.abs(gt[:, None] - pred[None, :]), c_deg) ** p
+    loc = float(D[linear_sum_assignment(D)].sum()) if D.size else 0.0
+    return float((loc + 0.5 * c_deg ** p * abs(len(gt) - len(pred))) ** (1.0 / p))
+
+
+MATCH_TIEBREAK = 1e-6            # weight of the raw error in score_scene's matching cost: it only
+                                 # orders assignments whose capped costs tie (e.g. both pairs beyond c)
+
+
+def score_scene(pred_deg, gt_deg, cap_deg=10.0, p=GOSPA_P, tiebreak=MATCH_TIEBREAK):
     """Hungarian-match predictions to GT.
 
     Returns (errs_detected, n_missed, n_gt, errs_all) where errs_all keeps the true error of
@@ -183,7 +288,11 @@ def score_scene(pred_deg, gt_deg, cap_deg=10.0):
     # Hungarian rather than nearest-neighbour: greedy matching lets a single good estimate be
     # claimed by two ground-truth sources, which would hide a miss. One-to-one makes that
     # impossible, so a method that reports one source twice is scored as missing the other.
-    ri, ci = linear_sum_assignment(C)
+    # The cost is CAPPED at cap_deg (= GOSPA's c), which is the assignment GOSPA minimizes over.
+    # The raw |d| it replaced always pairs in sorted order on a line, so one wild estimate beyond
+    # the far truth stole the near estimate from the source it had located: truths {0, 15},
+    # estimates {14.5, 60} scored two misses (GOSPA 14.14, MAP 0) instead of one (10.01, 47.5).
+    ri, ci = linear_sum_assignment(np.minimum(C, cap_deg) ** p + tiebreak * C)
     errs_all = np.full(len(gt), np.nan)
     errs_all[ri] = C[ri, ci]
     errs_all = np.where(np.isnan(errs_all), 180.0, errs_all)                  # unmatched GT = gross error

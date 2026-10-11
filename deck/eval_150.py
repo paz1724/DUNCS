@@ -21,7 +21,8 @@ from src.config.simulation_config import load_simulation_config
 from src.system_model import SystemModel
 from src.models import ModelGenerator
 from src.utils import device
-from deck.doa_scenes import make_scene, draw_angles, score_scene, RHO_PARTIAL, POWER_IMBALANCE
+from deck.doa_scenes import (make_scene, draw_angles, score_scene, RHO_PARTIAL, POWER_IMBALANCE,
+                             mean_angle_precision, MAP_BUDGET_DEG, gospa_sets, GOSPA_C_DEG)
 
 torch.set_grad_enabled(False)
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 400
@@ -293,12 +294,17 @@ traces = {}
 out = {"meta": {"carrier_mhz": CARRIER, "N": N, "rho_partial": RHO_PARTIAL,
                 "note": "150 MHz; MFOCUSS on equal +/-70 footing; rho=0.9 partial coherence; "
                         "threshold <= half separation; RMS_all counts missed sources; reproducible seeds. "
-                        "'Real' columns removed (their GT sat on the manifold's own interpolation nodes)."},
+                        "'Real' columns removed (their GT sat on the manifold's own interpolation nodes). "
+                        "Estimates matched to truths on the CAPPED cost min(d, c)^p (GOSPA-optimal), not raw d.",
+                "matching": "capped",
+                "count_mismatch": {}},     # scenes where a method returned != M estimates
        "scenarios": list(SCEN), "columns": [c[0] for c in COLUMNS], "cells": {}}
 
 for scen, (M, gap, rho, imb) in SCEN.items():
     for cname, dom, datasim in COLUMNS:
         acc = {k: ([], [], 0, 0) for k in METHODS}; crbs = []
+        maps = {k: [] for k in METHODS}      # per-scene MAP, averaged over the cell
+        gos = {k: [] for k in METHODS}       # per-scene GOSPA, RMS-aggregated
         rng = np.random.default_rng(SEEDS[scen] + (7919 if datasim else 0) + (104729 if dom == "datasim" else 0))
         for _ in range(N):
             gt = draw_angles(rng, M, gap_deg=gap)
@@ -322,6 +328,12 @@ for scen, (M, gap, rho, imb) in SCEN.items():
                 # have forced one choice on every downstream plot.
                 traces.setdefault(f"{scen}|{cname}|{k}", []).append(
                     np.clip(np.asarray(eall, float), 0, 90))
+                maps[k].append(mean_angle_precision(eall))
+                # From the SETS, so a short estimate list pays a miss (c^p/2), not miss + false.
+                gos[k].append(gospa_sets(est[k], gt))
+                if len(np.atleast_1d(est[k])) != M:
+                    cnt = out["meta"]["count_mismatch"]
+                    cnt[f"{scen}|{cname}|{k}"] = cnt.get(f"{scen}|{cname}|{k}", 0) + 1
         # Report the RMS of the per-scene bound: every estimator cell is an RMS over the same
         # scenes, so comparing them against the MEDIAN bound was apples-to-oranges and made the
         # efficient methods look 11% above the CRLB when they are within 3%.
@@ -331,7 +343,9 @@ for scen, (M, gap, rho, imb) in SCEN.items():
             e, eall, miss, ng = acc[k]
             rms_d = float(np.sqrt(np.mean(np.square(e)))) if e else float("nan")
             rms_a = float(np.sqrt(np.mean(np.square(np.clip(eall, 0, 90)))))
-            out["cells"][f"{scen}|{cname}|{k}"] = [round(rms_d, 2), round(100 * miss / max(ng, 1)), round(rms_a, 2)]
+            out["cells"][f"{scen}|{cname}|{k}"] = [round(rms_d, 2), round(100 * miss / max(ng, 1)),
+                                                    round(rms_a, 2), round(100 * float(np.mean(maps[k])), 1),
+                                                    round(float(np.sqrt(np.mean(np.square(gos[k])))), 2)]
         row = "  ".join(f"{k.split(' ')[0][:9]}={out['cells'][f'{scen}|{cname}|{k}'][0]:.1f}/{out['cells'][f'{scen}|{cname}|{k}'][1]}" for k in METHODS)
         print(f"{scen:12s} {cname:14s} {row}", flush=True)
 

@@ -4,12 +4,13 @@ Every realization is one SEED. A seed draws a fresh source azimuth, a fresh SNR,
 signals and noise. The carrier is fixed at 150 MHz and is never swept. Three figures per
 scenario ask three different questions of that ensemble:
 
-  df_traces_<scen>.png   average DF error vs REALIZATIONS -- does the number converge?
+  df_cdf_<scen>.png      CDF of |DF error| -- what does the whole error distribution look like?
   df_az_<scen>.png       average DF error vs SOURCE AZIMUTH -- worse near the cone edge?
   df_snr_<scen>.png      average DF error vs SNR -- driven by the weak-signal seeds?
 
-The seed-average alone cannot answer the last two. It collapses the whole ensemble into one
-number, and hides where the error actually lives.
+A single RMS cannot answer any of the three. It collapses the whole ensemble into one number
+and hides where the error actually lives: which quantile it comes from, which azimuths, which
+SNRs. The CDF in particular is exactly the curve MAP integrates, so it explains the MAP table.
 
 Input is the npz written by deck/eval_150.py, so these are exactly the scenes the table scored.
 
@@ -36,18 +37,17 @@ METHODS = ["ML (beamscan)", "ML-2D (joint)", "MUSIC (classical)", "MFOCUSS",
 NCOL = 4
 AZ_EDGES = np.arange(-70.0, 70.1, 14.0)        # 10 bins across the front cone
 SNR_EDGES = np.arange(6.0, 30.01, 3.0)         # 8 bins across the drawn SNR range
-PREVIEW_SEEDS = 80                             # seeds drawn individually; 400 overplots into a
-                                               # solid block where nothing seed-for-seed is visible
+CDF_BUDGET_DEG = 10.0                          # the MAP budget, the GOSPA cutoff and the detection
+                                               # cap are all 10 deg; marked on every CDF panel
+CDF_XMAX_CAP = 25.0                            # never stretch past this; a miss lands near 90 deg
+CDF_XMAX_MIN = 12.0                            # always show the 10 deg marker with room to spare
+CDF_PCTL = 95                                  # the x axis follows this percentile of the errors
 
 
 def per_realization(a):
     """Collapse a stored [scenes, M] error block to one value per seed (mean over Tx sources)."""
     a = np.asarray(a, float)
     return a.mean(axis=1) if a.ndim > 1 else a
-
-
-def running_mean(v):
-    return np.cumsum(v) / np.arange(1, len(v) + 1)
 
 
 def binned(x, y, edges):
@@ -79,57 +79,64 @@ def finish(fig, axes, have, nrow, title, sub, out):
     plt.close(fig)
 
 
-def fig_realizations(data, scen, have, out):
-    """RAW error per realization -- no averaging over realizations.
+def ecdf(v):
+    """Empirical CDF of v: the sorted values, and the fraction of samples at or below each."""
+    v = np.sort(np.asarray(v, float).ravel())
+    return v, np.arange(1, v.size + 1) / float(v.size)
 
-    A running mean smooths away the very thing this figure exists to show: two methods that
-    return the SAME estimate on the SAME seed produce identical spikes, seed for seed. An
-    average hides that behind a smooth curve. The dotted reference is still a mean, but it is
-    taken ACROSS METHODS within each seed, never across seeds.
+
+def fig_cdf(data, scen, have, out):
+    """CDF of |DF error| over EVERY source in EVERY seed -- one panel per algorithm.
+
+    Read it as: "what share of sources did this method place to within x degrees?" The curve that
+    climbs fastest and highest is the better method, and the whole distribution is visible rather
+    than the single number an RMS would collapse it to.
+
+    This is also the MAP curve. MAP is the area under it between 0 and CDF_BUDGET_DEG, divided by
+    that budget, so the MAP table is just this figure integrated. A method whose curve flattens
+    below 1.0 before the budget line is one that MISSES: those sources never enter the RMS, but
+    they do cost MAP its area and GOSPA a flat c^p.
     """
     fig, axes, nrow = grid(len(have))
-    crowd = {}
-    for c in COLUMNS:
-        cur = [per_realization(data[f"{scen}__{c}__{m}"]) for m in have
-               if f"{scen}__{c}__{m}" in data]
-        if cur:
-            n = min(len(x) for x in cur)
-            crowd[c] = np.mean([x[:n] for x in cur], axis=0)   # across methods, per seed
-    nreal = 0
+    # One shared x limit, so panels can be compared by eye rather than by reading each axis.
+    # MEDIAN of the per-curve p95, not the max. One heavy-tailed method -- SPICE at low SNR runs a
+    # p95 of ~15 deg where everything else sits near 4 -- would otherwise set the axis for all
+    # eight panels and squash every curve into the leftmost fifth of its box.
+    tail = [np.percentile(np.abs(np.asarray(data[f"{scen}__{c}__{m}"], float)), CDF_PCTL)
+            for m in have for c in COLUMNS if f"{scen}__{c}__{m}" in data]
+    xmax = float(np.clip(np.ceil(np.median(tail) if tail else CDF_XMAX_MIN),
+                         CDF_XMAX_MIN, CDF_XMAX_CAP))
+    nsrc = 0
     for i, m in enumerate(have):
         ax = axes[i // NCOL][i % NCOL]
-        rms, hi = [], []
+        p90 = []
         for c in COLUMNS:
             k = f"{scen}__{c}__{m}"
             if k not in data:
                 continue
-            v = per_realization(data[k])
-            nreal = max(nreal, len(v))
-            w = min(PREVIEW_SEEDS, len(v))            # a window of seeds, each one still individual
-            x = np.arange(1, w + 1)
-            ax.plot(x, v[:w], lw=0.8, marker="o", ms=2.6, color=COL_C[c], alpha=0.95,
-                    label=c if i == 0 else None)
-            if c in crowd:
-                n = min(w, len(crowd[c]))
-                ax.plot(x[:n], crowd[c][:n], lw=0.9, ls=":", color=COL_C[c], alpha=0.65,
-                        label=(c + " (mean across methods)" if i == 0 else None))
-            a = np.asarray(data[k], float)
-            rms.append("%.2f" % np.sqrt((a ** 2).mean()))
-            hi.append(np.percentile(v[:w], 99))
-        ax.set_title("%s   RMS_all %s" % (m, " / ".join(rms)), fontsize=9.5, fontweight="bold")
-        ax.set_xlabel("realization (seed)", fontsize=8)
+            e = np.abs(np.asarray(data[k], float)).ravel()
+            nsrc = max(nsrc, e.size)
+            x, y = ecdf(e)
+            # Start the step at (0, 0) so the curve reads as a distribution, not a floating line.
+            ax.plot(np.concatenate(([0.0], x)), np.concatenate(([0.0], y)),
+                    drawstyle="steps-post", lw=1.6, color=COL_C[c], label=c if i == 0 else None)
+            p90.append("%.1f" % np.percentile(e, 90))
+        ax.axvline(CDF_BUDGET_DEG, color="#777777", ls="--", lw=0.9)
+        ax.axhline(0.9, color="#BBBBBB", ls=":", lw=0.8)
+        ax.set_title("%s   p90 %s" % (m, " / ".join(p90)), fontsize=9.5, fontweight="bold")
+        ax.set_xlabel("|DF error| [deg]", fontsize=8)
         if i % NCOL == 0:
-            ax.set_ylabel("|DF error| per realization [deg]", fontsize=8)
-        if hi:
-            ax.set_ylim(0, max(max(hi) * 1.15, 1e-3))      # p99; misses at 90 deg run off-scale
+            ax.set_ylabel("share of sources within x", fontsize=8)
+        ax.set_xlim(0, xmax)
+        ax.set_ylim(0, 1.02)
         ax.grid(alpha=0.25, lw=0.5)
         ax.tick_params(labelsize=8)
     finish(fig, axes, have, nrow,
-           "DF error per realization  -  %s  (seeds 1-%d of %d, 150 MHz, NOT averaged)"
-           % (scen, min(PREVIEW_SEEDS, nreal), nreal),
-           "one point per seed, no averaging   |   identical spikes at identical seeds = identical "
-           "estimates   |   y clipped at p99   |   RMS_all uses all seeds", out)
-    return nreal
+           "CDF of |DF error|  -  %s  (all %d sources per curve, 150 MHz)" % (scen, nsrc),
+           "y = share of sources placed to within x degrees   |   higher and further left is better   "
+           "|   dashed line = the 10\u00b0 budget shared by MAP, GOSPA and the detection cap   |   "
+           "MAP is the area under the curve up to that line", out)
+    return nsrc
 
 
 def fig_binned(data, scen, have, key, edges, xlabel, title, sub, out):
@@ -175,8 +182,8 @@ def main():
         if not have:
             print("skipped %s: no traces" % scen)
             continue
-        n = fig_realizations(data, scen, have, OUTDIR / ("df_traces_%s.png" % scen))
-        print("wrote df_traces_%s.png  (%d panels, %d seeds)" % (scen, len(have), n))
+        n = fig_cdf(data, scen, have, OUTDIR / ("df_cdf_%s.png" % scen))
+        print("wrote df_cdf_%s.png  (%d panels, %d sources per curve)" % (scen, len(have), n))
         if not has_meta:
             print("  no azimuth/SNR recorded -- rerun deck/eval_150.py for the binned views")
             continue
