@@ -672,3 +672,47 @@ if __name__ == "__main__":
     k = 3
     prediction = torch.tensor([0.1, 0.3, 0.5, 0.2, 0.4, 0.6])
     get_k_peaks(grid_size, k, prediction)
+
+def estimate_snr_db(x, sources_num=None, eps=1e-12, cap_db=30.0):
+    """Per-source SNR in dB, estimated from the sample covariance eigenvalues. [B] tensor.
+
+    Deployment-honest: uses only the snapshots, never the true noise power. The noise floor is the
+    MEAN of the (N - M) smallest eigenvalues rather than the smallest one -- at T = 8 snapshots on
+    a 5-element array the smallest eigenvalue is biased low by 81%, the tail mean by 14%.
+
+    CAPPED AT cap_db. Validated against the simulator's own SNR field over 4139 real DataSim
+    instances (true range 5.3 - 99.1 dB):
+
+        true SNR      bias      std
+        5-10 dB     +1.66     1.35
+        10-20 dB    +1.85     1.23
+        20-30 dB    +1.95     1.28
+        30-45 dB    -1.52     4.70
+        45-90 dB   -16.86     8.60
+
+    Below 30 dB it is a steady +1.7 to +2.0 dB offset with ~1.3 dB spread, which a learned feature
+    absorbs without trouble. Above it the estimate collapses, and the cause is physical rather than
+    a coding error: real instances carry MULTIPATH, so the echoes sit in the same noise subspace
+    this averages over. At high SNR they dominate it, and the function measures signal-to-ECHO
+    instead of signal-to-noise -- it saturates. Capping stops a saturated reading from being
+    presented to a model as a confident high-SNR value. Where a true SNR is recorded, as in the
+    DataSim database, use that instead of this.
+
+    Args:
+        x: snapshots [B, N, T] (complex); sources_num: M, defaults to 1 when unknown.
+    Returns:
+        [B] float64 tensor of estimated per-source SNR in dB.
+    """
+    import torch as _t
+    X = x if _t.is_tensor(x) else _t.as_tensor(x)
+    X = X.to(_t.complex128)
+    if X.dim() == 2:
+        X = X.unsqueeze(0)
+    B, N, T = X.shape
+    R = _t.einsum("bnt,bmt->bnm", X, X.conj()) / T
+    w = _t.linalg.eigvalsh(R).real                                   # ascending [B, N]
+    m = 1 if sources_num is None else int(sources_num)
+    m = max(1, min(m, N - 1))                                        # keep a noise subspace
+    noise = w[:, :N - m].mean(dim=1).clamp_min(eps)
+    signal = (w[:, N - m:].mean(dim=1) - noise).clamp_min(eps)
+    return (10.0 * _t.log10(signal / noise)).clamp_max(float(cap_db))

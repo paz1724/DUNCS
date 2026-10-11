@@ -18,7 +18,7 @@ import torch.nn.functional as F
 from src.models_pack.parent_model import ParentModel
 from src.system_model import SystemModel
 from src.metrics.criterions import set_criterions
-from src.utils import device
+from src.utils import device, estimate_snr_db
 from src.models_pack.mfocuss import _unit_norm_cols
 
 
@@ -35,6 +35,8 @@ class DUMFOCUSS(ParentModel):
                  ang_p_scale: float = 0.5,           # reduce-to-MFOCUSS); aimed at close-pair regions
                  ang_reg_weight: float = 1e-2,       # ||_ang_p||^2 penalty (stabilizes the profile)
                  lam_multi_scale: float = 0.02,
+                 snr_feat_center: float = 18.0,  # centre/scale for the estimated-SNR hypernetwork
+                 snr_feat_scale: float = 12.0,   # feature; U(6,30) dB maps to about [-1, 1]
                  p_min_multi: float = 0.75,   # lp-diversity FLOOR for M>=2. MFOCUSS uses 0.6; DU
                                               # wants a little more. Swept at INIT over 120 seeds
                                               # per cell, RMS_all/MD%, against MFOCUSS:
@@ -134,6 +136,8 @@ class DUMFOCUSS(ParentModel):
         self.M = system_model.params.M
 
         # ---- Hoisted tunables / schedule constants / epsilons (defaults == historical literals) ----
+        self.snr_feat_center = float(snr_feat_center)
+        self.snr_feat_scale = float(snr_feat_scale)
         self.p_min_multi = float(p_min_multi)  # lp floor for >=2 sources (see forward)
         self.lam_multi_scale = lam_multi_scale  # scale the learned lambda down for >=2 sources; 0.02 (sharper than
                                                 # MFOCUSS's 0.05) selected on the real train split and better on
@@ -208,6 +212,7 @@ class DUMFOCUSS(ParentModel):
         self._A_use = None          # active dictionary/grid (set per-forward by source count)
         self._grid_use = None
         self._p_floor_use = 0.0                # set per call in forward()
+        self._src_use = 1                      # source count for the SNR feature; set in forward()
 
         # Learned per-layer parameters (reparameterized to valid ranges):
         #   lambda_k = softplus(raw_lambda_k) + eps  > 0   (regularization)
@@ -236,7 +241,10 @@ class DUMFOCUSS(ParentModel):
         # computed from the PREVIOUS iterate's state — [log residual ratio, row-sparsity ratio].
         # Zero-initialized: at init the corrections are exactly 0, so the reduce-to-MFOCUSS
         # equivalence is preserved; training learns data-dependent schedules (incl. the MCP) on top.
-        self._hyper = nn.ModuleList([nn.Linear(2, 3) for _ in range(num_iterations)])
+        # Three inputs now: residual ratio, row-sparsity, and the ESTIMATED SNR (see forward).
+        # Still zero-initialized, so delta = 0 at init and the model stays bit-identical to
+        # classical MFOCUSS -- adding the feature cannot break the containment property.
+        self._hyper = nn.ModuleList([nn.Linear(3, 3) for _ in range(num_iterations)])
         for lin in self._hyper:
             nn.init.zeros_(lin.weight)
             nn.init.zeros_(lin.bias)
@@ -287,6 +295,12 @@ class DUMFOCUSS(ParentModel):
             torch.Tensor: Normalized angular power spectrum, shape [B, G].
         """
         Y = x.to(torch.complex128)                                # [B, N, T]
+        # Estimated SNR for the hypernetwork feature, computed on THIS call's snapshots. It has to
+        # be derived here rather than once in forward(): the fine-grid pass calls this in
+        # eval_chunk slices, so a batch-sized vector would not line up with the chunk-sized
+        # residual and sparsity features. Computed once per call, not once per layer.
+        snr_feat = ((estimate_snr_db(x, getattr(self, '_src_use', 1)).to(x.device)
+                     - self.snr_feat_center) / self.snr_feat_scale).to(torch.float64)   # [B]
         A = self._A_use if self._A_use is not None else self.A    # [N, G] source-adaptive
         if getattr(self, "learn_calibration", False):
             C = (self._cal_re + 1j * self._cal_im).to(A.dtype).to(A.device)   # [N,N], init I
@@ -347,7 +361,11 @@ class DUMFOCUSS(ParentModel):
                 f1 = torch.log10(torch.linalg.norm(resid.reshape(B, -1), dim=1) /
                                  (torch.linalg.norm(Y.reshape(B, -1), dim=1) + self.hyper_norm_eps) + self.hyper_log_eps)
                 f2 = (row_norm.sum(dim=1) / (torch.linalg.norm(row_norm, dim=1) + self.hyper_norm_eps)) / np.sqrt(A.shape[1])
-                feat = torch.stack([f1, f2], dim=1).to(torch.float32)                    # [B, 2]
+                # f3 = estimated per-source SNR, scaled to O(1) so it cannot dominate the other
+                # two features. The scene SNR is drawn U(6,30) dB, so (snr - 18) / 12 lands in
+                # roughly [-1, 1]. Estimated from the snapshots, never the true value.
+                f3 = snr_feat
+                feat = torch.stack([f1, f2, f3], dim=1).to(torch.float32)                 # [B, 3]
                 delta = self._hyper[kk](feat).to(torch.float64)                           # [B, 3]
                 p_k = (2.0 * torch.sigmoid(self._raw_p[kk] + delta[:, 1])).unsqueeze(1)   # [B, 1]
                 p_k = p_k.clamp_min(self._p_floor_use)        # source-adaptive lp floor
@@ -508,6 +526,7 @@ class DUMFOCUSS(ParentModel):
         self._lam_scale = 1.0 if src <= 1 else self.lam_multi_scale
         # Same split for the lp floor: L0-ward for one source, held off zero for a pair.
         self._p_floor_use = 0.0 if src <= 1 else self.p_min_multi
+        self._src_use = src                    # read by get_learned_covariance for the SNR feature
         # Source-adaptive grid: FINE dictionary for a single source (sub-grid precision), COARSE for
         # >=2 sources (broader peaks detect both close sources; the fine grid over-sparsifies -> misses one).
         single = src <= 1
