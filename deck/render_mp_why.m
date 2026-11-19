@@ -1,7 +1,7 @@
 function [] = render_mp_why()
 %% Render the 3 multipath failure examples through DoA_Wrapper's Plot_DOA.
 set(0, 'DefaultFigureVisible', 'off');
-indir = 'C:\Users\Daniel\AppData\Local\Temp\claude\c--GitHub-DUNCS\64e8dd82-9435-48e6-a804-bb899502d269\scratchpad\doa_mp';
+indir = 'C:\GitHub\DUNCS\data\simulations\doa_mp';   % written by deck/doa_multipath_why.py
 for r = 1:3
     mat = fullfile(indir, sprintf('results_mp_r%d.mat', r));
     if ~exist(mat, 'file'); fprintf('missing %s\n', mat); continue; end

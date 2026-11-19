@@ -24,6 +24,7 @@ from src.models_pack.sparse_net import SparseNet
 from src.models_pack.sparse_cov_admm_unfold import DUNCS
 from src.models_pack.du_mfocuss import DUMFOCUSS
 from src.models_pack.doa_former import DoAFormer
+from src.models_pack.doa_former_lite import DoAFormerLite
 from src.models_pack.mfocuss import MFOCUSS
 from src.models_pack.spice import SPICE
 from src.config.simulation_config import SystemModelParams
@@ -151,6 +152,8 @@ class ModelGenerator(object):
             self.__set_mfocuss()
         elif self.model_type.startswith("SPICE"):
             self.__set_spice()
+        elif self.model_type.startswith("DoAFormerLite"):     # before "DoAFormer", which it also starts with
+            self.__set_doa_former_lite()
         elif self.model_type.startswith("DoAFormer"):
             self.__set_doa_former()
         else:
@@ -233,6 +236,10 @@ class ModelGenerator(object):
         """Instantiates a DoAFormer model from the current params into self.model."""
         self.model = DoAFormer(system_model=self.system_model, **self.model_params)
 
+    def __set_doa_former_lite(self):
+        """Instantiates a DoAFormer-Lite model from the current params into self.model."""
+        self.model = DoAFormerLite(system_model=self.system_model, **self.model_params)
+
     def __verify_model_params(self, model_params):
         """
         There are different models, and each one has different set of parameters to set.
@@ -251,7 +258,7 @@ class ModelGenerator(object):
             self.__verify_dcdmuisc_params(model_params)
         elif self.model_type.lower() == "transmusic":
             self.__verify_transmusic_params(model_params)
-        elif self.model_type.lower() in ("dumfocuss", "doaformer", "mfocuss"):
+        elif self.model_type.lower() in ("dumfocuss", "doaformer", "doaformerlite", "mfocuss"):
             pass  # No constraints on these models' params.
         else:
             raise ValueError(f"ModelGenerator.__verify_model_params:"

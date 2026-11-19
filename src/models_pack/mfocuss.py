@@ -54,8 +54,11 @@ class MFOCUSS(ParentModel):
                                                    # which cost 13.8x/38x/41x the CRLB at T=16/32/64).
                  p_init: float = 0.99, p_min: float = 0.01, p_decay: float = 0.2,
                  lam_init: float = 0.99, lam_max: float = 0.99, lam_growth: float = 0.2,
-                 lam_multi: float = 0.02,
+                 lam_multi: float = 0.02,    # FIXED pair lambda; used only when pair_lam_kappa is None
                  p_min_multi: float = 0.6,   # lp floor for M>=2; see forward() for why it differs
+                 pair_subspace: bool = True,   # M>=2: run FOCUSS on the data's M-dim signal subspace
+                 pair_lam_kappa: float = 1.5,  # M>=2: lambda = kappa * estimated noise power (None = lam_multi)
+                 peak_lim_deg: float = None,   # pick peaks only inside |theta| <= this (grid may extend past it)
 
                  coarse_cols_per_180deg: int = 361,
                  pick_temp: float = 0.05,
@@ -110,6 +113,9 @@ class MFOCUSS(ParentModel):
         self.lam_multi = lam_multi   # low regularization for >=2 sources (0.02: sharper than the old 0.05 —
                                      # same value as DU's train-selected scale; better on synthetic too)
         self.p_min_multi = float(p_min_multi)   # lp-diversity floor for >=2 sources (see forward)
+        self.pair_subspace = bool(pair_subspace)   # see _spectrum, step 1b
+        self.pair_lam_kappa = pair_lam_kappa       # see _spectrum, step 1a
+        self.peak_lim_deg = peak_lim_deg           # see _pick, step 2
         self.coarse_cols_per_180deg = coarse_cols_per_180deg  # coarse (M>=2) grid density cap (cols per 180 deg)
         self.pick_temp = pick_temp                  # peak-pick / refine local softmax temperature
         self.pick_half_frac = pick_half_frac        # peak-pick window half-width (fraction of G)
@@ -161,7 +167,7 @@ class MFOCUSS(ParentModel):
                 f"_pmulti={self.p_min_multi}_lam={self.lam_init}_lammulti={self.lam_multi}")
 
     def _spectrum(self, x: torch.Tensor, lam_const: float = None,
-                  p_min: float = None) -> torch.Tensor:
+                  p_min: float = None, src: int = 1) -> torch.Tensor:
         """Runs M-FOCUSS (Hof "Original" MMV variant) and returns the spectrum.
 
         Faithful port of the Hof cArray.MFOCUSS_Original recovery: the input is
@@ -179,10 +185,35 @@ class MFOCUSS(ParentModel):
                 for a single source = precision, low lambda for >=2 = resolution).
             p_min (float): If given, overrides the lp-diversity floor (also set per
                 source-count by forward; see p_min_multi).
+            src (int): Source count; >= 2 enables the pair front-end (steps 1a, 1b).
 
         Returns:
             torch.Tensor: Normalized angular power spectrum, shape [B, G].
         """
+        # ---- 1a/1b. Pair front-end (M >= 2 only; a single source is unchanged) ----
+        # Measured over 400 scenes per cell, U(6,30) dB, against MUSIC on the same scenes. The old
+        # pair path (fixed lambda 0.02, all 8 snapshots, +/-70 grid) missed 37 % / 36 % of reuse-15 /
+        # reuse-25 sources where MUSIC missed 23 % / 16 %, and still 16 % / 11 % at 24-30 dB where
+        # MUSIC missed 3 % / 0 %. Three separate causes; each fix below is one of them.
+        if src >= 2 and (self.pair_lam_kappa is not None or self.pair_subspace):
+            Yn = x.to(torch.complex128)
+            Yn = Yn / torch.sqrt(torch.mean(Yn.abs() ** 2, dim=(1, 2), keepdim=True)).clamp_min(self.rms_clamp_eps)
+            if self.pair_lam_kappa is not None:
+                # 1a. NOISE-ADAPTIVE lambda. lambda weighs data fit against sparsity, so it has to
+                # track the noise level. A fixed 0.02 over-fits noise at 6 dB (spurious atoms) and
+                # over-smooths at 30 dB (the pair merges). lambda = kappa * sigma2_hat, where sigma2_hat
+                # is the mean of the N-M smallest eigenvalues of the RMS-normalized sample covariance.
+                Rh = torch.einsum("bnt,bmt->bnm", Yn, Yn.conj()) / Yn.shape[2]
+                s2 = torch.linalg.eigvalsh(Rh)[:, : Rh.shape[1] - src].mean(dim=1)
+                lam_const = (self.pair_lam_kappa * s2).to(torch.complex128)[:, None, None]   # [B, 1, 1]
+            if self.pair_subspace:
+                # 1b. SIGNAL-SUBSPACE reduction (the L1-SVD step of Malioutov et al., 2005). FOCUSS
+                # otherwise fits all T noisy snapshots; projecting onto the M dominant right singular
+                # vectors keeps the signal and drops T - M noise-only directions. With 1a: reuse-15
+                # MD 37 -> 23 %, and 1b alone was worth 37 -> 28 %.
+                Vh = torch.linalg.svd(Yn, full_matrices=False)[2]
+                x = Yn @ Vh[:, :src, :].conj().transpose(1, 2)                                # [B, N, M]
+
         # ---- 1. Scale-normalize the input ----
         # lambda is a FIXED constant, so it only means the same thing if the data always
         # arrives at the same scale. Divide out the RMS so received power cannot change
@@ -231,7 +262,8 @@ class MFOCUSS(ParentModel):
             # sensor space (N=5) rather than the G x G angle space -- same answer, far cheaper.
             AW = A.unsqueeze(0) * w.unsqueeze(1).to(torch.complex128)
             gram = torch.einsum("bng,bmg->bnm", AW, AW.conj())
-            lam_t = torch.tensor(lam, dtype=torch.complex128, device=Y.device)
+            lam_t = (lam if torch.is_tensor(lam)                 # per-sample [B,1,1] from step 1a
+                     else torch.tensor(lam, dtype=torch.complex128, device=Y.device))
             q = torch.einsum("bng,bnt->bgt", AW.conj(), torch.linalg.solve(gram + lam_t * eye, Y))
             mu = w.unsqueeze(2).to(torch.complex128) * q
 
@@ -279,6 +311,12 @@ class MFOCUSS(ParentModel):
         # accepts it. Removing the endpoint therefore deletes real detections to avoid a smaller
         # number of spurious ones. Fixing this properly needs a grid that extends BEYOND the source
         # cone so edge effects fall outside it -- not a change to the picker.
+        # Peak search limited to the source cone. The DICTIONARY may extend past it (the eval uses
+        # the full azimuth) so that its last atom is not a boundary: a +/-70 grid ending at the cone
+        # put 10-15 % of pair picks exactly ON +/-70, because the end atom absorbs everything arriving
+        # from beyond it. Model the whole azimuth, search only where sources can be.
+        if self.peak_lim_deg is not None:
+            spectrum = spectrum.masked_fill((grid.abs() > np.deg2rad(self.peak_lim_deg)).unsqueeze(0), 0.0)
         neg = float("-inf")
         work_any = spectrum.clone()
         if self.pick_local_maxima_only and G >= 3:
@@ -368,7 +406,8 @@ class MFOCUSS(ParentModel):
         self._A_use = self.A_fine if single else self.A
         self._grid_use = self.grid_fine if single else self.grid
         # ---- 2. Recover and read out ----
-        spectrum = self._spectrum(x, lam_const, p_min_const)
+        spectrum = self._spectrum(x, lam_const, p_min_const, src)
+        self.last_spectrum, self.last_grid = spectrum, self._grid_use   # the DETECTION spectrum, for inspection
         doa = self._pick(spectrum, src)
         # ---- 3. Coarse-detect -> fine-refine (pairs only) ----
         if not single and getattr(self, "refine_pairs", True):
@@ -376,7 +415,7 @@ class MFOCUSS(ParentModel):
             # dictionary and take a local soft-argmax around each coarse peak (accuracy only).
             self._A_use = self.A_fine
             self._grid_use = self.grid_fine
-            spec_f = torch.cat([self._spectrum(x[i:i + self.eval_chunk], lam_const, p_min_const)  # chunked
+            spec_f = torch.cat([self._spectrum(x[i:i + self.eval_chunk], lam_const, p_min_const, src)  # chunked
                                 for i in range(0, x.shape[0], self.eval_chunk)])      # OOMs on 4 GB at B=3000
             # Gather-based window (like _pick) — NOT a -inf-masked softmax over the full grid:
             # the CUDA float64 softmax kernel mis-normalizes when ~99% of a row is -inf.

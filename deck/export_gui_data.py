@@ -3,31 +3,29 @@
 The GUI recomputes every statistic from the RAW per-source errors rather than trusting a
 pre-aggregated number, so it can show where a table value comes from -- and disagree with it.
 """
-import json, sys
+import json, sys, inspect
 from pathlib import Path
 import numpy as np
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from deck.doa_scenes import GOSPA_C_DEG, detection_threshold
 
 RES = Path(r"C:/GitHub/DUNCS/data/simulations/results")
 # Canonical traces by default, so the GUI and the performance tables come from the SAME run.
 # It previously read the 150-seed _diag file while the tables were at 400, which made every
 # "agreement with published table" check disagree for a reason that was not a defect.
 NPZ = Path(sys.argv[1]) if len(sys.argv) > 1 else RES / "eval_150_traces.npz"
-TABLE = RES / "eval_150.json"
+TABLE = NPZ.with_name(NPZ.name.replace("_traces.npz", ".json"))     # the table OF THAT SAME run
 OUT = Path(r"C:/GitHub/DUNCS/deck/gui/doa_verify_data.json")
 
 SCEN = ["single", "reuse15", "reuse25", "multipath15", "multipath25"]
 COLS = ["Synth-to-Synth", "Synth-to-Sim", "Sim-to-Sim"]
 COL_TABLE = {"Synth-to-Synth": "Synth\u2192Synth", "Synth-to-Sim": "Synth\u2192Sim",
              "Sim-to-Sim": "Sim\u2192Sim"}
-# The two "own readout" twins are NOT exported. They exist to show how much of SPICE's and
-# DoAFormer's accuracy comes from the local-ML refinement both bolt on at the end -- useful once,
-# for diagnosing why those two rows agreed with each other on ~91% of seeds. That question is
-# answered and recorded in the deck. The GUI is for comparing the methods you would actually
-# deploy, so it now carries only those. deck/eval_150.py still scores the twins, and the npz
-# still holds them; re-add a name here to bring one back.
-METHODS = ["ML (beamscan)", "ML-2D (joint)", "ML-AP (alt. proj.)", "MUSIC (classical)",
-           "MFOCUSS", "SPICE (IAA)", "SubspaceNet-MUSIC", "DoAFormer", "DU-MFOCUSS",
-           "DU-MFOCUSS-guarded"]
+# Each "(Hof raw)" / "(raw)" row sits under the row that ends in the count-aware ML refinement of it.
+METHODS = ["ML (beamscan)", "ML-2D (joint)", "ML-AP (alt. proj.)", "MUSIC (classical)", "MUSIC (Hof raw)",
+           "MFOCUSS", "MFOCUSS (Hof raw)", "IAA", "IAA (Hof raw)", "IAA + ML refine", "SubspaceNet-MUSIC", "DoAFormer",
+           "DoAFormer + ML refine", "DoAFormer-Lite", "DU-MFOCUSS", "DU-MFOCUSS (raw)",
+           "DU-MFOCUSS-guarded"]   # a row the run lacks is skipped
 
 
 def main():
@@ -53,6 +51,17 @@ def main():
                         a = a[:, None]
                     nreal = max(nreal, a.shape[0])
                     out["errors"][sc][c][m] = [[round(float(x), 3) for x in row] for row in a]
+                # Published value for THIS method. It used to sit after the az/snr loop below, so it
+                # ran once with the loop's last `m`: only DU-MFOCUSS-guarded ever got a published
+                # entry, and the GUI's table comparison silently checked one method of ten.
+                t = table["cells"].get(f"{sc}|{tc}|{m}")
+                if t:
+                    out["table"][sc][c][m] = {"rms": t[0], "md": t[1], "rms_all": t[2], "gospa": t[4]}
+                ke = f"{sc}__{c}____est__{m}"             # per-seed estimates, NaN-padded (deck/eval_150.py)
+                if ke in d.files:
+                    out.setdefault("est", {}).setdefault(sc, {}).setdefault(c, {})[m] = [
+                        [None if not np.isfinite(v) else round(float(v), 3) for v in row]
+                        for row in np.atleast_2d(np.asarray(d[ke], float))]
             for mk, field in (("__az", "az"), ("__snr", "snr")):
                 kk = f"{sc}__{c}__{mk}"
                 if kk in d.files:
@@ -60,13 +69,20 @@ def main():
                     out.setdefault(field, {}).setdefault(sc, {})[c] = (
                         [[round(float(x), 2) for x in row] for row in v] if v.ndim > 1
                         else [round(float(x), 2) for x in v])
-                t = table["cells"].get(f"{sc}|{tc}|{m}")
-                if t:
-                    out["table"][sc][c][m] = {"rms": t[0], "md": t[1], "rms_all": t[2]}
     out["meta"] = {"realizations": nreal, "scenarios": SCEN, "columns": COLS,
                    "methods": [m for m in METHODS if m in out["errors"]["single"][COLS[0]]],
                    "table_realizations": table["meta"].get("N"),
                    "carrier_mhz": table["meta"].get("carrier_mhz"),
+                   # the tables' scoring, so the GUI recomputes the published numbers by the same rule
+                   "detect_cap_deg": inspect.signature(detection_threshold).parameters["cap_deg"].default,
+                   "gospa_c_deg": GOSPA_C_DEG,
+                   "run": TABLE.stem,    # the seed runner's reruns are checked against THIS run
+                   # the "+ ML refine" rows: the window they were stored at, and the method each refines
+                   "refine_deg": table["meta"].get("refine_deg"),
+                   "refine_min_sep_deg": table["meta"].get("refine_min_sep_deg"),
+                   "refined": table["meta"].get("refined", {}),
+                   # rows that END in the count-aware ML refinement -> the Hof output each refines
+                   "count_refined": table["meta"].get("count_refined", {}),
                    "note": table["meta"].get("note", "")}
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")

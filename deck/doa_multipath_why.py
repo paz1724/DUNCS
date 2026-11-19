@@ -1,79 +1,36 @@
-"""Why MFOCUSS / SPICE-IAA / SubspaceNet-MUSIC lose on multipath -- 3 worked examples.
+"""Multipath -- 3 worked coherent scenes, with every method exactly as the tables score it.
 
-Each figure overlays, on the SAME coherent scene, the method that works next to the three that
-do not, so the failure mode is visible rather than inferred:
+Each figure overlays, on the SAME coherent pair (rho = 0.9, >= 25 deg apart), the spectrum each
+method reads its angles from and the angles it returns:
 
-  MUSIC (raw cov)        classical MUSIC on R_hat = x x^H / T -- the control. Works (4% MD).
-  SubspaceNet-MUSIC      the SAME MUSIC algorithm on the CNN's surrogate covariance (65% MD).
-                         Holding the readout fixed and swapping only the covariance reproduces
-                         the whole gap, so the CNN -- not the peak picker -- is what fails.
-  MFOCUSS / SPICE-IAA    sparse / covariance-fitting recovery; both merge the coherent pair.
+  MUSIC (raw cov)        classical MUSIC on R_hat = x x^H / T: Hof's, via deck/eval_150.classic_music.
+  SubspaceNet-MUSIC      MUSIC on the CNN's learned covariance: its own forward() readout.
+  MFOCUSS / IAA          Hof's sparse recovery and its IAA (exact cArray ports), plotted on the
+                         spectrum each one picks its peaks from.
 
-Scenes: multipath >=25 deg (rho = 0.9) from deck/doa_scenes.py, the generator the tables score.
-Writes one .mat per scene for the MATLAB Plot_DOA renderer.
+The estimators are deck/eval_150's own model instances, and each scene's DF error is scored by
+doa_scenes.score_scene -- the tables' one-to-one matching -- as the mean over its two sources. So
+the figures show the same estimators, on the same kind of scene, that the multipath tables score.
+Scenes come from deck/doa_scenes.py. Writes one .mat per scene for the MATLAB Plot_DOA renderer,
+and mp_why.json for the deck's bullets.
 """
-import sys, os, warnings
+import sys, os, json, warnings
 warnings.filterwarnings("ignore")
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.path.insert(0, r"c:/GitHub/DUNCS"); os.chdir(r"c:/GitHub/DUNCS")
 import numpy as np, torch
 from scipy.io import savemat
-from scipy.signal import find_peaks
-from src.config.simulation_config import load_simulation_config
-from src.system_model import SystemModel
-from src.models import ModelGenerator
-from src.utils import device
-from deck.doa_scenes import make_scene, draw_angles, RHO_PARTIAL
+sys.argv = [sys.argv[0]]                 # eval_150 parses its own argv at import
+import deck.eval_150 as E                # the tables' estimators and model instances
+from deck.doa_scenes import make_scene, draw_angles, score_scene, RHO_PARTIAL
 
 torch.set_grad_enabled(False)
-OUT = r"C:/Users/Daniel/AppData/Local/Temp/claude/c--GitHub-DUNCS/64e8dd82-9435-48e6-a804-bb899502d269/scratchpad/doa_mp"
+# Inside the repo (git-ignored data/), so the MATLAB renderer finds it on any machine with the same layout.
+OUT = r"c:/GitHub/DUNCS/data/simulations/doa_mp"
 os.makedirs(OUT, exist_ok=True)
 GRID = np.round(np.arange(-90.0, 90.0 + 1e-6, 0.1), 4)
-MIN_SEP_DEG = 4.0                      # matches MUSIC.peak_min_sep_deg
-
-cfg = load_simulation_config("src/config/subspaceNet.yaml"); cfg.system_model.M = 2
-SM = SystemModel(cfg.system_model)
-steer = lambda a: np.asarray(SM.steering_vec(float(np.deg2rad(a))))
-MG = np.arange(-70, 70 + 1e-6, 0.2)
-A = np.stack([steer(t) for t in MG], axis=1)
-
-
-def build(mt, pr, wf=None):
-    m = (ModelGenerator().set_model_type(mt).set_system_model(SM).set_model_params(pr).set_model()).model.to(device).eval()
-    if wf:
-        m.load_state_dict(torch.load("data/weights/" + wf, map_location=device), strict=False)
-    return m
-
-
-mus = build("SubspaceNet", dict(tau=7, diff_method="music_1D"), "music_150MHz_synth.pt")
-mfo = build("MFOCUSS", dict(num_iterations=100, grid_size=901, grid_range_deg=[-70, 70]))
-spi = build("SPICE", dict(num_iterations=100, grid_size=901))
-cap = {}
-_orig = mus.diff_method.forward
-def _cap(cov, *a, **k):
-    cap["Rz"] = cov.detach().cpu().numpy()
-    return _orig(cov, *a, **k)
-mus.diff_method.forward = _cap
-
-
-def music_spec(R, M):
-    R = R + 1e-10 * np.trace(R).real / R.shape[0] * np.eye(R.shape[0])
-    _, V = np.linalg.eigh(R)
-    En = V[:, : R.shape[0] - M]
-    return 1.0 / (np.sum(np.abs(En.conj().T @ A) ** 2, axis=0) + 1e-30)
-
-
-def pick(spec, grid, M, min_sep=MIN_SEP_DEG):
-    pk = find_peaks(spec)[0]
-    order = list(pk[np.argsort(spec[pk])[::-1]]) if len(pk) else []
-    order += [i for i in np.argsort(spec)[::-1]]
-    keep = []
-    for i in order:
-        if all(abs(grid[i] - grid[j]) >= min_sep for j in keep):
-            keep.append(int(i))
-        if len(keep) == M:
-            break
-    return np.sort(grid[keep[:M]])
+N_SCENES, GAP_DEG, SEED = 3, 25.0, 5
+TRACE_CLIP_DEG = 90.0                    # a source with no estimate scores at the tables' 90-deg clip
 
 
 def to_grid(spec_lin, gdeg):
@@ -86,32 +43,33 @@ def to_grid(spec_lin, gdeg):
     return db
 
 
-rng = np.random.default_rng(5)
-for k in range(3):
-    gt = draw_angles(rng, 2, gap_deg=25.0)
-    x, _ = make_scene(steer, gt, rng, T=int(SM.params.T), rho=RHO_PARTIAL)
-    xt = torch.tensor(x, dtype=torch.complex128, device=device)[None]
-    Rraw = (x @ x.conj().T) / x.shape[1]
-    mus(xt, 2)                                                   # populates cap["Rz"]
-    Rz = cap["Rz"][0]
-    res = {}
-    s = music_spec(Rraw, 2); res["MUSIC_raw_cov"] = (to_grid(s, MG), pick(s, MG, 2))
-    s = music_spec(Rz, 2);   res["SubspaceNet_MUSIC_CNNcov"] = (to_grid(s, MG), pick(s, MG, 2))
-    mfo._A_use, mfo._grid_use = mfo.A_fine, mfo.grid_fine
-    sp = mfo._spectrum(xt, mfo.lam_multi).cpu().numpy().ravel()
-    gf = np.rad2deg(mfo.grid_fine.cpu().numpy())
-    res["MFOCUSS"] = (to_grid(sp, gf), np.sort(np.rad2deg(mfo(xt, 2)[0].cpu().numpy().ravel())))
-    spi._A_use, spi._grid_use = spi.A_fine, spi.grid_fine
-    sp = spi._spectrum(xt).cpu().numpy().ravel()
-    res["SPICE_IAA"] = (to_grid(sp, np.rad2deg(spi.grid_fine.cpu().numpy())),
-                        np.sort(np.rad2deg(spi(xt, 2)[0].cpu().numpy().ravel())))
+rad2deg = lambda t: np.rad2deg(np.asarray(t.detach().cpu().numpy(), float)).ravel()
+mus = E.LEARNED["synth"]["mus"]
+rng = np.random.default_rng(SEED)
+summary = []                                                     # per-scene results, for the deck's bullets
+for k in range(N_SCENES):
+    gt = draw_angles(rng, 2, gap_deg=GAP_DEG)
+    x, _ = make_scene(E.steer, gt, rng, T=E.T, rho=RHO_PARTIAL)
+    xt = torch.tensor(x, dtype=torch.complex128, device=E.device)[None]
+    hof = lambda h, est: (to_grid(10 ** (h.last_spectrum / 10), h.last_grid), np.sort(est))   # its last dB spectrum
+    res = {"MUSIC_raw_cov": hof(E.HOF["music"], E.classic_music(x, 2))}
+    est = np.sort(rad2deg(mus(xt, 2)[0]))                         # forward() leaves 1/||E_n^H a|| behind
+    res["SubspaceNet_MUSIC_CNNcov"] = (to_grid(mus.diff_method.music_spectrum.detach().cpu().numpy().ravel() ** 2,
+                                               rad2deg(mus.diff_method.angels)), est)
+    res["MFOCUSS"] = hof(E.HOF["mfocuss"], E.HOF["mfocuss"].mfocuss(x, 2))
+    res["IAA"] = hof(E.HOF["iaa"], E.HOF["iaa"].iaa(x, 2))
     out = {}
     for name, (psd, ang) in res.items():
         ang = np.atleast_1d(np.asarray(ang, float))
         out[name] = dict(psd_dB=psd.astype(float), estimated_DoA=ang,
-                         df_error=float(np.mean([min(abs(ang - g)) for g in gt])))
+                         df_error=float(np.mean(np.clip(score_scene(ang, gt)[3], 0, TRACE_CLIP_DEG))))
     savemat(os.path.join(OUT, f"results_mp_r{k+1}.mat"),
             dict(angles=GRID.astype(float), anglesGT=np.asarray(gt, float), results=out))
     print(f"scene {k+1}: GT={np.round(gt,1)} sep={gt[1]-gt[0]:.1f}deg  "
           + "  ".join(f"{n.split('_')[0]}={out[n]['df_error']:.2f}" for n in out), flush=True)
+    summary.append({"gt": [round(float(g), 1) for g in gt],
+                    "df_error": {n: round(out[n]["df_error"], 2) for n in out},
+                    "est": {n: [round(float(v), 2) for v in out[n]["estimated_DoA"]] for n in out}})
+with open(os.path.join(OUT, "mp_why.json"), "w", encoding="utf-8") as f:     # read by deck/build_deck.py
+    json.dump({"gap_deg": GAP_DEG, "scenes": summary}, f, indent=1)
 print("DONE", flush=True)

@@ -30,10 +30,8 @@ NPZ = Path(sys.argv[1]) if len(sys.argv) > 1 else RESULTS / "eval_150_traces.npz
 SCENARIOS = ["single", "reuse15", "reuse25", "multipath15", "multipath25"]
 COLUMNS = ["Synth-to-Synth", "Synth-to-Sim", "Sim-to-Sim"]
 COL_C = {"Synth-to-Synth": "#4C72B0", "Synth-to-Sim": "#DD8452", "Sim-to-Sim": "#55A868"}
-# Deployed set only. The two unrefined twins are diagnostics, and including them would stretch
-# every shared axis to accommodate deliberate outliers.
 METHODS = ["ML (beamscan)", "ML-2D (joint)", "MUSIC (classical)", "MFOCUSS",
-           "SPICE (IAA)", "SubspaceNet-MUSIC", "DoAFormer", "DU-MFOCUSS"]
+           "IAA", "SubspaceNet-MUSIC", "DoAFormer", "DoAFormer-Lite", "DU-MFOCUSS"]
 NCOL = 4
 AZ_EDGES = np.arange(-70.0, 70.1, 14.0)        # 10 bins across the front cone
 SNR_EDGES = np.arange(6.0, 30.01, 3.0)         # 8 bins across the drawn SNR range

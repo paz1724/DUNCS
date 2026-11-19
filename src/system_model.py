@@ -295,7 +295,9 @@ class SystemModel(object):
         freq = np.atleast_1d(freq).flatten()
         phi = np.atleast_1d(phi).flatten()
         A = np.array(A)
-        
+        if A.ndim == 2 and len(freq) == 1:      # MATLAB drops a trailing singleton (one frequency)
+            A = A[:, :, None]
+
         # Verify dimensions: A should be [Nelements, Nazimuth, Nfreqs]
         if A.ndim != 3:
             raise ValueError(f"Expected 3D complex matrix A, got shape {A.shape}")

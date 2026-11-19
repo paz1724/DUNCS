@@ -30,6 +30,24 @@ SNR_DB_RANGE = (6.0, 30.0)       # per-source SNR drawn per scene. Widened from 
                                  # seeds where estimators actually diverge. NOTE this is the
                                  # SHARED generator: training and evaluation both move, so every
                                  # learned checkpoint must be retrained or it is domain-mismatched.
+SNR_REF_ELEMENT = 2              # the drawn SNR is PER ELEMENT, at this (0-based) reference element of
+                                 # the main source: Hof cArray's convention (refElementInd = 3,
+                                 # bNormSteeringGainByRef = true), where the steering vector is scaled
+                                 # to |a_ref| = 1, the signal by db2mag(SNR), and the noise is unit power.
+                                 # Our recorded manifold is stored unit-NORM (||a||^2 = 1), and until
+                                 # 2026-10-15 the noise was set from ||a||^2, so the label was the
+                                 # WHOLE-ARRAY SNR: every scene sat 10log10(||a||^2/|a_ref|^2) =
+                                 # +6.3..+8.6 dB (median 7.1) below the MATLAB simulation at the same
+                                 # label, and single-source errors read ~2.2x (= sqrt 5) too large.
+                                 # Measured against GT on real DataSim, array SNR - label = +7.9 / +7.1
+                                 # dB at labels 0-12 / 12-20 dB; our old scenes read -0.2 dB.
+CONSTANT_MODULUS = True          # each waveform is exp(j 2 pi U), U ~ U(0,1) per snapshot: Hof cArray's
+                                 # Generate_standalone_signal (and a DMR radio's constant envelope). It
+                                 # was complex Gaussian until 2026-10-26, when the MATLAB reference check
+                                 # (Hof's own simulation at the same az x SNR grid) found that alone made
+                                 # ML ~14% worse and MFOCUSS's empty outputs ~2.4x more frequent.
+PHASE_NOISE_DEG = 1.0            # per-element, per-snapshot phase noise on the signal part, as Hof adds
+                                 # it: sSim.phaseNoise_deg = clip(f / 150 MHz, 1, 5) deg (Update_phase_noise).
 RHO_PARTIAL = 0.9                # partial coherence for "multipath" pairs (rho=1 is degenerate)
 POWER_IMBALANCE = (0.3, 1.0)     # weaker source's power relative to the stronger one
 DATASIM_GAIN = (0.10, 0.30)      # specular reflection AMPLITUDE = -20..-10 dB power
@@ -42,8 +60,9 @@ DATASIM_POWER_BUDGET = 0.06      # TOTAL reflected power across all echoes, rela
                                  # averaged 0.087 (-10.6 dB) -- at the top of, and often above,
                                  # the -20..-10 dB band this module documents for a specular echo.
                                  # Calibrated instead against the REAL DataSim recordings these
-                                 # scenes stand in for: 400 real single-source instances score
-                                 # 1.17-1.18 deg (ML / MUSIC / MFOCUSS, deck/eval_real.py).
+                                 # scenes stand in for: 400 real single-source instances scored
+                                 # 1.17-1.18 deg (ML / MUSIC / the old Python MFOCUSS, deck/eval_real.py;
+                                 # Hof's MFOCUSS port, since 2026-10, reads 1.26).
                                  # Synthetic single-source beamscan RMS vs this budget
                                  # (800 scenes x 3 seeds, spread of the 3 seeds in brackets):
                                  #   0.30 -> 1.61   0.10 -> 1.41   0.08 -> 1.32
@@ -142,17 +161,26 @@ def make_scene(steer, angles_deg, rng, *, T=8, rho=0.0, powers=None, datasim=Fal
             DATASIM_REFL_COHERENCE. 0 = delayed/decorrelated echo (default), 1 = zero-delay echo
             that fuses with the direct path into a single displaced wavefront.
     Returns:
-        x [N, T] complex, and the realized per-source SNR in dB.
+        x [N, T] complex, and the drawn SNR label in dB: per element, at the reference element of the
+        main (strongest) source (see SNR_REF_ELEMENT).
+
+    Scale and waveform follow Hof's Generate_standalone_signal: every source's steering is scaled to
+    |a_ref| = 1, the signal part is db2mag(SNR) * A * s times the phase noise, and the noise is unit power.
     """
     angles_deg = np.atleast_1d(angles_deg).astype(float)
     M = len(angles_deg)
     A = np.stack([np.asarray(steer(a)) for a in angles_deg], axis=1)          # [N, M]
     N = A.shape[0]
+    ref_gain = np.abs(A[SNR_REF_ELEMENT])                                     # [M]: Hof bNormSteeringGainByRef
+    A = A / ref_gain
 
     def cn(shape):                                                            # unit-power complex normal
         return (rng.standard_normal(shape) + 1j * rng.standard_normal(shape)) / np.sqrt(2.0)
 
-    s = cn((M, T))
+    def wave(shape):                                                          # unit-power source waveform
+        return np.exp(2j * np.pi * rng.random(shape)) if CONSTANT_MODULUS else cn(shape)
+
+    s = wave((M, T))
     if M > 1 and rho > 0:                                                     # PARTIAL coherence
         s[1] = rho * s[0] + np.sqrt(max(0.0, 1.0 - rho ** 2)) * s[1]
     if powers is not None:
@@ -173,12 +201,19 @@ def make_scene(steer, angles_deg, rng, *, T=8, rho=0.0, powers=None, datasim=Fal
                 # a verbatim copy the two fuse into one wavefront and the ground truth stops being
                 # a property of the data at all.
                 s_ref = (refl_coherence * s[si:si + 1]
-                         + np.sqrt(max(0.0, 1.0 - refl_coherence ** 2)) * cn((1, T)))
-                clean = clean + (gm * np.exp(2j * np.pi * rng.random()) * np.asarray(steer(ref))[:, None]) * s_ref
+                         + np.sqrt(max(0.0, 1.0 - refl_coherence ** 2)) * wave((1, T)))
+                # the echo shares its direct path's scale, so gm stays its amplitude relative to it
+                echo = np.asarray(steer(ref))[:, None] / ref_gain[si]
+                clean = clean + (gm * np.exp(2j * np.pi * rng.random()) * echo) * s_ref
 
+    # ---- SNR: per element, at the reference element of the main source ----
+    # Hof's convention (see SNR_REF_ELEMENT): signal db2mag(SNR) * A * s with |a_ref| = 1, unit noise.
+    # The main source is the strongest one; the others keep their drawn power relative to it.
     snr_db = rng.uniform(*SNR_DB_RANGE)
-    noise = cn((N, T)) * np.sqrt(1.0 / (10 ** (snr_db / 10.0)))
-    return clean + noise, snr_db
+    p = np.ones(M) if powers is None else np.asarray(powers, float)
+    signal = clean * 10 ** (snr_db / 20.0) / np.sqrt(np.max(p))
+    signal = signal * np.exp(1j * np.deg2rad(PHASE_NOISE_DEG) * rng.standard_normal((N, T)))
+    return signal + cn((N, T)), snr_db
 
 
 def detection_threshold(gt_deg, cap_deg=10.0):
@@ -264,6 +299,9 @@ def gospa_sets(pred_deg, gt_deg, c_deg=GOSPA_C_DEG, p=GOSPA_P):
 
 MATCH_TIEBREAK = 1e-6            # weight of the raw error in score_scene's matching cost: it only
                                  # orders assignments whose capped costs tie (e.g. both pairs beyond c)
+UNMATCHED_ERR_DEG = 180.0        # error recorded for a source no estimate was matched to, whether the
+                                 # list was short or EMPTY (an empty one used to score the 10-deg cap,
+                                 # a short one 180: the same miss priced two ways). Traces clip it to 90.
 
 
 def score_scene(pred_deg, gt_deg, cap_deg=10.0, p=GOSPA_P, tiebreak=MATCH_TIEBREAK):
@@ -282,8 +320,8 @@ def score_scene(pred_deg, gt_deg, cap_deg=10.0, p=GOSPA_P, tiebreak=MATCH_TIEBRE
     gt = np.atleast_1d(gt_deg).astype(float)
     thr = detection_threshold(gt, cap_deg)
     C = np.abs(gt[:, None] - pred[None, :])
-    if C.shape[1] == 0:
-        return [], len(gt), len(gt), [cap_deg] * len(gt)
+    if C.shape[1] == 0:                                   # no estimate at all: the same gross-error sentinel
+        return [], len(gt), len(gt), [UNMATCHED_ERR_DEG] * len(gt)   # as a source left unmatched below
     # ---- 2. Optimal one-to-one assignment ----
     # Hungarian rather than nearest-neighbour: greedy matching lets a single good estimate be
     # claimed by two ground-truth sources, which would hide a miss. One-to-one makes that
@@ -295,7 +333,7 @@ def score_scene(pred_deg, gt_deg, cap_deg=10.0, p=GOSPA_P, tiebreak=MATCH_TIEBRE
     ri, ci = linear_sum_assignment(np.minimum(C, cap_deg) ** p + tiebreak * C)
     errs_all = np.full(len(gt), np.nan)
     errs_all[ri] = C[ri, ci]
-    errs_all = np.where(np.isnan(errs_all), 180.0, errs_all)                  # unmatched GT = gross error
+    errs_all = np.where(np.isnan(errs_all), UNMATCHED_ERR_DEG, errs_all)      # unmatched GT = gross error
     # ---- 3. Split into detected and missed ----
     # Both are returned because RMS over DETECTED sources alone is conditional on each method's own
     # detection subset: a method that misses its hard scenes reports a flatteringly small RMS. The
@@ -303,3 +341,38 @@ def score_scene(pred_deg, gt_deg, cap_deg=10.0, p=GOSPA_P, tiebreak=MATCH_TIEBRE
     # methods regardless of how many sources each one found.
     det = errs_all <= thr
     return errs_all[det].tolist(), int((~det).sum()), len(gt), errs_all.tolist()
+
+
+HOF_TH_MD_DEG = 10.0             # Hof sAlg.thMD_deg: a DF within this of a truth is a detection
+
+
+def hof_score_scene(pred_deg, gt_deg, th_md_deg=HOF_TH_MD_DEG):
+    """Hof cArray's own per-experiment score, so the bench prints what Excel_core_wrapper("DOA") prints.
+
+    Ports Calc_MD_FA (greedy: the closest remaining estimate-truth pair is taken first, and is a
+    detection when within th_md_deg), Calc_mean_abs_error_DOA (mean over detected truths of the
+    distance to the NEAREST detected estimate) and DOA_serial's rule that an EMPTY estimate list
+    skips the experiment (NaN everywhere: it counts as neither an error nor a miss).
+    Returns (mae_deg, md, fa); mae_deg is NaN when nothing was detected.
+    """
+    pred = np.atleast_1d(pred_deg).astype(float)
+    pred = pred[np.isfinite(pred)]
+    gt = np.atleast_1d(gt_deg).astype(float)
+    if pred.size == 0:
+        return np.nan, np.nan, np.nan
+    err = np.abs(gt[:, None] - pred[None, :])
+    dtct = np.full(len(gt), np.nan)
+    while np.isfinite(err).any():
+        j, i = np.unravel_index(np.nanargmin(err.T), err.T.shape)    # MATLAB min(E(:)): column-major ties
+        if err[i, j] <= th_md_deg:
+            dtct[i] = pred[j]
+        err[i, :] = np.nan
+        err[:, j] = np.nan
+    n_dtct = int(np.isfinite(dtct).sum())
+    assigned = np.where(np.isfinite(dtct), gt, np.nan)
+    with np.errstate(invalid="ignore"):
+        d = np.abs(dtct[None, :] - assigned[:, None])                # [truth, detection]
+        nearest = np.nanmin(np.where(np.isfinite(d), d, np.inf), axis=1)
+    nearest = nearest[np.isfinite(nearest)]
+    mae = float(np.mean(nearest)) if nearest.size else np.nan
+    return mae, 1.0 - n_dtct / len(gt), (len(pred) - n_dtct) / len(pred)

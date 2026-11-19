@@ -10,6 +10,10 @@ system_model:
   signal_nature: "non-coherent"           # Signal coherence: "coherent" or "non-coherent"
   array_form: "ula"                       # Array geometry: "ula" or "mra-N"
   antenna_pattern: true                   # Draw all samples from the RECORDED ULA3 steering manifold (Mid band)
+  # The steering Hof's DOA pipeline uses (DOACore: AntPatternProcessedData\Final, spline-interpolated),
+  # exported by deck/hof_steering_export.m. It replaced Steering\ULA3\SteeringData_Mid.mat on 2026-10-26,
+  # whose data differ by up to 1e-2 (unit norm): the MATLAB reference check found it.
+  antenna_pattern_file: "C:\\GitHub\\DUNCS\\data\\simulations\\steering\\ULA3_Mid_hof.mat"
   doa_range: [-70, 70]                    # Direction of arrival (DOA) range in degrees [min, max]
   min_gap: 5                              # Minimum gap between DOAs in degrees (for training data generation)
 

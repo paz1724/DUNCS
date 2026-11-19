@@ -8,7 +8,8 @@ self-attention encoder. A bank of learnable "source query" embeddings is decoded
 encoder memory) estimates the number of sources. Trained end-to-end with the
 RMSPE criterion (permutation-invariant) plus a count cross-entropy, giving
 accurate, real-time DoA without an iterative search. Supports a variable number
-of sources M (the angle queries use the known M; the count head predicts it).
+of sources M (the angle queries use the known M, or the count head's estimate
+when M is not given).
 """
 
 import numpy as np
@@ -160,40 +161,56 @@ class DoAFormer(ParentModel):
         Args:
             x (torch.Tensor): Input snapshots, shape [B, N, T].
             sources_num (int): Known number of sources; selects how many angle queries
-                are decoded. Defaults to the full query bank (Q).
+                are decoded. None decodes each sample with the count head's estimate
+                (rows NaN-padded past their own count).
             phase (str): Unused; kept for interface compatibility.
 
         Returns:
             tuple: (doa_prediction [B, M], source_estimation [B], count_logits [B, Q]).
         """
-        # ---- 1. How many sources to decode ----
-        # One query per source, capped by the fixed query bank Q the model was built with.
-        B = x.shape[0]
-        M = int(sources_num) if sources_num is not None else self.Q
-        M = max(1, min(M, self.Q))
-
-        # ---- 2. Encode the measurement ----
+        # ---- 1. Encode the measurement ----
         # Project tokens to d_model, add learned positional embeddings (the token order carries
         # sensor identity, which the array geometry depends on), then self-attend.
+        B = x.shape[0]
         tokens = self.input_norm(self.input_proj(self._tokens(x))) + self.pos_embed.unsqueeze(0)  # [B, N, d]
         memory = self.encoder(tokens)                                            # [B, N, d]
 
+        # ---- 2. Count head ----
+        # Reads the pooled memory only, so it is known before any query is decoded.
+        count_logits = self.count_head(memory.mean(dim=1))                       # [B, Q]
+        source_estimation = (count_logits.argmax(dim=1) + 1).float()             # [B]
+
         # ---- 3. Decode one query per source ----
+        # Known count: decode that many queries, capped by the query bank Q. Unknown count: decode
+        # each sample with its OWN estimated count -- the same query prefix training used for that
+        # count. Rows are padded with NaN past their count; source_estimation says how many are real.
+        # (Decoding the whole bank Q, as before, returned Q angles whatever the head estimated.)
+        if sources_num is None:
+            est = source_estimation.long()
+            angles = torch.full((B, int(est.max())), float("nan"), dtype=torch.float64, device=x.device)
+            for m in est.unique().tolist():
+                sel = est == m
+                angles[sel, :m] = self._decode(x[sel], memory[sel], m)
+        else:
+            M = max(1, min(int(sources_num), self.Q))
+            angles = self._decode(x, memory, M)
+        return angles, source_estimation, count_logits
+
+    def _decode(self, x: torch.Tensor, memory: torch.Tensor, M: int) -> torch.Tensor:
+        """Decodes the first M source queries into angles (radians, float64), shape [B, M]."""
         # SET PREDICTION, as in DETR: the M learned queries cross-attend to the encoded measurement
         # and each emerges as one source. This is what makes the model GRIDLESS -- angles are
         # regressed directly, never picked off a spectrum.
+        B = x.shape[0]
         queries = self.query_embed[:M].unsqueeze(0).expand(B, -1, -1)            # [B, M, d]
         decoded = self.decoder(queries, memory)                                  # [B, M, d]
 
-        # ---- 4. Heads ----
         # tanh * angle_scale bounds every prediction inside the field of view by construction, so
-        # the model cannot emit an impossible angle. The count head reads the pooled memory.
+        # the model cannot emit an impossible angle.
         angles = torch.tanh(self.angle_head(decoded).squeeze(-1)) * self.angle_scale  # [B, M]
-        count_logits = self.count_head(memory.mean(dim=1))                       # [B, Q]
-        source_estimation = (count_logits.argmax(dim=1) + 1).float()             # [B]
         angles = angles.to(torch.float64)
 
-        # ---- 5. Eval-only local ML refinement ----
+        # ---- Eval-only local ML refinement ----
         # A regression head has no sub-grid refinement of its own and floors at ~1.07 deg
         # regardless of SNR (model-capacity bias, not noise). Refining locally: 1.27 -> 0.44 deg.
         # Skipped while training so the graph stays end-to-end differentiable.
@@ -202,7 +219,7 @@ class DoAFormer(ParentModel):
                                      (self.refine_A.conj() * self.refine_A).sum(dim=0).real,
                                      float(np.deg2rad(self.refine_deg)),
                                      float(np.deg2rad(self.refine_min_sep_deg)))
-        return angles, source_estimation, count_logits
+        return angles
 
     def _count_accuracy(self, sources_num, source_estimation):
         """Counts how many estimated source counts match the true count.

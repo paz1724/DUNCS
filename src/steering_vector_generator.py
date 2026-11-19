@@ -251,7 +251,18 @@ class SteeringVectorGenerator:
         
         # Interpolate in angle for each element at the selected frequency
         steering_vec = np.zeros((Nelements, len(theta_deg)), dtype=complex)
-        
+        if "_interp_cache" not in pattern_dict:          # once per loaded pattern
+            pattern_dict["_interp_cache"] = (bool(np.all(np.diff(phi) > 0)),
+                                              np.ascontiguousarray(np.real(A)), np.ascontiguousarray(np.imag(A)))
+        increasing, A_re, A_im = pattern_dict["_interp_cache"]
+        if increasing and np.all((theta_deg >= phi[0]) & (theta_deg <= phi[-1])):
+            # Inside the pattern the same linear interpolation as below, without rebuilding an
+            # interp1d per call: a finely sampled pattern (Hof's, every 0.001 deg) made that 40 ms.
+            for elem_idx in range(Nelements):
+                steering_vec[elem_idx, :] = (np.interp(theta_deg, phi, A_re[elem_idx, :, freq_idx])
+                                             + 1j * np.interp(theta_deg, phi, A_im[elem_idx, :, freq_idx]))
+            return steering_vec[:, 0] if len(theta_deg) == 1 else steering_vec
+
         for elem_idx in range(Nelements):
             # Extract pattern for this element at selected frequency: [Nazimuth]
             A_elem_freq = A[elem_idx, :, freq_idx]

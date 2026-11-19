@@ -274,6 +274,9 @@ class MUSIC(SubspaceMethod):
                 and getattr(self.system_model, "pattern_data", None) is not None):
             theta_np = self.angels.detach().cpu().numpy()
             sv = np.asarray(self.system_model.steering_vec(theta_np))  # (N_elements, K_angles)
+            # Unit columns, as Hof's cArray.Get_all_steering_vectors: a measured gain pattern
+            # (||a|| 1.3..2.0 over +-70 deg) would otherwise weight ||E_n^H a|| by direction.
+            sv = sv / np.linalg.norm(sv, axis=0, keepdims=True)
             self.search_grid = torch.as_tensor(sv, dtype=torch.complex128, device=device)
             return
         if self.system_model.is_sparse_array:

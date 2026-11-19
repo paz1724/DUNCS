@@ -34,7 +34,9 @@ class DUMFOCUSS(ParentModel):
                  ang_n_basis: int = 8,               # function of grid ANGLE (cosine basis, init flat ->
                  ang_p_scale: float = 0.5,           # reduce-to-MFOCUSS); aimed at close-pair regions
                  ang_reg_weight: float = 1e-2,       # ||_ang_p||^2 penalty (stabilizes the profile)
-                 lam_multi_scale: float = 0.02,
+                 lam_multi_scale: float = 0.02,    # FIXED pair lambda scale; used when pair_lam_kappa is None
+                 pair_subspace: bool = True,       # M>=2: unfold on the data's M-dim signal subspace
+                 pair_lam_kappa: float = 1.5,      # M>=2: lambda scale = kappa * estimated noise power
                  snr_feat_center: float = 18.0,  # centre/scale for the estimated-SNR hypernetwork
                  snr_feat_scale: float = 12.0,   # feature; U(6,30) dB maps to about [-1, 1]
                  p_min_multi: float = 0.75,   # lp-diversity FLOOR for M>=2. MFOCUSS uses 0.6; DU
@@ -139,6 +141,8 @@ class DUMFOCUSS(ParentModel):
         self.snr_feat_center = float(snr_feat_center)
         self.snr_feat_scale = float(snr_feat_scale)
         self.p_min_multi = float(p_min_multi)  # lp floor for >=2 sources (see forward)
+        self.pair_subspace = bool(pair_subspace)   # same pair front-end as classical MFOCUSS (_spectrum,
+        self.pair_lam_kappa = pair_lam_kappa       # steps 1a/1b), so DU at init still reduces to it
         self.lam_multi_scale = lam_multi_scale  # scale the learned lambda down for >=2 sources; 0.02 (sharper than
                                                 # MFOCUSS's 0.05) selected on the real train split and better on
                                                 # synthetic too (synth reuse 10->5%, multipath 16->9%, real 9->2% MD)
@@ -314,6 +318,22 @@ class DUMFOCUSS(ParentModel):
         rms = torch.sqrt(torch.mean(Y.abs() ** 2, dim=(1, 2), keepdim=True)).clamp_min(self.rms_clamp_eps)
         Y = Y / rms.to(torch.complex128)
 
+        # ---- 1b. Pair front-end: the SAME steps as classical MFOCUSS._spectrum 1a/1b ----
+        # Noise-adaptive lambda and signal-subspace reduction, in the same order, so DU at init still
+        # reduces exactly to MFOCUSS. The noise estimate is divided by lam_init because the learned
+        # per-layer factor starts AT lam_init: at init lambda = kappa * sigma2_hat, as in MFOCUSS.
+        lam_scale = self._lam_scale
+        src_use = int(getattr(self, "_src_use", 1))
+        if src_use >= 2 and (self.pair_lam_kappa is not None or self.pair_subspace):
+            if self.pair_lam_kappa is not None:
+                Rh = torch.einsum("bnt,bmt->bnm", Y, Y.conj()) / Y.shape[2]
+                s2 = torch.linalg.eigvalsh(Rh)[:, : Rh.shape[1] - src_use].mean(dim=1)
+                lam_scale = self.pair_lam_kappa * s2 / self.lam_init                       # [B]
+            if self.pair_subspace:
+                Vh = torch.linalg.svd(Y, full_matrices=False)[2]
+                Y = Y @ Vh[:, :src_use, :].conj().transpose(1, 2)                          # [B, N, M]
+                Y = Y / torch.sqrt(torch.mean(Y.abs() ** 2, dim=(1, 2), keepdim=True)).clamp_min(self.rms_clamp_eps)
+
         # ---- 2. Minimum-norm least-squares start ----
         # Least-squares (min-norm) initialization: s0 = A^H (A A^H)^-1 Y (match MFOCUSS).
         AAh = A @ A.conj().t()
@@ -369,11 +389,11 @@ class DUMFOCUSS(ParentModel):
                 delta = self._hyper[kk](feat).to(torch.float64)                           # [B, 3]
                 p_k = (2.0 * torch.sigmoid(self._raw_p[kk] + delta[:, 1])).unsqueeze(1)   # [B, 1]
                 p_k = p_k.clamp_min(self._p_floor_use)        # source-adaptive lp floor
-                lam_k = (F.softplus(self._raw_lambda[kk] + delta[:, 0]) + self.lam_eps) * self._lam_scale   # [B]
+                lam_k = (F.softplus(self._raw_lambda[kk] + delta[:, 0]) + self.lam_eps) * lam_scale   # [B]
                 m_k = F.softplus(self._raw_mcp[kk] + delta[:, 2]).unsqueeze(1)             # [B, 1] MCP de-bias
             else:
                 p_k = (2.0 * torch.sigmoid(self._raw_p[kk])).clamp_min(self._p_floor_use)
-                lam_k = (F.softplus(self._raw_lambda[kk]) + self.lam_eps) * self._lam_scale
+                lam_k = (F.softplus(self._raw_lambda[kk]) + self.lam_eps) * lam_scale
                 m_k = F.softplus(self._raw_mcp[kk])
 
             # 4c. Extension tail (k >= num_iter): keep iterating with the LAST learned layer while
@@ -537,6 +557,7 @@ class DUMFOCUSS(ParentModel):
         if self.peak_lim_deg is not None:
             edge = (self._grid_use.abs() > np.deg2rad(self.peak_lim_deg)).unsqueeze(0)  # [1, G] grid-edge columns
             spectrum = spectrum.masked_fill(edge, 0.0)                                  # suppress spurious edge peaks
+        self.last_spectrum, self.last_grid = spectrum, self._grid_use   # the DETECTION spectrum, for inspection
         doa_prediction = self._soft_argmax(spectrum, src)
         source_estimation = self._estimate_count(spectrum)
         if not single and getattr(self, "refine_pairs", True):

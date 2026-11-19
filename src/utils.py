@@ -674,29 +674,38 @@ if __name__ == "__main__":
     get_k_peaks(grid_size, k, prediction)
 
 def estimate_snr_db(x, sources_num=None, eps=1e-12, cap_db=30.0):
-    """Per-source SNR in dB, estimated from the sample covariance eigenvalues. [B] tensor.
+    """Per-source, PER-ELEMENT SNR in dB, estimated from the sample covariance eigenvalues. [B] tensor.
+
+    Per element is the scale the project's SNR labels use (Hof cArray, deck/doa_scenes.SNR_REF_ELEMENT).
+    A source's eigenvalue holds its power summed over the array, ||a||^2 P, so it is divided by N:
+    that is the AVERAGE element, within -0.7..+1.6 dB of the labels' reference element on the ULA3.
 
     Deployment-honest: uses only the snapshots, never the true noise power. The noise floor is the
     MEAN of the (N - M) smallest eigenvalues rather than the smallest one -- at T = 8 snapshots on
     a 5-element array the smallest eigenvalue is biased low by 81%, the tail mean by 14%.
 
-    CAPPED AT cap_db. Validated against the simulator's own SNR field over 4139 real DataSim
-    instances (true range 5.3 - 99.1 dB):
+    CAPPED AT cap_db. Validated against the SNR labels (deck/snr_estimator_check.py), bias = median of
+    estimate - label:
 
-        true SNR      bias      std
-        5-10 dB     +1.66     1.35
-        10-20 dB    +1.85     1.23
-        20-30 dB    +1.95     1.28
-        30-45 dB    -1.52     4.70
-        45-90 dB   -16.86     8.60
+        label band   our generator         real DataSim (4000 instances)
+                     bias     std          bias     std
+        5-10 dB     +0.70    1.98         +2.03    1.39
+        10-20 dB    +0.58    1.89         +1.78    1.45
+        20-30 dB    +0.52    1.90         +0.70    2.38
+        30-45 dB    +0.43    1.98         -6.51    5.81
+        45-90 dB      --                 -22.40    9.08
 
-    Below 30 dB it is a steady +1.7 to +2.0 dB offset with ~1.3 dB spread, which a learned feature
-    absorbs without trouble. Above it the estimate collapses, and the cause is physical rather than
-    a coding error: real instances carry MULTIPATH, so the echoes sit in the same noise subspace
-    this averages over. At high SNR they dominate it, and the function measures signal-to-ECHO
-    instead of signal-to-noise -- it saturates. Capping stops a saturated reading from being
-    presented to a model as a confident high-SNR value. Where a true SNR is recorded, as in the
-    DataSim database, use that instead of this.
+    Up to 30 dB it reads the label within ~2 dB. Above 30 dB the REAL recordings saturate, and that is
+    a property of the data: a GT-projection measurement saturates the same way. Some impairment fills
+    the noise subspace this averages over -- multipath is the likely one; 1 deg phase noise alone
+    saturates much later -- so at high SNR it measures signal-to-impairment. Capping stops a saturated
+    reading from being presented to a model as a confident high-SNR value. Where a true SNR is
+    recorded, as in the DataSim database, use that instead of this.
+
+    The first version of this table (+1.7..+2.0 dB below 30 dB) came from an ABSOLUTE eps = 1e-12 noise
+    floor on whole-array power. On the physical-level recordings that floor read 6-7 dB low, which
+    happened to cancel the missing division by N -- and so hid that our generator labelled
+    whole-array SNR while DataSim labels per element.
 
     Args:
         x: snapshots [B, N, T] (complex); sources_num: M, defaults to 1 when unknown.
@@ -711,8 +720,12 @@ def estimate_snr_db(x, sources_num=None, eps=1e-12, cap_db=30.0):
     B, N, T = X.shape
     R = _t.einsum("bnt,bmt->bnm", X, X.conj()) / T
     w = _t.linalg.eigvalsh(R).real                                   # ascending [B, N]
+    # Scale-free BEFORE any clamp: eps is relative to the mean eigenvalue. As an ABSOLUTE floor it
+    # bound on the real DataSim recordings, whose physical noise eigenvalues sit near 1e-13: it lifted
+    # the noise floor ~5x and read every instance ~6-7 dB low.
+    w = w / w.mean(dim=1, keepdim=True).clamp_min(_t.finfo(w.dtype).tiny)
     m = 1 if sources_num is None else int(sources_num)
     m = max(1, min(m, N - 1))                                        # keep a noise subspace
     noise = w[:, :N - m].mean(dim=1).clamp_min(eps)
-    signal = (w[:, N - m:].mean(dim=1) - noise).clamp_min(eps)
-    return (10.0 * _t.log10(signal / noise)).clamp_max(float(cap_db))
+    signal = (w[:, N - m:].mean(dim=1) - noise).clamp_min(eps)       # ||a||^2 P: power over the ARRAY
+    return (10.0 * _t.log10(signal / (N * noise))).clamp_max(float(cap_db))   # per ELEMENT

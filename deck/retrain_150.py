@@ -4,7 +4,11 @@ All previous checkpoints were trained with the steering manifold silently sliced
 (343 MHz), a 2.3x larger electrical aperture, so they must be retrained. Scenes come from
 deck/doa_scenes.py (partial coherence rho=0.9, calibrated -20..-10 dB multipath, explicit RNG).
 
-Usage:  python deck/retrain_150.py <du|music|doaformer> [--datasim] [--smoke]
+Usage:  python deck/retrain_150.py <music|doaformer|doaformerlite> [--datasim] [--smoke]
+        doaformerlite also takes --ntrain N, --epochs E and --suffix S (appended to the checkpoint name).
+
+DU-MFOCUSS is no longer trained here: the bench's DU is Hof's MFOCUSS_Core unrolled, trained by
+deck/train_du_hof.py. "du" below still builds the old Python-MFOCUSS unfolding and is refused.
 """
 import sys, os, copy, warnings
 warnings.filterwarnings("ignore")
@@ -17,7 +21,9 @@ from src.models import ModelGenerator
 from src.utils import device
 from deck.doa_scenes import make_scene, draw_angles, RHO_PARTIAL, POWER_IMBALANCE
 
-WHICH = (sys.argv[1] if len(sys.argv) > 1 else "du").lower()
+WHICH = (sys.argv[1] if len(sys.argv) > 1 else "music").lower()
+if WHICH == "du":
+    sys.exit("the bench's DU-MFOCUSS is trained by deck/train_du_hof.py (Hof's MFOCUSS_Core unrolled)")
 DATASIM = "--datasim" in sys.argv
 # --real trains on the REAL-PROPAGATION recordings (C:/GitHub/DOA_AI_Data/DataSim) instead of on
 # scenes we generate.
@@ -34,12 +40,19 @@ DATASIM = "--datasim" in sys.argv
 # tokens. The scale-invariant classical methods were untouched, which is exactly why the gap
 # looked like a property of the learned model. See _unit_fro in src/models_pack/doa_former.py.
 #
-# With that fixed there is NO measurable sim-to-real gap on this dataset: synth-trained 1.18 deg
-# vs real-trained 1.17 deg RMS (400 instances), both tying the best classical method. The flag is
-# kept because it works and the real-trained checkpoint is valid, but it buys nothing here --
-# training on real data was never the lever.
+# With that fixed there was NO measurable sim-to-real gap on this dataset: synth-trained 1.18 deg
+# vs real-trained 1.17 deg RMS (400 instances), both tying the best classical method -- with the
+# local-ML polish on. Their own outputs (refine_deg 0, 2026-10-27, held-out files): synth-trained
+# 1.75, real-trained 1.64, ML 1.17. The flag is kept because it works, but training on real data
+# was never the lever.
 REAL = "--real" in sys.argv
 SMOKE = "--smoke" in sys.argv
+# --count-head trains ONLY SubspaceNet's source-count head on top of the existing checkpoint and
+# saves it back in place (the old file is kept as *_pre_count_head.pt). The head reads the raw
+# sample covariance, never the CNN, so the DoA path and every published number are unchanged.
+# The head is tiny, so it gets a larger training set than the full model.
+COUNT_HEAD = "--count-head" in sys.argv
+HEAD_EPOCHS, HEAD_LR, HEAD_WD, HEAD_N_TR = 200, 1e-3, 1e-4, 20000
 # MUSIC soft-argmax half-window as a fraction of the grid. Training reads the spectrum out with a
 # soft-argmax over +/-cell_size while EVAL takes hard peaks; at the 0.3 default that window is
 # +/-42 deg, so for a 25-40 deg pair it spans BOTH sources and the training gradient is never
@@ -54,14 +67,26 @@ CELL = float(sys.argv[sys.argv.index("--cell") + 1]) if "--cell" in sys.argv els
 # 55 -> 85%, while single-source improved only because the channel calibration helped it.
 # Cost of VAL_EVERY: the best-checkpoint can only be taken on a validated epoch, so the
 # saved model may miss a better one in between.
-EPOCHS = 3 if SMOKE else {"du": 80, "music": 60, "doaformer": 100}[WHICH]
+EPOCHS = 3 if SMOKE else {"du": 80, "music": 60, "doaformer": 100, "doaformerlite": 100}[WHICH]
+if "--epochs" in sys.argv:
+    EPOCHS = int(sys.argv[sys.argv.index("--epochs") + 1])
 VAL_EVERY = 1 if SMOKE else 5          # run the validation pass on 1 epoch in VAL_EVERY
-N_TR, N_VA = (400, 200) if SMOKE else (5000, 1000)
+# DoAFormer regresses angles directly (no model-based readout), so it gets 4x the scenes: at 5000 its
+# own single-source RMS floored at ~1.2-1.5 deg on dev scenes, at 20000 it read 0.95 (2026-10-29).
+N_TR_DEFAULT = {"doaformer": 20000}.get(WHICH, 5000)
+N_TR, N_VA = (400, 200) if SMOKE else ((HEAD_N_TR if COUNT_HEAD else N_TR_DEFAULT), 1000)
+if "--ntrain" in sys.argv:                  # the other networks were trained on 5000 scenes
+    N_TR = int(sys.argv[sys.argv.index("--ntrain") + 1])
+SUFFIX = sys.argv[sys.argv.index("--suffix") + 1] if "--suffix" in sys.argv else ""
 BATCH = 128
+MAP_BETAS = (0.0, 0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 1e3)  # DoAFormer-Lite: likelihood weights tried on validation
+MAP_KAPPAS = (1.0, 1.5, 2.0, 3.0, float("inf"))      # DoAFormer-Lite: pair windows (in sigma) tried on validation
+RETUNE = "--retune" in sys.argv     # doaformerlite: re-tune the MAP readout of the saved checkpoint, no training
 SINGLE_FRAC, COH_FRAC = 0.34, 0.33          # 34% single / 33% independent pair / 33% coherent pair
 TAG = "real" if REAL else ("datasim" if DATASIM else "synth")
 OUT = (f"c:/GitHub/DUNCS/data/weights/{WHICH}_150MHz_{TAG}"
-       + (f"_cell{CELL:g}" if CELL is not None else "") + ".pt")
+       + (f"_cell{CELL:g}" if CELL is not None else "") + SUFFIX
+       + ("_smoke" if SMOKE else "") + ".pt")    # a smoke run never overwrites a trained checkpoint
 
 cfg = load_simulation_config("src/config/subspaceNet.yaml"); cfg.system_model.M = 2
 SM = SystemModel(cfg.system_model)
@@ -70,19 +95,25 @@ print(f"carrier = {getattr(cfg.system_model,'carrier_freq_mhz','?')} MHz | model
 steer = lambda a: np.asarray(SM.steering_vec(float(np.deg2rad(a))))
 
 REAL_DIR = r"C:/GitHub/DOA_AI_Data/DataSim"
+REAL_VAL_FILES = 100     # of the pool's files, the ones validation draws from; training never sees them
 _real_pool = None
 
 
 def _load_real_pool(n_files=900):
-    """Read single-source real instances: (x [N,T] complex, azimuth deg)."""
+    """Read single-source real instances, (x [N,T] complex, azimuth deg), split BY FILE into
+    {"train", "val"}. Until 2026-10-29 both sets sampled one pool, and at 20000 training scenes the
+    validation instances were ~97 % training instances, so the checkpoint was chosen on seen data."""
     import glob, scipy.io as sio
     global _real_pool
     if _real_pool is not None:
         return _real_pool
     files = sorted(glob.glob(os.path.join(REAL_DIR, "*.mat")))
     np.random.default_rng(0).shuffle(files)
-    pool = []
-    for f in files[:n_files]:
+    # eval_real.py scores the FRONT of this same seed-0 shuffle (its 400 instances, ~40 files). Until
+    # 2026-10-27 the pool took the front too, so the real-trained DoAFormer was scored on its own
+    # training files. Take the pool from the back: 88,950 files, so the two never share one.
+    pool = {"train": [], "val": []}
+    for k, f in enumerate(files[::-1][:n_files]):
         try:
             t = sio.loadmat(f, squeeze_me=True, struct_as_record=False)["sTrainingData"]
         except Exception:
@@ -93,17 +124,18 @@ def _load_real_pool(n_files=900):
             if x.ndim == 2 and x.shape[0] == int(SM.params.N) and abs(az[i]) <= 65:
                 x = x.astype(complex)
                 x = x / (np.sqrt(np.mean(np.abs(x) ** 2)) + 1e-30)   # real levels span ~1e-12..1e-5
-                pool.append((x, float(az[i])))
+                pool["val" if k < REAL_VAL_FILES else "train"].append((x, float(az[i])))
     _real_pool = pool
-    print(f"real pool: {len(pool)} single-source instances from {min(n_files, len(files))} files", flush=True)
+    print(f"real pool: {len(pool['train'])} train / {len(pool['val'])} val single-source instances from "
+          f"{min(n_files, len(files))} files ({REAL_VAL_FILES} for validation)", flush=True)
     return pool
 
 
-def build_real_set(n, seed):
+def build_real_set(n, seed, split):
     """Dataset built ONLY from real recordings: real singles, and real PAIRS made by superposing
     two real instances at least 15 deg apart -- so the pair path is trained on real propagation
     too rather than reverting to synthetic scenes for half the batch."""
-    pool = _load_real_pool()
+    pool = _load_real_pool()[split]
     rng = np.random.default_rng(seed)
     out = []
     for _ in range(n):
@@ -125,9 +157,9 @@ def build_real_set(n, seed):
     return out
 
 
-def build_set(n, seed):
+def build_set(n, seed, split):
     if REAL:
-        return build_real_set(n, seed)
+        return build_real_set(n, seed, split)
     rng = np.random.default_rng(seed); out = []
     for _ in range(n):
         u = rng.random()
@@ -143,16 +175,27 @@ def build_set(n, seed):
         out.append((torch.tensor(x, dtype=torch.complex128), len(gt), np.deg2rad(np.sort(gt))))
     return out
 
-TR, VA = build_set(N_TR, 101), build_set(N_VA, 202)
+TR, VA = (build_set(N_TR, 101, "train") if not RETUNE else []), build_set(N_VA, 202, "val")
 print(f"built {len(TR)} train / {len(VA)} val", flush=True)
 
 SPEC = {
-    "du":        ("DUMFOCUSS", dict(num_iterations=20, grid_size=901, grid_range_deg=[-70, 70],
+    # Same pair front-end and dictionary as the fixed classical MFOCUSS, so DU still contains it:
+    # full azimuth, peaks searched only inside the +/-70 cone, a 0.5-deg pair grid (361 cols per
+    # 180 deg) and the old 0.16-deg fine spacing (900 steps per 140 deg). Measured at init on
+    # validation seeds, a 0.16-deg pair grid cost reuse-15 MD 14 -> 26 %, and p_min_multi stays
+    # 0.75 (0.6 cost 14 -> 21 %). pair_subspace / pair_lam_kappa are the class defaults.
+    "du":        ("DUMFOCUSS", dict(num_iterations=20, grid_range_deg=[-180, 180],
+                                    grid_size=int(round(361 * 360 / 180)),
+                                    fine_cols_per_180deg=int(round(900 * 180 / 140)),
                                     eval_chunk=32,   # fine-grid validation pass is memory-bound; 256 OOMs here
                                     p_init_decay=0.2, peak_lim_deg=70.0, angle_dependent_reg=True)),
     "music":     ("SubspaceNet", dict(tau=7, diff_method="music_1D")),
+    # refine_deg=0: validation (eval mode) must score the RAW output the bench reports. With the
+    # class default (12) every single-source validation estimate was snapped to the ML peak, so the
+    # checkpoint was chosen blind to the network's own single-source error (bench: +1.1 deg outward).
     "doaformer": ("DoAFormer", dict(d_model=96, nhead=4, num_encoder_layers=3, num_decoder_layers=2,
-                                    dim_feedforward=192, input_mode="both")),
+                                    dim_feedforward=192, input_mode="both", refine_deg=0)),
+    "doaformerlite": ("DoAFormerLite", dict()),        # its constructor defaults are the design
 }[WHICH]
 model = (ModelGenerator().set_model_type(SPEC[0]).set_system_model(SM)
          .set_model_params(SPEC[1]).set_model()).model.to(device)
@@ -165,16 +208,66 @@ if CELL is not None:
     print(f"MUSIC soft-argmax window = +/-{np.rad2deg(dm.cell_size * float(dm.angels[1]-dm.angels[0])):.2f} deg "
           f"({dm.cell_size} cells)", flush=True)
 
+if COUNT_HEAD:
+    assert WHICH == "music", "--count-head is for SubspaceNet; DoAFormer trains its count head jointly"
+    import shutil
+    model.load_state_dict(torch.load(OUT, map_location=device))      # strict, apart from the head
+    model.eval()
+    for p_ in model.parameters():
+        p_.requires_grad_(False)
+    for p_ in model.count_head.parameters():
+        p_.requires_grad_(True)
+    hopt = torch.optim.AdamW(model.count_head.parameters(), lr=HEAD_LR, weight_decay=HEAD_WD)
+    hsch = torch.optim.lr_scheduler.CosineAnnealingLR(hopt, T_max=HEAD_EPOCHS)
+    hrng = np.random.default_rng(7)
+
+    def head_pass(data, train):
+        # Mixed batches: the head's input does not depend on the count, so unlike run() there is
+        # no need to group by M -- and grouping would feed it one class at a time.
+        idx = hrng.permutation(len(data)) if train else np.arange(len(data))
+        tot = hit = 0.0
+        for i in range(0, len(idx), BATCH):
+            sub = [data[j] for j in idx[i:i + BATCH]]
+            x = torch.stack([s[0] for s in sub]).to(device)
+            y = torch.tensor([s[1] - 1 for s in sub], dtype=torch.long, device=device)
+            with torch.set_grad_enabled(train):
+                lg = model.count_logits(x)
+                loss = model.count_loss(lg, y)
+            if train:
+                hopt.zero_grad(); loss.backward(); hopt.step()
+            tot += float(loss) * len(sub); hit += float((lg.argmax(1) == y).sum())
+        return tot / len(data), 100.0 * hit / len(data)
+
+    best, bsd = 1e9, None
+    for ep in range(HEAD_EPOCHS):
+        tl, ta = head_pass(TR, True); hsch.step()
+        vl, va = head_pass(VA, False)
+        if vl < best:
+            best, bsd = vl, copy.deepcopy(model.state_dict())
+        if ep % 20 == 0 or ep == HEAD_EPOCHS - 1:
+            print(f"head ep{ep+1:3d} train={tl:.4f}/{ta:.1f}% val={vl:.4f}/{va:.1f}% (best {best:.4f})", flush=True)
+    shutil.copy(OUT, OUT.replace(".pt", "_pre_count_head.pt"))
+    torch.save(bsd, OUT)
+    print(f"saved {OUT}", flush=True)
+    sys.exit(0)
+
 def batches(data, bs, shuffle, rng):
+    # A batch holds one source count, but training must not visit the counts in blocks: until
+    # 2026-10-27 every epoch ran all single batches, then all pairs, and the shared first query
+    # drifted with whichever came last (DoAFormer synth: single bias +3.7 deg at the checkpoint;
+    # deck/batch_order_check.py measures it after a pass of each). shuffle also interleaves them.
     g1 = [d for d in data if d[1] == 1]; g2 = [d for d in data if d[1] == 2]
+    chunks = []
     for g in (g1, g2):
         idx = np.arange(len(g))
         if shuffle: rng.shuffle(idx)
-        for i in range(0, len(g), bs):
-            sub = [g[j] for j in idx[i:i + bs]]
-            x = torch.stack([s[0] for s in sub]).to(device)
-            ang = torch.tensor(np.stack([s[2] for s in sub]), dtype=torch.float64, device=device)
-            yield x, torch.full((x.shape[0],), sub[0][1], dtype=torch.long, device=device), ang
+        chunks += [[g[j] for j in idx[i:i + bs]] for i in range(0, len(g), bs)]
+    if shuffle:
+        chunks = [chunks[k] for k in rng.permutation(len(chunks))]
+    for sub in chunks:
+        x = torch.stack([s[0] for s in sub]).to(device)
+        ang = torch.tensor(np.stack([s[2] for s in sub]), dtype=torch.float64, device=device)
+        yield x, torch.full((x.shape[0],), sub[0][1], dtype=torch.long, device=device), ang
 
 opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-4)
 sch = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=EPOCHS)
@@ -197,7 +290,11 @@ def run(data, train):
     return tot / max(nb, 1)
 
 best, bsd = 1e9, None
-for ep in range(EPOCHS):
+if RETUNE:
+    r = model.load_state_dict(torch.load(OUT, map_location=device), strict=False)   # older files lack newer readout buffers
+    print(f"retune {OUT}: missing {r.missing_keys} unexpected {r.unexpected_keys}", flush=True)
+    bsd, best = copy.deepcopy(model.state_dict()), float("nan")
+for ep in range(0 if RETUNE else EPOCHS):
     tl = run(TR, True); sch.step()
     if ep % VAL_EVERY == 0 or ep == EPOCHS - 1:          # always validate the FIRST and LAST epoch
         vl = run(VA, False)
@@ -205,6 +302,56 @@ for ep in range(EPOCHS):
         print(f"ep{ep+1:3d} train={tl:.4f} val={vl:.4f} (best {best:.4f})", flush=True)
     else:
         print(f"ep{ep+1:3d} train={tl:.4f}", flush=True)
+if WHICH == "doaformerlite":
+    # The MAP readout is tuned on the VALIDATION set by the bench's own headline score (RMS of
+    # per-scene GOSPA) and saved inside the checkpoint (persistent buffers): beta_single on the
+    # one-source scenes, (beta_pair_inc, beta_pair_coh, kappa) on the pairs. Never on the bench.
+    from deck.doa_scenes import gospa_sets
+    model.load_state_dict(bsd); model.eval()
+    def val_gospa(M):
+        g = []
+        for x, sn, ang in batches([d for d in VA if d[1] == M], BATCH, False, brng):
+            with torch.no_grad():
+                est = np.rad2deg(model(x, M)[0].cpu().numpy())
+            g += [gospa_sets(e, t) for e, t in zip(est, np.rad2deg(ang.cpu().numpy()))]
+        return float(np.sqrt(np.mean(np.square(g))))
+    model.use_map = False; mu1, mu2 = val_gospa(1), val_gospa(2); model.use_map = True
+    s1 = {}
+    for b in MAP_BETAS:
+        model.map_beta_single.fill_(b); s1[b] = val_gospa(1)
+    b1 = min(s1, key=s1.get); model.map_beta_single.fill_(b1)
+    # Pairs, in two stages: one shared weight with the window kappa (logged for deck/lite_journey.py),
+    # then the coherent / incoherent weights with kappa (the readout slides between them by the
+    # pair's estimated coherence).
+    s2 = {}
+    for b in MAP_BETAS:
+        for k in MAP_KAPPAS:
+            model.map_beta_pair_inc.fill_(b); model.map_beta_pair_coh.fill_(b); model.map_kappa.fill_(k)
+            s2[(b, k)] = val_gospa(2)
+    b2, k2 = min(s2, key=s2.get)
+    # Stage 2 searches the window too: with one shared weight the coherent pairs pick kappa, which
+    # then boxes in the incoherent ones (measured on the DataSim dev set).
+    s3 = {}
+    for bi in MAP_BETAS:
+        for bc in MAP_BETAS:
+            for k in MAP_KAPPAS:
+                model.map_beta_pair_inc.fill_(bi); model.map_beta_pair_coh.fill_(bc); model.map_kappa.fill_(k)
+                s3[(bi, bc, k)] = val_gospa(2)
+    bi, bc, k3 = min(s3, key=s3.get)
+    model.map_beta_pair_inc.fill_(bi); model.map_beta_pair_coh.fill_(bc); model.map_kappa.fill_(k3)
+    bsd = copy.deepcopy(model.state_dict())
+    print(f"val GOSPA single: mu {mu1:.3f} | " + "  ".join(f"b={b:g}: {v:.3f}" for b, v in s1.items()) + f" -> beta_single={b1:g}", flush=True)
+    print(f"val GOSPA pairs:  mu {mu2:.3f} | shared beta={b2:g}, kappa={k2:g}: {s2[(b2, k2)]:.3f} | "
+          f"beta_inc={bi:g}, beta_coh={bc:g}, kappa={k3:g}: {s3[(bi, bc, k3)]:.3f}", flush=True)
+    import json
+    with open(OUT.replace(".pt", "_tune.json"), "w", encoding="utf-8") as f:   # read by deck/lite_journey.py
+        json.dump({"n_val": {"single": sum(d[1] == 1 for d in VA), "pair": sum(d[1] == 2 for d in VA)},
+                   "mu_only": {"single": mu1, "pair": mu2},
+                   "beta_single": {"scores": {f"{b:g}": v for b, v in s1.items()}, "chosen": b1},
+                   "pair_shared": {"scores": {f"{b:g}|{k:g}": v for (b, k), v in s2.items()},
+                                   "chosen": {"beta": b2, "kappa": k2}},
+                   "pair_split": {"scores": {f"{b:g}|{c:g}|{k:g}": v for (b, c, k), v in s3.items()},
+                                  "chosen": {"beta_inc": bi, "beta_coh": bc, "kappa": k3}}}, f, indent=1)
 torch.save(bsd, OUT)
 print(f"SAVED {OUT} best-val={best:.4f}", flush=True)
 print("DONE", flush=True)

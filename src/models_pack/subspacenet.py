@@ -43,13 +43,14 @@ class SubspaceNet(ParentModel):
 
     def __init__(self, tau: int, diff_method: str = "root_music",
                  system_model: SystemModel = None, field_type: str = "Far", eigen_regularization_weight=0,
-                 ideal_ula_cov_weight=0.0, criterion="rmspe"):
+                 ideal_ula_cov_weight=0.0, criterion="rmspe", count_hidden: int = 64):
         """Initializes the SubspaceNet model.
 
         Args:
         -----
             tau (int): Number of auto-correlation lags.
             M (int): Number of sources.
+            count_hidden (int): Hidden width of the source-count head.
 
         """
         super(SubspaceNet, self).__init__(system_model, criterion)
@@ -88,6 +89,56 @@ class SubspaceNet(ParentModel):
         self._fa_grid = None     # (G,) grid azimuths in degrees over the full ±180°
         # Set the subspace method for training
         self.set_diff_method(diff_method, system_model)
+        # ---- Built-in source-count head ----
+        # forward() needs M, and the MUSIC readout has no model-order estimator of its own. The
+        # eigenvalue tests cannot do the job here: with N=5 and T=8 MDL/AIC count 30-58 % of the
+        # pairs right on the 150 MHz scenes, and on coherent multipath the learned Rz collapses to
+        # rank one (0 %). A small classifier on the trace-normalized SAMPLE covariance counts
+        # 80-98 % right per eval cell (deck/eval_count.py). Its input never passes through the CNN,
+        # so training it leaves the DoA path untouched.
+        M = self.system_model.params.M
+        self.max_sources = max(M) if isinstance(M, (list, tuple)) else int(M)
+        self.count_head = nn.Sequential(nn.Linear(self.N * self.N, count_hidden), nn.ReLU(),
+                                        nn.Linear(count_hidden, self.max_sources))
+        self.count_loss = nn.CrossEntropyLoss()
+        self.count_head_trained = True       # a new model trains the head jointly (training_step)
+
+    def count_logits(self, x: torch.Tensor) -> torch.Tensor:
+        """Source-count logits from the trace-normalized sample covariance.
+
+        Args:
+            x (torch.Tensor): Input snapshots, shape [B, N, T].
+
+        Returns:
+            torch.Tensor: Logits over {1..max_sources}, shape [B, max_sources].
+        """
+        R = x @ x.conj().transpose(1, 2) / x.shape[-1]
+        tr = torch.diagonal(R, dim1=1, dim2=2).real.sum(-1)
+        # Divide by the trace itself: an absolute epsilon guard would swamp recorded data, whose
+        # levels span ~1e-12..1e-5 (the DoAFormer _unit_fro bug).
+        R = R / torch.where(tr > 0, tr, torch.ones_like(tr))[:, None, None]
+        iu = torch.triu_indices(self.N, self.N, device=R.device)
+        iu1 = torch.triu_indices(self.N, self.N, offset=1, device=R.device)
+        f = torch.cat((R[:, iu[0], iu[1]].real, R[:, iu1[0], iu1[1]].imag), dim=1)   # [B, N*N]
+        return self.count_head(f.to(self.count_head[0].weight.dtype))
+
+    def estimate_source_number(self, x: torch.Tensor) -> torch.Tensor:
+        """Estimated number of sources per sample, shape [B] (long)."""
+        if not self.count_head_trained:
+            raise RuntimeError("SubspaceNet: this checkpoint predates the source-count head; train it with "
+                               "`python deck/retrain_150.py music --count-head`, or pass sources_num.")
+        return self.count_logits(x).argmax(dim=1) + 1
+
+    def load_state_dict(self, state_dict, strict: bool = True, assign: bool = False):
+        """Loads a checkpoint, including ones saved before the count head existed.
+
+        Such a checkpoint keeps its untrained head, and estimate_source_number refuses to use it
+        rather than return a random count. Every other key is still loaded strictly.
+        """
+        self.count_head_trained = any(k.startswith("count_head.") for k in state_dict)
+        if not self.count_head_trained:
+            state_dict = {**state_dict, **{f"count_head.{k}": v for k, v in self.count_head.state_dict().items()}}
+        return super().load_state_dict(state_dict, strict=strict, assign=assign)
 
     def _clamp_tau(self):
         """Clamp tau to T-1 to avoid division by zero in pre_processing.
@@ -111,6 +162,13 @@ class SubspaceNet(ParentModel):
             Returns:
                 Rz: the surrogate covariance matrix of shape [Batch size, N, N]
         """
+        # ---- 0. Scale-free input ----
+        # Recorded snapshots sit at physical levels (~1e-6 per element) and nothing below normalizes
+        # them: the CNN then reads near-zero lag covariances, and _tr_norm's absolute 1e-9 floor
+        # weakens the raw-covariance anchor. Scale each sample to unit RMS first, substituting 1 only
+        # for an exactly-zero input -- as count_logits and DoAFormer's _unit_fro already do.
+        rms = X.abs().pow(2).mean(dim=(-2, -1), keepdim=True).sqrt()
+        X = X / torch.where(rms > 0, rms, torch.ones_like(rms))
         # ---- 1. Input features: tau lagged sample covariances ----
         # Not the raw snapshots -- the empirical autocorrelation at lags 0..tau-1, stacked as
         # [Re | Im] channels. Feeding the CNN second-order statistics rather than raw data makes it
@@ -261,6 +319,18 @@ class SubspaceNet(ParentModel):
             Rz (torch.Tensor): Surrogate covariance matrix.
 
         """
+
+        # ---- 0. Unknown source count: estimate it, then run once per estimated count ----
+        # A batch can mix counts, so each group runs with its own M. Rows are padded with NaN past
+        # their own count; the returned estimate says how many entries of each row are real.
+        if sources_num is None and self.field_type == "Far":
+            est = self.estimate_source_number(x)
+            doa_prediction = torch.full((x.shape[0], int(est.max())), float("nan"),
+                                        dtype=torch.float64, device=x.device)
+            for m in est.unique().tolist():
+                sel = est == m
+                doa_prediction[sel, :m] = self.forward(x[sel], m)[0].to(torch.float64)
+            return doa_prediction, est, None
 
         # ---- 1. CNN -> surrogate covariance ----
         # The whole idea of SubspaceNet: instead of handing the sample covariance to a subspace
@@ -504,6 +574,11 @@ class SubspaceNet(ParentModel):
             R_ideal = self._ideal_ula_cov(angles, sources_num)
             cov_loss = (Rz - R_ideal).abs().pow(2).mean()
             loss = loss + self.ideal_ula_cov_weight * cov_loss
+        # Count head: cross-entropy on the true count. Its input is the raw sample covariance, so
+        # this term trains the head only and leaves the CNN's gradient unchanged.
+        logits = self.count_logits(x)
+        target = torch.full((logits.shape[0],), int(sources_num) - 1, dtype=torch.long, device=logits.device)
+        loss = loss + self.count_loss(logits, target)
         return loss, acc, eigen_regularization
 
     def validation_step(self, batch):

@@ -11,7 +11,7 @@ setup/results vs the baseline → code flow → derivations → conclusions/appe
 Run:  python build_deck.py
 """
 from __future__ import annotations
-import os, sys, hashlib
+import os, sys, hashlib, math
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 from pathlib import Path
 
@@ -422,7 +422,16 @@ def add_agenda_slide():
             _add_text(sl, 0.8, y, 0.7, 0.5, num, size=22, bold=True, color=THEMES["DUNCS"][1])
             _add_text(sl, 1.55, y + 0.03, 11.0, 0.8, text, size=16, color=COL_TEXT)
         return sl
-    if os.environ.get("LEAN_V1"):
+    if os.environ.get("COMPACT_HM"):
+        items = [
+            ("1.", "The problem & the challenge — independent (reuse) vs coherent (multipath) pairs"),
+            ("2.", "Algorithms, derived, with block flows — MFOCUSS, SPICE, DU-MFOCUSS, SubspaceNet, ML, DoAFormer"),
+            ("3.", "Training, and the metrics — GOSPA, MAP and MD, derived"),
+            ("4.", "Fixes found on the way — one journey slide each"),
+            ("5.", "Performance on the recorded ULA3 at 150 MHz — GOSPA & MAP heatmaps, spectra, DF errors"),
+            ("6.", "Real recordings, the CRB, model tradeoffs & conclusions"),
+        ]
+    elif os.environ.get("LEAN_V1"):
         items = [
             ("1.", "Problem & signal model — sparse-array DoA at few snapshots"),
             ("2.", "Algorithm derivations (LaTeX): MFOCUSS → DU-MFOCUSS, SubspaceNet, DoAFormer"),
@@ -567,73 +576,102 @@ def add_opt_problem_slide():
 
 
 def add_admm_slide():
-    sl = add_blank("5 · Classical MFOCUSS — the baseline algorithm", theme="DUNCS",
-                   subtitle="Iteratively-reweighted least squares with FIXED λ and p — no training. This is the baseline.")
-    _add_card(sl, 0.4, 1.15, 12.5, 1.45, fill=COL_CARD_BG2)
-    _eq(sl, r"W_k=\mathrm{diag}\!\left(|s^{(k-1)}|^{\,1-p/2}\right),\quad "
-            r"s^{(k)}=W_k(AW_k)^{H}\!\left(AW_kW_k^{H}A^{H}+\lambda I\right)^{-1}y",
-        0.6, 1.55, h=0.55, center_w=12.1)
+    hp = _hof_parity()
+    one = (f"ONE atom kept on the MATLAB check's {hp['pair_scenes']} pairs: {hp['mfocuss_prod_one_atom_pair_scenes']} with the "
+           f"Lambda stage, {hp['mfocuss_one_atom_pair_scenes']} at a fixed λ = 0.99"
+           + (f", {hp['mfocuss_bench_one_atom_pair_scenes']} at the bench's pair λ = {hp['pair_lambda']:g}."
+              if "mfocuss_bench_one_atom_pair_scenes" in hp else ".")
+           if hp and "pair_scenes" in hp else "[run python deck/hof_parity.py]")
+    lam = (f"Over the {hp['scenes']} MATLAB-check scenes, singles and pairs, the stage picks λ = 0.01 on "
+           f"{hp['mfocuss_prod_lambda_hist'].get('0.01', 0)}."
+           if hp and "mfocuss_prod_lambda_hist" in hp else "")
+    sl = add_blank("5 · Classical MFOCUSS — Hof's algorithm, the baseline", theme="DUNCS",
+                   subtitle=f"cArray.MFOCUSS_Core, Hof's defaults, ported line for line and MATLAB-checked. λ: Lambda stage (one source), {_PAIR_LAM:g} (pairs).")
+    _add_card(sl, 0.4, 1.15, 12.5, 1.2, fill=COL_CARD_BG2)
+    _eq(sl, r"A_{\mathcal{I}}\,\mathrm{diag}(\sqrt{\gamma_{\mathcal{I}}})=U\,\mathrm{diag}(s)\,V^{H},\qquad "
+            r"\mu_{\mathcal{I}}=\mathrm{diag}(\sqrt{\gamma_{\mathcal{I}}})\,V\,\mathrm{diag}\!\Big(\frac{\sqrt{s}}{s+\sqrt{\lambda}}\Big)U^{H}Y",
+        0.6, 1.42, h=0.6, center_w=12.1)
     steps = [
-        ("1. Init", "matched filter", r"s^{(0)}=A^{H}y\;\;(\text{or }A^{H}Y\text{ for MMV})"),
-        ("2. Reweight", "FOCUSS weights (fixed p)", r"W_k=\mathrm{diag}\big(\|s^{(k-1)}_{i,:}\|_2^{\,1-p/2}\big)"),
-        ("3. Solve", "regularized (fixed λ)", r"s^{(k)}=W_k(AW_k)^{H}(AW_kW_k^{H}A^{H}+\lambda I)^{-1}Y"),
-        ("4. Read DoA", "peak-pick |s|", r"\hat\theta=\mathrm{peaks}\big(\|s^{(K)}_{g,:}\|_2\big)"),
+        ("1. Scale & start", "RMS 15 · ML weights", r"Y=15\,X/\mathrm{rms}(X),\qquad \gamma^{(0)}=s_{\mathrm{ML}}/\|s_{\mathrm{ML}}\|_2"),
+        ("2. Prune & factor", "atoms above −150 dB", r"\mathcal{I}=\{g:\gamma_g>10^{-7.5}\},\qquad A_{\mathcal{I}}\,\mathrm{diag}(\sqrt{\gamma_{\mathcal{I}}})=U\,\mathrm{diag}(s)\,V^{H}"),
+        ("3. Update", f"λ: Lambda stage · pairs {_PAIR_LAM:g}", r"\mu\leftarrow\mu\;\|Y\|_F\,/\,\|A_{\mathcal{I}}\mu\|_F"),
+        ("4. Reweight & stop", "p = 0.01, fixed", r"\gamma_g=\big(\|\mu_{g,:}\|_2^{2}/T\big)^{1-p/2},\qquad \leq 50\ \mathrm{iterations}"),
+        ("5. Read DoAs", "findpeaks · ML refinement", r"P_g=\tfrac{1}{T}\sum_t|X_{g,t}|^{2}\ \Rightarrow\ M\ \mathrm{largest\ peaks},\ \geq 3^\circ\ \mathrm{apart},\ |\theta|\leq 70^\circ"),
     ]
     EXPL = {
-        '1. Init': 'Start from the matched-filter (beamformer) image - a dense, low-resolution first spectrum that every iteration will sharpen.',
-        '2. Reweight': 'Rows that are currently strong get boosted, weak rows suppressed - the p-controlled positive feedback that drives sparsity. Classical MFOCUSS: p is FIXED by hand (the knob DU later learns).',
-        '3. Solve': 'One closed-form regularized weighted least-squares step; lambda balances data fit vs noise - also FIXED by hand classically.',
-        '4. Read DoA': 'Peaks of the final row-energy spectrum are the DoAs (greedy pick with local soft refinement).',
+        "1. Scale & start": "Hof scales the snapshots to RMS 15, the scale its λ values were set for. The old Python port scaled to RMS 1: about 225× the regularization, so it drew a beamformer. The weights start from the ML (beamscan) spectrum on the 0.1° grid over ±85°.",
+        "2. Prune & factor": "An atom whose weight falls below −150 dB leaves for good. The SVD of the weighted dictionary gives the regularized pseudo-inverse in closed form.",
+        "3. Update": "Hof's step weighs each singular value by √s/(s+√λ), then rescales μ so the fit explains all of ‖Y‖. "
+                     "One source: λ from the Lambda stage, the bucket of nearest median eigenvalue entropy. " + lam
+                     + f" Pairs: λ = {_PAIR_LAM:g}, below Hof's smallest bucket: the stage's large λ pruned them to one atom, "
+                       "and 0.01 still fused coherent pairs (the pair-λ slide).",
+        "4. Reweight & stop": "p = 0.01 is nearly L0: winner-take-all. It stops after 50 iterations, or once ‖Δμ‖/‖μ‖ < 10⁻² three times running. " + one,
+        "5. Read DoAs": "MATLAB findpeaks on the power spectrum. The bench supplies only the source count M and the ±70° cone. "
+                        "Round 3: a count-aware ML refinement then fits exactly M angles from these peaks.",
     }
-    y = 2.78
+    y = 2.5
     for i, (name, tag, eqs) in enumerate(steps):
-        _add_card(sl, 0.4, y, 12.5, 1.05, fill=COL_CARD_BG if i % 2 else COL_CARD_BG2)
-        _add_text(sl, 0.6, y + 0.1, 2.6, 0.4, name, size=14, bold=True, color=THEMES["DUNCS"][1])
-        _add_text(sl, 0.6, y + 0.48, 2.6, 0.35, tag, size=9.5, color=COL_SUB)
-        _eq(sl, eqs, 3.3, y + 0.07, h=0.42, fontsize=19)
-        _add_para(sl, 3.35, y + 0.54, 9.4, 0.5, EXPL[name], size=8.2, color=COL_TEXT, gap_pt=0.3)
-        y += 1.1
+        _add_card(sl, 0.4, y, 12.5, 0.9, fill=COL_CARD_BG if i % 2 else COL_CARD_BG2)
+        _add_text(sl, 0.6, y + 0.08, 2.6, 0.4, name, size=13, bold=True, color=THEMES["DUNCS"][1])
+        _add_text(sl, 0.6, y + 0.44, 2.6, 0.35, tag, size=9.5, color=COL_SUB)
+        _eq(sl, eqs, 3.3, y + 0.05, h=0.36, fontsize=17)
+        _add_para(sl, 3.35, y + 0.44, 9.4, 0.45, EXPL[name], size=8.2, color=COL_TEXT, gap_pt=0.3)
+        y += 0.95
     return sl
 
 
 def add_unfold_slide():
+    du_b, du_t, du_n = _du_pair_wins()
+    g1 = {m: _E150_CELLS[f"single|{_E150_C0}|{m}"][4] for m in ("MFOCUSS", "DU-MFOCUSS")}
+    L_du, X_du, n_du, parts_du = _du_size()
     sl = add_blank("6 · From MFOCUSS to DU-MFOCUSS — deep unfolding", theme="DUNCS",
-                   subtitle="Unroll K iterations into K layers; make λ and p LEARNABLE per layer, trained end-to-end.")
+                   subtitle="Unroll the MFOCUSS row into K layers; every layer scales that row's own λ and p by a learned factor.")
     _add_card(sl, 0.4, 1.15, 6.1, 5.75)
     _add_text(sl, 0.6, 1.28, 5.7, 0.35, "Classical vs learned", size=14, bold=True, color=THEMES["DUNCS"][1])
     rows = [
-        ("Iterations", "many (until converge)", "K=10 unrolled layers"),
-        ("λ (reg.)", "one fixed value", "λ_k learned per layer"),
-        ("p (ℓp)", "one fixed value", "p_k learned per layer"),
-        ("Training", "none", "end-to-end RMSPE"),
-        ("Params", "0", "21 (10 λ + 10 p + 1)"),
+        ("Iterations", "≤ 50, Hof's stop rule", f"{L_du} unrolled layers, same rule"),
+        ("λ (reg.)", f"Lambda stage; pairs {_PAIR_LAM:g}", "λ_MF × learned factor per layer"),
+        ("p (ℓp)", "0.01, fixed", "p_MF × learned factor per layer"),
+        ("Schedules", "one", "one for M = 1, one for M ≥ 2"),
+        ("Training", "none", "CMA-ES, GOSPA ratio to MFOCUSS"),
+        ("Params", "0", f"{n_du} ({parts_du})"),
     ]
     _add_text(sl, 0.6, 1.78, 1.6, 0.3, "Aspect", size=12, bold=True, color=COL_SUB)
-    _add_text(sl, 2.3, 1.78, 2.0, 0.3, "MFOCUSS", size=12, bold=True, color=COL_WARN)
+    _add_text(sl, 2.3, 1.78, 2.0, 0.3, "Hof MFOCUSS", size=12, bold=True, color=COL_WARN)
     _add_text(sl, 4.4, 1.78, 2.0, 0.3, "DU-MFOCUSS", size=12, bold=True, color=THEMES["DUNCS"][1])
     for i, (a, b, c) in enumerate(rows):
-        yy = 2.2 + i * 0.6
+        yy = 2.2 + i * 0.55
         _add_text(sl, 0.6, yy, 1.6, 0.5, a, size=12, bold=True, color=COL_TEXT)
         _add_text(sl, 2.3, yy, 2.0, 0.5, b, size=11, color=COL_SUB)
         _add_text(sl, 4.4, yy, 2.0, 0.5, c, size=11, color=THEMES["DUNCS"][1])
-    _add_text(sl, 0.6, 5.35, 5.7, 1.4,
-              "Each layer = one M-FOCUSS step; backprop through the differentiable reweight + "
-              "regularized solve tunes every λ_k, p_k. Same algorithm, learned schedule.",
+    _add_text(sl, 0.6, 5.55, 5.7, 1.3,
+              "Every layer is one iteration of Hof's MFOCUSS_Core, unchanged. log(λ_k/λ_MF) and log(p_k/p_MF) are cosine series "
+              "in k; λ_MF, p_MF are what the MFOCUSS row uses on the scene. All coefficients zero IS the MFOCUSS row: "
+              "checked against MATLAB scene by scene.",
               size=11.5, color=COL_SUB)
     _add_card(sl, 6.65, 1.15, 6.25, 5.75, fill=COL_CARD_BG2)
     _add_text(sl, 6.85, 1.25, 5.9, 0.35, "The deep-unfolding gain (measured)", size=14,
               bold=True, color=THEMES["Final"][1])
+    logs = {d: _du_log(d) for d in ("synth", "datasim")}
+    one = lambda d: (logs[d]["regimes"]["1"]["mfocuss_val"]["single/raw"], logs[d]["regimes"]["1"]["du_val"]["single/raw"])
+    val = ("Validation GOSPA, MFOCUSS → DU, own output: one source "
+           + ", ".join(f"{a:.2f} → {b:.2f}° ({d})" for d in logs for a, b in [one(d)])
+           + ". Pairs: worst type and row at " + ", ".join(
+               f"{max(logs[d]['regimes']['2']['best_val_ratios'].values()):.2f} × MFOCUSS ({d})" for d in logs) + ".") \
+        if all(logs.values()) else "[run python deck/train_du_hof.py and --datasim]"
     bullets(sl, 6.9, 1.78, 5.85, 2.6, [
-        "Single-source: MFOCUSS 0.25° → DU-MFOCUSS 0.11° (≈2× better).",
-        "Multi-source (M∈{1,2}): MFOCUSS 0.50° → DU-MFOCUSS 0.28°.",
-        "Learning λ,p per layer lets a fixed-depth network beat the hand-tuned classical solver.",
-        "Interpretable (each layer is one FOCUSS iteration) and ultra-compact (21 params).",
+        val,
+        f"Today ({_E150_C0}, GOSPA): one source, DU {_du_word('single')} MFOCUSS ({g1['DU-MFOCUSS']:.2f}° vs {g1['MFOCUSS']:.2f}°). "
+        f"Pairs: it beats MFOCUSS in {du_b} of {du_n} cells, ties {du_n - du_b - du_t}, trails {du_t} (paired bootstrap, 95\u202f%).",
+        f"Interpretable (each layer is one Hof iteration) and compact: {n_du} learned numbers.",
     ], size=12)
-    _eq(sl, r"\{\lambda_k,p_k\}_{k=1}^{K}=\mathrm{argmin}\;\mathbb{E}\big[\mathrm{RMSPE}(\hat\theta,\theta)\big]",
-        6.9, 4.6, h=0.55, center_w=5.85)
-    _add_text(sl, 6.9, 5.45, 5.9, 1.2,
-              "λ_k = softplus(·) > 0,  p_k = 2σ(·) ∈ (0,2) — reparameterized to stay valid; "
-              "see the full DU-MFOCUSS derivation slides.", size=11, color=COL_SUB)
+    _eq(sl, r"\min_{c}\ \overline{\rho}+\max(0,\,\max\,\rho-1),\quad \rho=\mathrm{GOSPA}^{\mathrm{DU}}/\mathrm{GOSPA}^{\mathrm{MF}}",
+        6.9, 4.6, h=0.42, center_w=5.85)
+    _add_text(sl, 6.9, 5.45, 5.9, 1.3,
+              "Not backprop: pruning removes atoms for good, and once one atom is left the spectrum is one-hot, "
+              "so every gradient is zero. ρ: per scene type and row (own output, refined). "
+              "The coefficients are kept only if they lose to MFOCUSS on no validation type.",
+              size=11, color=COL_SUB)
     return sl
 
 
@@ -758,7 +796,7 @@ def add_compare_concept_slide():
     rows = [
         ("Aspect", "MFOCUSS (base)", "SubspaceNet", "DU-MFOCUSS", "DoAFormer"),
         ("Core", "Classical M-FOCUSS", "CNN enc–dec", "Unrolled M-FOCUSS", "Transformer enc–dec"),
-        ("Learned", "none (fixed λ,p)", "conv weights", "λ_k, p_k /layer", "attention + queries"),
+        ("Learned", "none (λ by rule, p fixed)", "conv weights", "λ_k, p_k /layer", "attention + queries"),
         ("Representation", "sparse spectrum", "Gram + loading cov", "sparse spectrum", "covariance tokens"),
         ("Readout", "peak-pick", "diff. ESPRIT", "soft-argmax peaks", "query heads (gridless)"),
         ("Passes", "K iters (fixed)", "1 forward pass", "K=10 layers", "1 forward pass"),
@@ -814,7 +852,7 @@ def add_setup_slide():
         ("Optimizer", "—", "AdamW", "AdamW", "AdamW"),
         ("Scheduler", "—", "CustomLR", "CustomLR", "CustomLR"),
         ("Loss", "— (classical)", "RMSPE", "RMSPE", "RMSPE + count CE"),
-        ("Parameters", "0 (fixed λ,p)", "~large CNN", "21", "~202 k"),
+        ("Parameters", "0 (λ by rule, p fixed)", "~large CNN", "21", "~202 k"),
     ]
     x0, w0, wc = 0.6, 2.7, 2.4
     yy = 3.95
@@ -1078,106 +1116,105 @@ def add_subspacenet_flow_slide():
     return _block_diagram_slide("SubspaceNet — detailed block flow", subtitle, "SubspaceNet", phases)
 
 def add_mfocuss_flow_slide():
-    """Detailed hierarchical block diagram of one classical MFOCUSS pass."""
-    subtitle = ("Classical M-FOCUSS (no training): sparse recovery on the recorded dictionary. Each phase "
-                "is a parent method; each block shows a short name, its code method, and what it does / its purpose.")
+    """Detailed hierarchical block diagram of one classical (Hof) MFOCUSS pass."""
+    subtitle = "Hof's cArray MFOCUSS, no training, ported line for line in src/methods_pack/hof_doa.py."
     phases = [
-        ("A · Input & source-adaptive setup", "forward()   [mfocuss.py:177]", [
-            ("Source-adaptive λ & grid", "forward · lam_multi=0.02 · A_fine|A", [
-                "Picks the regularization (high λ for 1 source, low for ≥2) and the fine vs coarse steering dictionary.",
-                "Precision on singles, resolution on close pairs — one estimator covers every source count."]),
+        ("A · Lambda stage + ML start", "HofDOA.lambda_opt() · HofDOA.mfocuss()   [hof_doa.py]", [
+            ("Eigen-entropy → λ", "one source: H = −Σ pᵢ log pᵢ of eig(R/max|R|) · nearest bucket median → λ", [
+                "Calc_DOA_Core's Lambda stage, Hof's deployed lambda_threshold rule: 13 λ buckets, one feature.",
+                "One dominant eigenvalue (low entropy) gives λ = 0.01.",
+                f"Pairs skip the stage: the bench sets λ = {_PAIR_LAM:g}; the stage's large λ pruned them to one atom."]),
+            ("ML spectrum → weights", "bf_spectrum · γ⁰ = s/‖s‖₂ (Determine_gamma_init)", [
+                "The beamscan power on Hof's 0.1° grid over ±85° seeds one weight per atom.",
+                "Recovery starts where the beamformer sees energy."]),
         ]),
-        ("B · FOCUSS sparse recovery", "_spectrum()   [mfocuss.py:85]", [
-            ("RMS-norm + LS init", "Y/=rms · μ = Aᴴ(AAᴴ)⁻¹Y", [
-                "Scales the input to RMS=1, then min-norm-initializes the coefficient vector μ.",
-                "Makes λ scale-independent and warm-starts the reweighting."]),
-            ("FOCUSS reweighting loop", "w=(γ)^(1−p/2) · solve(AWᴴAW+λI, Y)", [
-                "Iterated weighted pseudo-inverse μ = W(ΦW)⁺Y — the M-FOCUSS step.",
-                "Iteratively sparsifies the angular power vector toward the lₚ solution."]),
-            ("λ/p anneal + spectrum", "p,λ exp-schedule · spectrum = ‖μ‖₂", [
-                "Anneals diversity p down and holds λ (Hof schedule); row-energy → power spectrum.",
-                "Drives the estimate toward a sparse, peaky spectrum for readout."]),
+        ("B · MFOCUSS_Core", "HofDOA.mfocuss_core()   [hof_doa.py]", [
+            ("RMS-15 input", "Y = 15·X/rms(X)  (Normalize_CS_Input, 'All')", [
+                "The scale Hof's λ values were set for.",
+                "The old Python port used RMS 1, about 225× the regularization: a beamformer."]),
+            ("Prune + SVD update", "γ > −150 dB · A·diag(√γ) = USVᴴ · √s/(s+√λ)", [
+                "Pruned atoms leave for good; the rest get the regularized pseudo-inverse update.",
+                "With p = 0.01 the weights collapse fast; a small λ keeps a pair alive."]),
+            ("Renormalize · reweight · stop", "μ·‖Y‖/‖Aμ‖ · γ = (‖μ‖²/T)^(1−p/2) · ≤50 it.", [
+                "Rescale the fit to all of ‖Y‖, update the weights, stop on the dfro rule or at 50 iterations.",
+                "Each pass sharpens the support further."]),
         ]),
-        ("C · Peak-pick & count", "_pick() / _estimate_count()   [mfocuss.py:131]", [
-            ("Greedy peaks + soft-argmax", "argmax+suppress · softmax(vals/0.05)", [
-                "Takes N distinct peaks (suppress neighborhood), then a local soft-argmax around each.",
-                "Turns grid indices into continuous per-source angles θ̂."]),
-            ("Fine refine + source count", "refine_pairs · _estimate_count (local-max>0.5)", [
-                "Re-recovers on the fine grid around coarse peaks; counts significant spectral peaks.",
-                "Removes coarse-grid quantization bias and predicts the number of sources."]),
+        ("C · Readout", "Calc_power_spectrum · Find_peaks · Post_process_DFs", [
+            ("Power spectrum + findpeaks", "P = mean|X|² (eps floor) · NPeaks = M · ≥3° · |θ| ≤ 70°", [
+                "MATLAB findpeaks semantics: interior peaks, larger first, at least 3° apart.",
+                "Fewer peaks than sources: the ML refinement adds the missing one (D)."]),
         ]),
+        _count_refine_phase("MFOCUSS's peaks"),
     ]
     return _block_diagram_slide("MFOCUSS — detailed block flow", subtitle, "Overview", phases)
 
 
-def add_spice_flow_slide():
-    """Detailed hierarchical block diagram of one SPICE / IAA pass."""
-    subtitle = ("SPICE / IAA (no training, hyperparameter-free): fits a covariance model to the sample "
-                "covariance. Each phase is a parent method; each block shows its code method and what it does / its purpose.")
+def add_iaa_flow_slide():
+    """Detailed hierarchical block diagram of one IAA pass, as Hof runs it."""
+    subtitle = "Hof's cArray.Calc_DOA_IAA, no training, ported line for line in src/methods_pack/hof_doa.py."
     phases = [
-        ("A · Input & grid", "forward()   [spice.py:137]", [
-            ("Fine grid (all M) + chunk", "forward · A_fine/grid_fine · chunks 256", [
-                "Uses the FINE dictionary for every source count and batches the input in 256-chunks.",
-                "IAA is a dense estimator — no coarse-pair trick is needed, and memory stays bounded."]),
+        ("A · Start", "HofDOA.iaa()   [hof_doa.py]", [
+            ("Uniform powers", "P = 1/G on ±85° at 0.1°  (initByML = false)", [
+                "Every angle starts with the same power.",
+                "No periodogram warm start and no separate noise power (λ = 0)."]),
         ]),
-        ("B · Covariance & init", "_spectrum()   [spice.py:69]", [
-            ("Sample covariance", "R̂ = YYᴴ / T", [
-                "Forms the sample covariance and its average power from the T snapshots.",
-                "This is the target the structured model R(p) is fit to."]),
-            ("Matched-filter init", "p = mean_t|aᴴy|² / ‖a‖⁴", [
-                "Periodogram-power initialization of the per-angle powers p.",
-                "Warm-starts the fixed point from the beamformer spectrum."]),
+        ("B · IAA fixed point", "Calc_DOA_IAA loop", [
+            ("Model covariance", "R = A·diag(P)·Aᴴ · R⁻¹ by pinv", [
+                "The covariance the current powers imply.",
+                *_chol_note()]),
+            ("Weighted-LS powers", "ŝ = aᴴR⁻¹y / aᴴR⁻¹a · P = Σₜ|ŝ|²", [
+                "A Capon-weighted estimate per angle, then its energy over the T snapshots.",
+                "Other directions act as interference through R⁻¹: the source of IAA's resolution."]),
+            ("Stop", "10 passes, or mean|ΔP|² < 10⁻⁶", [
+                "Hof's own iteration budget and tolerance.",
+                "No extra iterations, no hyperparameters."]),
         ]),
-        ("C · IAA covariance-fitting", "_spectrum() loop   [spice.py:88]", [
-            ("IAA power update", "R=A·diag(p)·Aᴴ · p = mean|aᴴR⁻¹y|² / (aᴴR⁻¹a)²", [
-                "Weighted-least-squares covariance-fitting fixed point for the powers p (15 iters).",
-                "Hyperparameter-free sparse spectrum, robust to coherence and few snapshots."]),
+        ("C · Readout", "findpeaks · weak-peak filter · Filter_non_valid_DFs", [
+            ("dB spectrum + peaks", "X = 10log P · NPeaks = M · |θ| ≤ 70° · ≥ min+0.3(max−min)", [
+                "The M largest peaks inside the cone, with no minimum distance.",
+                "Hof's weak-peak filter then drops a peak too far below the spectrum's range."]),
+            ("One peak per cluster", "Take_only_strongest_peak_of_doa_cluster · < 3° apart", [
+                "Of two peaks under 3° apart, only the stronger survives.",
+                "The bench missed this rule until the full-performance check."]),
         ]),
-        ("D · Peak-pick & count", "_pick() / _estimate_count()   [spice.py:99]", [
-            ("Local-maxima candidate mask", "is_peak neighbor test → mask −inf", [
-                "Restricts peak candidates to true local maxima before the greedy search.",
-                "Stops a fat peak's shoulder from out-ranking the real second source."]),
-            ("Greedy peaks + soft-argmax + count", "argmax+suppress · softmax(vals/0.05) · _estimate_count", [
-                "Selects N distinct peaks, sub-grid refines each, and counts significant peaks.",
-                "Produces continuous angles θ̂ and the source-count estimate."]),
-        ]),
+        _count_refine_phase("IAA's peaks"),
     ]
-    return _block_diagram_slide("SPICE — detailed block flow", subtitle, "Overview", phases)
+    return _block_diagram_slide("IAA — detailed block flow", subtitle, "Overview", phases)
 
 
 def add_dumfocuss_flow_slide():
-    """Detailed hierarchical block diagram of one DU-MFOCUSS forward+loss pass."""
-    subtitle = ("DU-MFOCUSS: the LEARNABLE twin of MFOCUSS — the reweighting loop is unrolled into K layers "
-                "with learned (λ_k, p_k) and an MCP de-bias m_k (tapers FOCUSS over-shrinkage of strong atoms). Zero-init reduces it exactly to classical MFOCUSS.")
+    """Detailed hierarchical block diagram of one DU-MFOCUSS pass (the MFOCUSS row's MFOCUSS_Core, unrolled)."""
+    subtitle = ("The MFOCUSS row unrolled into K layers; each layer scales that row's own (λ, p) by a learned factor. "
+                "Zero coefficients reproduce the MFOCUSS row exactly.")
     phases = [
-        ("A · Input & source-adaptive setup", "forward()   [du_mfocuss.py:231]", [
-            ("λ-scale + grid select", "forward · _lam_scale · A_fine|A", [
-                "Source-count-dependent λ scaling and fine (single) vs coarse (≥2) dictionary swap.",
-                "Sharpens the ≥2-source spectrum; the fine grid gives single-source precision."]),
+        ("A · Schedule", "DUHofMFOCUSS.__call__()   [du_hof_mfocuss.py]", [
+            ("Scale MFOCUSS's own schedule", "λ_k = λ_MF·e^(Bc_λ) · p_k = p_MF·e^(Bc_p)", [
+                "λ_MF, p_MF: what MFOCUSS itself uses on this scene (Lambda stage on one source, the pair λ on two).",
+                "B is a cosine basis over the layer index; the source count picks the regime's coefficients."]),
         ]),
-        ("B · Unrolled M-FOCUSS (K layers)", "get_learned_covariance()   [du_mfocuss.py:121]", [
-            ("RMS-norm + LS init", "Y/=rms · s = Aᴴ(AAᴴ)⁻¹Y", [
-                "RMS=1 scaling and min-norm initialization — the reduce-to-MFOCUSS warm start.",
-                "Guarantees DU ⊇ MFOCUSS: identical starting point, scale-independent λ."]),
-            ("Adaptive-hyper (λ_k, p_k, m_k)", "_hyper[k](feat) → λ_k, p_k, m_k=softplus(MCP)", [
-                "A tiny per-layer net reads the previous iterate's state and adjusts (λ_k, p_k, m_k).",
-                "Learns a data-dependent schedule; zero-init makes it exactly classical MFOCUSS."]),
-            ("FOCUSS layer", "w=(‖s‖)^(1−p_k/2)·(1+m_k·rn) · solve(+λ_k I)", [
-                "One unrolled reweighted-pseudo-inverse layer with the layer's own (λ_k, p_k).",
-                "The learnable M-FOCUSS iteration — K of these stacked, trained end-to-end."]),
-            ("Budget-parity extension", "extend_iters: repeat last layer + p tail-anneal", [
-                "After the K learned layers, keeps iterating with layer-K's learned (λ, p, m), annealing p → 0.01.",
-                "Gives DU the classical MFOCUSS-100 iteration budget at inference — the learned schedule can only add on top."]),
+        ("B · Unrolled MFOCUSS_Core (K layers)", "HofDOA.mfocuss_core()   [hof_doa.py]", [
+            ("RMS-15 + ML start", "Y = 15·X/rms(X) · γ⁰ = s_ML/‖s_ML‖", [
+                "Exactly Hof's input scaling and weight initialization.",
+                "The same starting point as the classical baseline."]),
+            ("Layer k: prune + SVD update", "γ > −150 dB · A·diag(√γ) = USVᴴ · √s/(s+√λ_k)", [
+                "Hof's update, with this layer's own regularization λ_k.",
+                "Larger λ_k smooths, smaller sharpens."]),
+            ("Layer k: renormalize + reweight + stop", "μ·‖Y‖/‖Aμ‖ · γ = (‖μ‖²/T)^(1−p_k/2) · dfro rule", [
+                "This layer's own sparsity exponent p_k: near 0 is winner-take-all, larger keeps more atoms alive.",
+                "Hof's stop rule still ends the pass early."]),
         ]),
-        ("C · Differentiable peak-pick", "_soft_argmax()   [du_mfocuss.py:179]", [
-            ("Edge-mask + learned-temp soft-argmax", "peak_lim mask · softmax(vals/temp), temp=softplus(_raw_temp)", [
-                "Zeros untrained grid edges, then a differentiable soft-argmax with a learned temperature.",
-                "A trainable, gradient-friendly continuous angle readout θ̂."]),
+        ("C · Readout", "Calc_power_spectrum · Find_peaks", [
+            ("Power spectrum + findpeaks", "P = mean|X|² · NPeaks = M · ≥3° · |θ| ≤ 70°", [
+                "The same readout as the MFOCUSS row.",
+                "Only λ_k and p_k differ between the two rows of the table."]),
+            ("Count-aware ML refinement", "ml_refine_count() · the same stage as MFOCUSS", [
+                "Joint ML from the network's peaks; a missing source is added by projection.",
+                "So DU-MFOCUSS still holds the refined MFOCUSS as its special case."]),
         ]),
-        ("D · Coarse→fine + count", "_refine_local() / _estimate_count()", [
-            ("Fine refine + source count", "A_fine re-run · _refine_local · _estimate_count", [
-                "Re-recovers on the fine grid around each coarse angle; counts significant peaks.",
-                "Removes grid-quantization bias (accuracy only) and predicts source count."]),
+        ("D · Training", "deck/train_du_hof.py", [
+            ("CMA-ES on the bench score", "GOSPA ratio to MFOCUSS · per scene type", [
+                "Gradient-free, because pruning leaves no gradient to follow.",
+                "A pick must not lose to MFOCUSS on any validation type; zero coefficients are MFOCUSS."]),
         ]),
     ]
     return _block_diagram_slide("DU-MFOCUSS — detailed block flow", subtitle, "DUNCS", phases)
@@ -1283,10 +1320,11 @@ def add_loss_curves_slide():
         "SubspaceNet-RootMUSIC: ~8× drop (0.63→0.077) — previously looked flat only because the plotted loss was its covariance-matching target, not the angle error.",
         "SubspaceNet-MUSIC: steady descent (0.06→0.041) — already near-good on the recorded manifold, so a gentler curve.",
         "SubspaceNet-MVDR: FLAT (~0.19) — the Capon readout self-cancels 2-source pairs (documented bound); the CNN can't train that away — use the MUSIC readout for pairs.",
-        "DU-MFOCUSS: FLAT (~0.04) — the reduce-to-MFOCUSS init starts it at the classical optimum on synthetic; its learned gain shows on REAL data (calibration), not here.",
+        f"DU-MFOCUSS: FLAT (~0.04) — the reduce-to-MFOCUSS init starts it at the classical optimum. Today's retrained model shows its gain in the tables: "
+        f"it beats MFOCUSS in {_du_pair_wins()[0]} of {_du_pair_wins()[2]} pair cells, {_pair_tally('DU-MFOCUSS', scens=('multipath15', 'multipath25'))[0]} of them coherent.",
     ], size=8.0, gap=0.01)
     _add_text(sl, 0.35, 7.28, 12.65, 0.2,
-              "Trained M∈{1,2}, 5000/1200 samples, 80 epochs, AdamW + cosine; RMSPE evaluated in eval mode on held-out validation and a train subset. MFOCUSS / SPICE are classical (no training); ESPRIT is a raw-covariance readout (untrained).",
+              "Figure from an earlier run: M∈{1,2}, 5000/1200 samples, 80 epochs, AdamW + cosine (today DoAFormer trains on 20000); RMSPE evaluated in eval mode on held-out validation and a train subset. MFOCUSS / SPICE are classical (no training); ESPRIT is a raw-covariance readout (untrained).",
               size=7.0, italic=True, color=COL_SUB)
     return sl
 
@@ -1328,25 +1366,9 @@ def add_final_loss_slide():
     return sl
 
 
-def add_du_lever_slide():
-    """Angle-dependent sparsity: the capacity lever that makes DU-MFOCUSS the 2nd-best model."""
-    sl = add_blank("DU-MFOCUSS — angle-dependent sparsity (the capacity lever)", theme="DUNCS",
-                   subtitle="After MCP and a learnable dictionary calibration proved near-dead on synthetic (no mismatch to fix), a learned ANGLE-DEPENDENT sparsity exponent finally moved DU — to the lowest validation loss of any model.")
-    if DU_ANGLE_FIG.exists():
-        w = 11.8; h = w * 1020 / 2550
-        sl.shapes.add_picture(str(DU_ANGLE_FIG), Inches((SLIDE_W - w) / 2), Inches(1.12), Inches(w), Inches(h))
-    _add_card(sl, 0.35, 6.28, 12.65, 1.02, fill=COL_CARD_BG2)
-    _add_text(sl, 0.5, 6.34, 12.3, 0.26, "What it is, and the result", size=10.5, bold=True, color=THEMES["Final"][1])
-    bullets(sl, 0.55, 6.6, 12.3, 0.7, [
-        "Lever: each unrolled layer's FOCUSS diversity exponent p becomes a SMOOTH learned function of grid ANGLE (8 cos-basis coefficients/layer, init flat → reduce-to-MFOCUSS exact), gated to M≥2 so singles keep the optimal uniform p, with a ‖profile‖² stabilizer.",
-        "Result: best-val 0.0292 — the LOWEST of any model (below MUSIC, approaching DoAFormer); DU now beats classical MFOCUSS on ALL SIX pair columns (e.g. multipath MD 9→6%, synth reuse 4→3%), a strict Pareto win, persisted.",
-        "Why this lever and not the others: MCP / dictionary-C add CORRECTION capacity, and synthetic has no mismatch to correct; angle-dependent p adds RESOLUTION capacity — it changes what FOCUSS can represent, which is the close-pair bottleneck.",
-    ], size=8.2, gap=0.02)
-    return sl
-
-
 def add_music_window_slide():
     """The soft-argmax window A/B, and the later evidence that REVERSED its verdict."""
+    sm_b, sm_t, sm_n = _ssn_vs_music()
     sl = add_blank("SubspaceNet-MUSIC — the readout window: an A/B, and its reversal", theme="Results",
                    subtitle="First read as ‘the loss curve is too gentle’ and closed as no-bug by a controlled A/B. A later measurement reopened it and reversed the verdict — the window WAS the bug, on coherent pairs.")
     def _r(a, b, c, d):
@@ -1368,7 +1390,8 @@ def add_music_window_slide():
         "THE TRIGGER: SubspaceNet-MUSIC scored 74 % MD on COHERENT pairs while classical MUSIC on the RAW sample covariance scored 5 %. A learned model losing to its own classical special-case is a bug, not a limit — that is what reopened a question the A/B had closed.",
         "ROOT CAUSE — a train/eval readout MISMATCH: training reads the spectrum with a soft-argmax over cell_size, eval takes HARD peaks. At cell_size_frac = 0.3 the window is ±42° — WIDER than any pair being scored — so for a 25–40° pair it covered BOTH sources and the gradient was never forced to separate them. The CNN learned a covariance whose soft AVERAGE is right while its MUSIC NULLS are not, and the hard-peak eval reads that as garbage.",
         "IT EXPLAINS THE WHOLE PATTERN: single sources fine (nothing to separate), independent pairs fine (sharp dominant lobes), coherent pairs catastrophic (a merged lobe, where the nulls are all that distinguish the sources). Isolated by holding the readout COMPLETELY fixed and swapping only the covariance into the same MUSIC: multipath-25 read 2.73°/4 % on R̂ vs 4.87°/65 % on the CNN’s. Its 2nd eigenvalue is HIGHER than raw (−14.5 vs −17.8 dB), so this is not rank collapse — the subspace is steered wrong.",
-        "RETRAINED at cell_size_frac = 0.025 (±3.5°), 200 scenes/scenario — synth multipath-15 MD 73.2 % → 0.5 %, multipath-25 63.2 % → 0.2 %; datasim multipath-15 70.0 % → 8.5 %, multipath-25 72.2 % → 5.8 %; reuse-15 7.0 % → 1.2 %; single and reuse-25 unchanged. It now beats classical MUSIC on EVERY scenario in both domains — and leads the corrected coherent-pair tables at 1.5°/1 % and 1.4°/0 %.",
+        "RETRAINED at cell_size_frac = 0.025 (±3.5°), 200 scenes/scenario — synth multipath-15 MD 73.2 % → 0.5 %, multipath-25 63.2 % → 0.2 %; datasim multipath-15 70.0 % → 8.5 %, multipath-25 72.2 % → 5.8 %; reuse-15 7.0 % → 1.2 %; single and reuse-25 unchanged. It then beat classical MUSIC on every scenario in both domains, and led that run's coherent-pair tables at 1.5°/1 % and 1.4°/0 %. "
+        f"Today it beats MUSIC on GOSPA in {sm_b} of {sm_n} cells, ties {sm_n - sm_b - sm_t} and trails {sm_t} (paired bootstrap).",
         "LESSON — a controlled A/B is only ground truth on a CORRECT pipeline. The original comparison was honest and well-run, but it ran BEFORE the covariance and readout bugs were fixed, so both arms were broken and the wide window merely lost less. What reopened it was not a better A/B: it was the invariant that a learned model must not lose to the classical method it generalizes.",
     ], size=8.4, gap=0.02)
     return sl
@@ -1451,18 +1474,19 @@ def add_rationale_slide():
 
 
 def add_improvements_slide():
+    du_b, du_t, du_n = _du_pair_wins()
     sl = add_blank("28 · Three major improvements", theme="Final",
                    subtitle="Toward more accurate DoA with less effort (compute).")
     cards = [
         ("1 · Learn the baseline's knobs",
-         "Accuracy on real arrays",
-         "The classical MFOCUSS baseline already matches the recorded manifold (0.25°). "
-         "✓ REALIZED by DU-MFOCUSS: unrolling it and LEARNING λ,p per layer roughly halves the error "
-         "(0.11°) with only 21 parameters — the clearest improvement over the baseline.", THEMES["DUNCS"][1]),
+         "Accuracy on the recorded array",
+         f"✓ REALIZED by DU-MFOCUSS: unrolling MFOCUSS and LEARNING λ,p per layer ({_du_size()[2]} learned parameters). "
+         "An early run halved the error (0.25° → 0.11°). "
+         f"Today it beats MFOCUSS in {du_b} of {du_n} pair cells, ties {du_n - du_b - du_t}, trails {du_t}.", THEMES["DUNCS"][1]),
         ("2 · Adaptive / lighter compute",
          "Less effort (FLOPs & params)",
          "Cut the cost of the fixed unrolled stack / τ-lag tensor. "
-         "✓ REALIZED two ways: DU-MFOCUSS uses just 21 learned parameters; DoAFormer replaces iterative "
+         f"✓ REALIZED, one half each: DU-MFOCUSS cuts parameters (it learns just {_du_size()[2]}, but still runs {_du_size()[0] + _du_size()[1]} iterations); DoAFormer cuts FLOPs, replacing iterative "
          "search with a SINGLE attention forward pass (real-time, no eigen-decomposition).", THEMES["SubspaceNet"][1]),
         ("3 · Source-count head + multi-source",
          "Accuracy + robustness",
@@ -1481,24 +1505,108 @@ def add_improvements_slide():
 
 
 def add_conclusions_slide():
-    sl = add_blank("29 · Conclusions", theme="Final",
-                   subtitle="Classical MFOCUSS baseline vs three learned methods.")
-    _add_card(sl, 0.4, 1.2, 12.5, 5.6)
-    bullets(sl, 0.8, 1.5, 11.8, 5.2, [
-        "Baseline = classical MFOCUSS (sparse recovery over the recorded steering dictionary). Three learned "
-        "methods are measured against it on the SAME recorded ULA3 manifold, AoA-disjoint (unseen-angle) tests.",
-        ("Single-source (M=1): MFOCUSS 0.25° · SubspaceNet 0.61° · DU-MFOCUSS 0.11° · DoAFormer 0.40°. "
-         "Only DU-MFOCUSS beats the baseline — learning λ,p per layer ≈ halves the error."),
-        ("Multi-source (M∈{1,2}): MFOCUSS 0.50° · SubspaceNet 1.32° · DU-MFOCUSS 0.28° · DoAFormer 1.16°. "
-         "Again only DU-MFOCUSS improves on the baseline; MFOCUSS even leads on source counting (97.9%)."),
-        ("Honest finding: on a MATCHED recorded manifold the classical sparse-recovery baseline is strong — "
-         "the learned-FEATURE methods (CNN, transformer) do not surpass it; the win comes from deep-unfolding the baseline itself."),
-        ("All methods implemented & reproducible (mfocuss.py, du_mfocuss.py, doa_former.py, subspacenet.py); "
-         "PyTorch training + MATLAB .mat → figure pipeline."),
-        ("Hardware limit surfaced: a 5-sensor array cannot count ≥3 sources (SORTE undefined) — a real constraint, not a method flaw."),
-        ("Future work: where learned features SHOULD help — manifold mismatch, sparse arrays (MRA), coherent sources, "
-         "low SNR; plus a CRB-normalized loss toward the theoretical floor."),
-    ], size=14, gap=0.08, accent=THEMES["Final"][1])
+    """Conclusions from the FINAL 150 MHz evaluation. Every number and every comparative claim is
+    computed from the live results (eval_150.json, count_150.json, eval_real.json); a claim whose
+    data does not hold is left out rather than stated."""
+    C, c0 = _E150_CELLS, _E150_C0
+    cols = sorted({k.split("|")[1] for k in C})
+    g = lambda s_, col, m: C[f"{s_}|{col}|{m}"][4]
+    cells = lambda pre: [(s_, col) for s_ in _E150_PAIRS if s_.startswith(pre) for col in cols]
+    rng = lambda v, f="{:.1f}": f.format(min(v)) + ("" if f.format(min(v)) == f.format(max(v)) else "\u2013" + f.format(max(v)))
+    gsp = lambda pre, m: rng([g(s_, col, m) for s_, col in cells(pre)])
+
+    def most_lowest(pre):
+        wins = {}
+        for s_, col in cells(pre):
+            lo = min(g(s_, col, m) for m in _E150_METHODS)
+            for m in _E150_METHODS:
+                if g(s_, col, m) <= lo:
+                    wins[m] = wins.get(m, 0) + 1
+        top = sorted(wins.items(), key=lambda kv: -kv[1])[:2]
+        return ", ".join(f"{m} ({k} of {len(cells(pre))})" for m, k in top)
+
+    single = [C[f"single|{c0}|{m}"][2] for m in _E150_METHODS]
+    low1 = [m for m, v in zip(_E150_METHODS, single) if v == min(single)]      # rows at the lowest stored value
+    beat_mf = [m for m in ("DoAFormer", "SubspaceNet-MUSIC")
+               if all(_pair_word(s_, col, m) == "beats" for s_, col in cells("multipath"))]
+    mp_spans = ", ".join(m + " " + gsp("multipath", m) + "°" for m in beat_mf)
+    words = {(s_, col): _du_word(s_, col) for s_, col in cells("reuse") + cells("multipath")}
+    du_b = sum(w == "beats" for w in words.values()); du_t = sum(w == "trails" for w in words.values())
+    du_bm = sum(w == "beats" for (s_, _), w in words.items() if s_.startswith("multipath"))
+    raw_words = [_pair_word(s_, col, "DU-MFOCUSS (raw)", "MFOCUSS (Hof raw)") for s_ in _E150_SOURCES for col in cols]
+    mu_ref = [_pair_word(s_, col, "MFOCUSS", "MUSIC (classical)") for s_, col in cells("multipath")]
+    mu_raw = [_pair_word(s_, col, "MFOCUSS (Hof raw)", "MUSIC (Hof raw)") for s_, col in cells("multipath")]
+    bullets_ = [
+        "Baseline = classical MFOCUSS (sparse recovery over the recorded steering dictionary), ending in a count-aware ML refinement. "
+        "Every method sees the same scenes: recorded ULA3 at 150\u202fMHz, 400 per cell, three train\u2192test columns.",
+        f"One source: the rows read {rng(single, '{:.2f}')}\u00b0 on {c0}, against a {C[f'single|{c0}|CRLB'][0]:.2f}\u00b0 CRLB (RMS). "
+        + (f"Lowest: {low1[0]}. " if len(low1) == 1 else f"{len(low1)} rows share the lowest value, {min(single):.2f}°. ")
+        + (f"Hof's own score, dfMAE with empty outputs skipped: ML {C[f'single|{c0}|ML (beamscan)'][5]:.2f}\u00b0, "
+           f"MFOCUSS {C[f'single|{c0}|MFOCUSS'][5]:.2f}\u00b0. " if len(C[f"single|{c0}|MFOCUSS"]) > 5 else "")
+        + f"DU-MFOCUSS {_du_word('single')} MFOCUSS there (GOSPA {g('single', c0, 'DU-MFOCUSS'):.2f}\u00b0 vs {g('single', c0, 'MFOCUSS'):.2f}\u00b0).",
+        f"Independent pairs: the lowest GOSPA comes most often from {most_lowest('reuse')}. MFOCUSS reads {gsp('reuse', 'MFOCUSS')}\u00b0.",
+        f"Coherent pairs (\u03c1\u202f=\u202f0.9): lowest GOSPA most often from {most_lowest('multipath')}. "
+        + (f"{' and '.join(beat_mf)} beat MFOCUSS in every coherent cell ({mp_spans} against {gsp('multipath', 'MFOCUSS')}\u00b0)."
+           if beat_mf else f"MFOCUSS reads {gsp('multipath', 'MFOCUSS')}\u00b0.")
+        + f" At the pair \u03bb\u202f=\u202f{_PAIR_LAM:g}, MFOCUSS against MUSIC: {_words_txt(mu_ref)} after the refinement, "
+          f"{_words_txt(mu_raw)} on their own outputs.",
+        f"Deep-unfolding the baseline: DU-MFOCUSS beats MFOCUSS in {du_b} of {len(words)} pair cells, {du_bm} of them coherent. "
+        f"It trails in {du_t} and ties in {len(words) - du_b - du_t} (paired bootstrap, 95\u202f%). Its own output against MFOCUSS's, "
+        f"all {len(raw_words)} cells: {_words_txt(raw_words)}. It is MFOCUSS with learned factors on MFOCUSS's own \u03bb and p; "
+        "two independent agents (Python, Hof's MATLAB) found no other difference.",
+    ]
+    if _FULLPERF.exists() and _E150_FULLPERF1.exists() and _E150_FULLPERF2.exists():
+        m2 = _json.loads(_FULLPERF.read_text(encoding="utf-8"))["round2"]["match"]
+        p1 = _json.loads(_E150_FULLPERF1.read_text(encoding="utf-8"))["cells"]
+        p2 = _json.loads(_E150_FULLPERF2.read_text(encoding="utf-8"))["cells"]     # round 2's own result
+        md = lambda cells, s_: f"{cells[f'{s_}|{c0}|MFOCUSS'][1]:.0f}"
+        bullets_.append(
+            "Full-performance check vs Hof's Excel_core_wrapper(\"DOA\"): our ports return Hof's estimates on every replayed scene "
+            f"(IAA {m2['IAA'][0]:,}/{m2['IAA'][1]:,}, MFOCUSS {m2['MFOCUSS'][0]:,}/{m2['MFOCUSS'][1]:,}). "
+            f"MFOCUSS pairs then took \u03bb\u202f=\u202f0.01: reuse misses {md(p1, 'reuse15')}\u2192{md(p2, 'reuse15')}\u202f% and "
+            f"{md(p1, 'reuse25')}\u2192{md(p2, 'reuse25')}\u202f% (\u03bb\u202f=\u202f{_PAIR_LAM:g} since 2026-11-19). DoAFormer's validation had scored the ML-refined output; fixed, "
+            f"its single GOSPA fell {p1[f'single|{c0}|DoAFormer'][4]:.2f}\u2192{p2[f'single|{c0}|DoAFormer'][4]:.2f}\u00b0.")
+        cr = _json.loads(_E150.read_text(encoding="utf-8"))["meta"].get("count_refined", {})
+        if "MFOCUSS" in cr:
+            raw = cr["MFOCUSS"]
+            bullets_.append(
+                "Round 3: told two sources, Hof's spectral methods often returned one peak. "
+                f"A count-aware ML refinement now ends them. MFOCUSS pair misses: {rng([C[f'{s_}|{c0}|{raw}'][1] for s_ in _E150_PAIRS], '{:.0f}')}"
+                f"\u2192{rng([C[f'{s_}|{c0}|MFOCUSS'][1] for s_ in _E150_PAIRS], '{:.0f}')}\u202f%, GOSPA "
+                f"{rng([C[f'{s_}|{c0}|{raw}'][4] for s_ in _E150_PAIRS], '{:.1f}')}\u2192{rng([C[f'{s_}|{c0}|MFOCUSS'][4] for s_ in _E150_PAIRS], '{:.1f}')}\u00b0 on {c0}.")
+    if _IAA_CHECK.exists():
+        idl = _json.loads(_IAA_CHECK.read_text(encoding="utf-8"))["ideal"]
+        short, half = list(idl)
+        mx = lambda sp: max(p["iaa_miss_pct"] for p in idl[sp])
+        cr = _json.loads(_E150.read_text(encoding="utf-8"))["meta"].get("count_refined", {})
+        iaa_raw = cr.get("IAA")
+        fix = (f" The ML refinement fixes it: one-source GOSPA {C[f'single|{c0}|{iaa_raw}'][4]:.2f}\u2192{g('single', c0, 'IAA'):.2f}\u00b0."
+               if iaa_raw else "")
+        bullets_.append(f"Hof's IAA misses single sources on this {short}\u03bb array by its nature, not a port bug. "
+                        f"An ideal {short}\u03bb array misses up to {mx(short):.0f}\u202f% at low SNR; at {half}\u03bb, {mx(half):.0f}\u202f%." + fix)
+    if _COUNT150.exists():
+        cnt = _json.loads(_COUNT150.read_text(encoding="utf-8"))["cells"]
+        cr = lambda m: rng([v[m] for v in cnt.values() if m in v], "{:.0f}")
+        bullets_.append(f"Source counting: the learned count heads reach {cr('SubspaceNet-MUSIC')}\u202f% (SubspaceNet-MUSIC) and "
+                        f"{cr('DoAFormer')}\u202f% (DoAFormer) across cells. The classical MDL test reaches {cr('MDL (raw cov)')}\u202f%.")
+    er_p = _E150.with_name("eval_real.json")
+    if er_p.exists():
+        er = _json.loads(er_p.read_text(encoding="utf-8"))
+        bullets_.append(f"Real recordings ({er['n']} DataSim instances, raw physical levels): "
+                        + _real_rows_note(er) + " " + _real_gap_note(er))
+    bullets_ += [
+        "All methods are implemented and reproducible (hof_doa.py: Hof's ML, MUSIC, MFOCUSS and IAA, MATLAB-checked; "
+        "du_hof_mfocuss.py, doa_former.py, subspacenet.py). "
+        "The DoA Verification Bench reruns any seed and checks it against the stored numbers. "
+        "It plots each method's spectrum; DoAFormer has none, so it shows estimates only.",
+        "Next: report Hof findings to Hof's owners: Inv_chol, the ML and MUSIC weak-peak filters, IAA's absolute stop test, "
+        "the Lambda stage's large λ on pairs, MFOCUSS_Core's √ of the singular values; from the 2026-11-19 check, seed "
+        "collisions (Nbatches vs nBatches), empty DF lists never scored, the FOV test and the SingleFreq template path.",
+    ]
+    sl = add_blank("29 \u00b7 Conclusions", theme="Final",
+                   subtitle="Classical MFOCUSS baseline vs the learned methods \u2014 the final 150\u202fMHz evaluation.")
+    _add_card(sl, 0.4, 1.2, 12.5, 5.75)
+    bullets(sl, 0.8, 1.4, 11.8, 5.5, bullets_, size=11.5, gap=0.06, accent=THEMES["Final"][1])
     return sl
 
 
@@ -1913,7 +2021,7 @@ def add_full_comparison_slide():
     s_a = _mat_metric("SubspaceNet_results.mat", "test_accuracy", 0.927)
     headers = ["Method", "Test RMSPE", "Count acc.", "Approach"]
     rows = [
-        ("MFOCUSS (base)", _fmt_deg(d_r), _fmt_pct(d_a), "classical M-FOCUSS (fixed λ,p)", COL_WARN),
+        ("MFOCUSS (base)", _fmt_deg(d_r), _fmt_pct(d_a), "classical M-FOCUSS (λ by rule, p fixed)", COL_WARN),
         ("SubspaceNet", _fmt_deg(s_r), _fmt_pct(s_a), "CNN cov. → diff. ESPRIT", THEMES["SubspaceNet"][1]),
         ("DU-MFOCUSS", _fmt_deg(a_r), _fmt_pct(a_a), "unrolled M-FOCUSS (learns λ,p)", THEMES["DUNCS"][1]),
         ("DoAFormer", _fmt_deg(b_r), _fmt_pct(b_a), "transformer set-prediction", THEMES["SubspaceNet"][1]),
@@ -1962,7 +2070,7 @@ def add_multisource_comparison_slide():
     s_a = _mat_metric("SubspaceNet_Mvar_results.mat", "test_accuracy")
     headers = ["Method", "Test RMSPE", "Count acc.", "Approach"]
     rows = [
-        ("MFOCUSS (base)", _fmt_deg(d_r), _fmt_pct(d_a), "classical M-FOCUSS (fixed λ,p)", COL_WARN),
+        ("MFOCUSS (base)", _fmt_deg(d_r), _fmt_pct(d_a), "classical M-FOCUSS (λ by rule, p fixed)", COL_WARN),
         ("SubspaceNet", _fmt_deg(s_r), _fmt_pct(s_a), "CNN cov. → diff. ESPRIT", THEMES["SubspaceNet"][1]),
         ("DU-MFOCUSS", _fmt_deg(a_r), _fmt_pct(a_a), "unrolled M-FOCUSS (learns λ,p)", THEMES["DUNCS"][1]),
         ("DoAFormer", _fmt_deg(b_r), _fmt_pct(b_a), "transformer set-prediction", THEMES["SubspaceNet"][1]),
@@ -2034,16 +2142,16 @@ def add_dumfocuss_deriv2_slide():
     rows = [
         ("MMV (T snapshots)", r"Y=A\,S+N\in\mathbb{C}^{N\times T},\qquad c_i=\|S_{i,:}\|_2=\Big(\sum_t |S_{i,t}|^2\Big)^{1/2}"),
         ("Row reweighting", r"W_k=\mathrm{diag}\!\left(c_i^{\,1-p_k/2}\right)\quad(\text{shared across the T columns})"),
-        ("Regularized layer", r"S^{(k)}=W_k(AW_k)^{H}\!\left(AW_kW_k^{H}A^{H}+\lambda_k I\right)^{-1}Y"),
-        ("Spectrum & readout", r"P_g=\|S^{(K)}_{g,:}\|_2,\qquad \hat\theta=\sum_{g\in\mathcal{W}}\mathrm{softmax}\!\big(P_g/\tau\big)\,\theta_g"),
-        ("Unfolding (learned)", r"\{\lambda_k,p_k\}_{k=1}^{K}=\mathrm{argmin}\;\mathbb{E}\big[\mathrm{RMSPE}(\hat\theta,\theta)\big]"),
+        ("Regularized layer (Hof)", r"S^{(k)}=\mathrm{diag}(\sqrt{\gamma})\,V\,\mathrm{diag}\!\Big(\frac{\sqrt{s}}{s+\sqrt{\lambda_k}}\Big)U^{H}Y,\quad A\,\mathrm{diag}(\sqrt{\gamma})=U\mathrm{diag}(s)V^{H}"),
+        ("Spectrum & readout", r"P_g=\tfrac{1}{T}\sum_t|S^{(K)}_{g,t}|^{2},\qquad \{\hat\theta_m\}=\mathrm{findpeaks}\big(10\log_{10}P\big)"),
+        ("Unfolding (learned)", r"\{\lambda_k,p_k\}_{k=1}^{K}=\mathrm{argmin}\;\sqrt{\mathbb{E}\big[\mathrm{GOSPA}^{2}\big]}\quad(\mathrm{CMA\text{-}ES})"),
     ]
     EXPL = {
         'MMV (T snapshots)': 'With T snapshots the sources share one support: the joint row-norms c_i pool energy across all snapshots, giving a far more robust support estimate than recovering each snapshot separately.',
         'Row reweighting': 'One weight per GRID ROW (not per entry) enforces the shared support - a direction is either active for all T snapshots or dies for all of them.',
-        'Regularized layer': 'lambda_k trades data fit against sparsity in noise; the inverse is only N x N (5x5 here), so each layer costs almost nothing. This exact expression is one classical MFOCUSS iteration.',
-        'Spectrum & readout': 'The recovered row-energies form the spatial spectrum; a LOCAL softmax-weighted average around each peak reads a continuous angle DIFFERENTIABLY - this is the path gradients take to reach lambda_k and p_k.',
-        'Unfolding (learned)': 'K iterations become K layers and only the per-layer (lambda_k, p_k) are learned - initialized at the classical Hof schedule, so the untrained network IS MFOCUSS and training can only improve on it.',
+        'Regularized layer (Hof)': "Hof's regularized pseudo-inverse in SVD form, weighting each singular value by sqrt(s)/(s+sqrt(lambda_k)); rows below -150 dB are pruned first. lambda_k trades data fit against sparsity.",
+        'Spectrum & readout': "The recovered row powers form the spatial spectrum, and MATLAB findpeaks reads the M largest peaks off it - Hof's own readout. With pruning it is a hard, non-differentiable choice.",
+        'Unfolding (learned)': "K iterations become K layers; each layer scales the MFOCUSS row's own (λ, p) by a learned factor, found by CMA-ES on the bench score. Zero coefficients give factor 1, so the untrained network IS the MFOCUSS row, its Lambda stage and pair λ included.",
     }
     y = 1.16
     for i, (name, eq) in enumerate(rows):
@@ -2063,7 +2171,7 @@ def add_dumfocuss_nature_slide():
     _add_card(sl, 0.4, 1.15, 12.5, 0.95, fill=T)
     _add_para(sl, 0.6, 1.27, 12.1, 0.75,
               "It is a NEURAL NETWORK — specifically a “deep-unfolded” (algorithm-unrolled) network. Not classical ML, and not a black-box deep net: "
-              "we take the M-FOCUSS algorithm, turn its iterative loop into a fixed stack of layers, and LEARN only the per-layer knobs (λ_k, p_k) by gradient descent.",
+              "we take Hof's M-FOCUSS, turn its iterative loop into a fixed stack of layers, and LEARN only the per-layer knobs (λ_k, p_k) — by a gradient-free search, because pruning leaves no gradient.",
               size=12.5, bold=True, color=COL_TITLE_FG)
     # three-column placement
     cols = [
@@ -2074,9 +2182,9 @@ def add_dumfocuss_nature_slide():
             "Fully interpretable.",
         ]),
         ("Deep unfolding  ← DU-MFOCUSS", "model-based deep learning", T, [
-            "SAME M-FOCUSS step, unrolled into K=10 layers.",
-            "Each layer's λ_k, p_k LEARNED by backprop.",
-            "Only 21 params (2K+1) · trains end-to-end.",
+            f"SAME Hof M-FOCUSS step, unrolled into {_du_size()[0]} layers.",
+            "Each layer's λ_k, p_k LEARNED (CMA-ES).",
+            f"Only {_du_size()[2]} learned numbers · trained on the bench score.",
             "Interpretable: every layer is a known operation.",
         ]),
         ("Generic deep network", "SubspaceNet / DoAFormer", THEMES["SubspaceNet"][1], [
@@ -2097,30 +2205,34 @@ def add_dumfocuss_nature_slide():
     _add_card(sl, 0.4, 5.05, 12.5, 1.85, fill=COL_CARD_BG2)
     _add_text(sl, 0.6, 5.16, 12, 0.32, "How to think about it", size=13, bold=True, color=THEMES["Final"][1])
     bullets(sl, 0.65, 5.54, 12.1, 1.3, [
-        "Take M-FOCUSS's iterative loop, freeze the MATH, and let each step choose its own regularization λ and sparsity exponent p — then learn those numbers from data by gradient descent (the same AdamW + backprop used for any neural net).",
-        "So technically it IS a neural network (a differentiable computation graph trained by backprop) — but with 21 numbers instead of millions, and every layer is a known, interpretable operation, so it trains fast on little data and can't drift far from the physics.",
+        "Take Hof's M-FOCUSS loop, freeze the MATH, and let each step choose its own regularization λ and sparsity exponent p — then learn those numbers from data with CMA-ES, an evolution strategy that needs only the score.",
+        f"Structurally it is a deep-unfolded network — but with {_du_size()[2]} numbers instead of millions, and every layer a known, interpretable operation, so it learns from little data and cannot drift far from the physics.",
         "Family name: “algorithm unrolling” / “model-based deep learning” (the LISTA idea). Best of both worlds: the structure & interpretability of the classical method + the data-driven tuning of deep learning. Classical MFOCUSS = the very same network with the knobs frozen.",
     ], size=10.5)
     return sl
 
 
 def add_dumfocuss_training_slide():
-    sl = add_blank("DU-MFOCUSS — how it trains: learning λ_k, p_k and m_k (MCP) per iteration", theme="DUNCS",
-                   subtitle="The dictionary A is fixed (recorded manifold); ONLY 2K+1 scalars are learned — one λ_k, one p_k per unrolled layer, plus a readout temperature — end-to-end by backprop through the K iterations.")
+    L_du, _, n_du, _ = _du_size()
+    lg = _du_log("synth")
+    gens = len(lg["regimes"]["1"]["history"]) - 1 if lg else None
+    nb = lg["n_basis"] if lg else None
+    sl = add_blank("DU-MFOCUSS — how it trains: CMA-ES on the per-layer λ_k, p_k", theme="DUNCS",
+                   subtitle=f"Every operation is the MFOCUSS row's. ONLY {n_du} coefficients are learned: factors on that row's own λ and p, gradient-free, on the bench's own score.")
     T = THEMES["DUNCS"][1]
     rows = [
-        ("Trainable scalars (reparameterized to valid ranges)",
-         r"\lambda_k=\mathrm{softplus}(\rho_k)+\epsilon>0,\qquad p_k=2\,\sigma(\pi_k)\in(0,2)\qquad k=1\ldots K"),
-        ("Layer k — reweight (uses p_k)",
-         r"W_k=\mathrm{diag}\big(w^{(k)}_g\big),\quad w^{(k)}_g=\big(\|S^{(k-1)}_{g,:}\|_2+\epsilon\big)^{\,1-p_k/2}"),
-        ("Layer k — regularized solve (uses λ_k)",
-         r"S^{(k)}=W_k(AW_k)^{H}\big(AW_kW_k^{H}A^{H}+\lambda_k I\big)^{-1}Y\quad(\text{differentiable }N\times N\text{ solve})"),
-        ("Differentiable readout (learned τ)",
-         r"P_g=\|S^{(K)}_{g,:}\|_2,\quad \hat\theta_m=\sum_{g\in\mathcal{W}_m}\mathrm{softmax}(P_g/\tau)\,\theta_g,\quad \tau=\mathrm{softplus}(t_0)+\epsilon"),
-        ("Loss — permutation-invariant RMSPE",
-         r"\mathcal{L}=\min_{\Pi}\sqrt{\tfrac{1}{M}\sum_m \mathrm{wrap}\!\big(\hat\theta_{\Pi(m)}-\theta_m\big)^2}\qquad(\text{angles only, no extra labels})"),
-        ("Update — backprop through the K unrolled layers",
-         r"(\rho_k,\pi_k,t_0)\leftarrow(\rho_k,\pi_k,t_0)-\eta\,\nabla\mathcal{L},\qquad \#\,\mathrm{params}=2K+1\;\;(K{=}10\Rightarrow 21)"),
+        ("Schedules (one per regime: M = 1, M ≥ 2)",
+         r"\lambda_k=\lambda_{\mathrm{MF}}(x)\,e^{\sum_j c^{\lambda}_j\cos(\pi jk/(K-1))},\qquad p_k=\min\!\big(p_{\mathrm{MF}}\,e^{\sum_j c^{p}_j\cos(\pi jk/(K-1))},\,1\big)"),
+        ("Layer k — Hof's update with λ_k",
+         r"\mu=\mathrm{diag}(\sqrt{\gamma})\,V\,\mathrm{diag}\!\big(\tfrac{\sqrt{s}}{s+\sqrt{\lambda_k}}\big)U^{H}Y,\qquad A_{\mathcal{I}}\mathrm{diag}(\sqrt{\gamma})=U\mathrm{diag}(s)V^{H}"),
+        ("Layer k — reweight with p_k",
+         r"\gamma_g=\big(\|\mu_{g,:}\|_2^{2}/T\big)^{1-p_k/2},\qquad \mathcal{I}=\{g:\gamma_g>10^{-7.5}\}"),
+        ("Readout — Hof's",
+         r"P_g=\tfrac{1}{T}\sum_t|X_{g,t}|^{2}\ \Rightarrow\ \mathrm{findpeaks}\ (M,\ \geq 3^\circ,\ |\theta|\leq 70^\circ)"),
+        ("Objective — ratio to MFOCUSS",
+         r"\min_{c}\ \overline{\rho}+\max(0,\,\max\,\rho-1),\qquad \rho_{t,r}=\mathrm{GOSPA}^{\mathrm{DU}}_{t,r}\,/\,\mathrm{GOSPA}^{\mathrm{MF}}_{t,r}"),
+        ("Search & selection",
+         r"\mathrm{CMA\text{-}ES\ from}\ c=0\ (\mathrm{MFOCUSS});\qquad \mathrm{keep}\ c\ \mathrm{only\ if}\ \rho^{\mathrm{val}}_{t,r}\leq 1\ \ \mathrm{for\ every}\ t,\,r"),
     ]
     y = 1.2
     for i, (name, eq) in enumerate(rows):
@@ -2129,9 +2241,11 @@ def add_dumfocuss_training_slide():
         _eq(sl, eq, 4.1, y + 0.2, h=0.45, center_w=8.5, fontsize=16)
         y += 0.95
     _add_para(sl, 0.6, y + 0.04, 12.2, 0.85,
-              "Every operation — the power-law reweight, the complex N×N linear solve (torch.linalg.solve), and the soft-argmax peak readout — is differentiable, "
-              "so ∂L/∂(ρ_k, π_k, t₀) flows back through ALL K iterations (backprop-through-time). Each layer therefore learns its OWN regularization λ_k and ℓp-sparsity p_k "
-              "(init ρ_k=−2 → λ≈0.13, π_k=0 → p=1). Trained end-to-end with AdamW (lr 5e-4, 160 epochs) on RMSPE alone; classical MFOCUSS is the same iteration with these 2K+1 scalars FIXED.",
+              "Why not backprop: pruning removes atoms for good, and once one atom is left the peak-normalized spectrum is one-hot, so every "
+              f"gradient is zero. CMA-ES needs only the score. {L_du} layers, " + (f"{nb} cosine terms per schedule, {gens} generations per regime, " if lg else "")
+              + "on retrain_150's 5,000 training scenes and 3,000 validation scenes (34\u202f% single, 33\u202f% independent, 33\u202f% coherent pairs). "
+              "λ_MF, p_MF: what the MFOCUSS row uses on this scene. t: scene type (single, reuse / multipath ≥15° and ≥25°); r: raw or refined row. "
+              "c = 0 is MFOCUSS itself, and a pick may not lose to it on any validation type, so it never ends worse than MFOCUSS there.",
               size=11, italic=True, color=COL_SUB)
     return sl
 
@@ -2212,7 +2326,7 @@ def add_training_detail_slide():
         "SubspaceNet:  RMSPE + w·l_eig  (l_eig = SORTE model-order cross-entropy, w=1.0).",
         "DU-MFOCUSS:  RMSPE only (source count read from spectral peaks, not trained).",
         "DoAFormer:  RMSPE + CE(count head).",
-        "MFOCUSS baseline: no training loss (fixed λ, p) — evaluated directly as the classical reference.",
+        "MFOCUSS baseline: no training loss (λ by Hof's rule, p fixed) — evaluated directly as the classical reference.",
     ], size=10.5)
     _add_card(sl, 0.4, 3.85, 12.5, 3.0, fill=COL_CARD_BG2)
     _add_text(sl, 0.6, 3.95, 12, 0.32, "Optimization loop  (src/training.py)", size=13, bold=True, color=CODE)
@@ -2744,6 +2858,7 @@ def add_doaformer_frontback_slide():
 
 
 def add_challenge_slide():
+    mu_md = [v[1] for k, v in _E150_CELLS.items() if k.startswith("multipath") and k.endswith("|MUSIC (classical)")]
     sl = add_blank("The challenge — reuse (non-coherent) vs multipath (coherent)", theme="Background",
                    subtitle="Two co-channel sources arrive from different directions. Whether they are statistically independent or correlated decides whether subspace methods can separate them at all.")
     B = THEMES["Background"][1]
@@ -2760,15 +2875,17 @@ def add_challenge_slide():
     bullets(sl, 7.1, 1.78, 5.7, 2.3, [
         "A REFLECTED echo of the SAME signal with a path delay: s₂ = α(ρ·s₁ + √(1−ρ²)·s⊥), correlation ρ≈0.9.",
         "Source covariance stays rank-2 but strongly correlated (ill-conditioned):",
-        "Both signal eigenvectors survive → subspace methods still separate both; only the ρ→1 perfect-echo limit collapses to rank-1.",
+        "Both signal eigenvectors survive → subspace methods can still separate both; only the ρ→1 perfect-echo limit collapses to rank-1.",
     ], size=11.5)
     _eq(sl, r"R_s:\;\;|\rho|<1\;\Rightarrow\;\mathrm{rank}=2\;\;\;\mathrm{vs}\;\;\;\rho=1\;\Rightarrow\;\mathrm{rank}=1", 7.1, 3.05, h=0.4, center_w=5.6)
     _add_card(sl, 0.4, 4.45, 12.55, 2.45, fill=COL_CARD_BG2)
-    _add_text(sl, 0.6, 4.57, 12, 0.32, "Why only PERFECT coherence is the hard case — and why real multipath isn't", size=14, bold=True, color=THEMES["Final"][1])
+    _add_text(sl, 0.6, 4.57, 12, 0.32, "Only PERFECT coherence is a hard wall — real multipath (ρ < 1) is only harder", size=14, bold=True, color=THEMES["Final"][1])
     _eq(sl, r"R=A\,R_s\,A^{H}+\sigma^2 I\;\;\Rightarrow\;\; \dim(\mathrm{signal\;subspace})=\mathrm{rank}(R_s)=M\;\;(\rho<1)\;\;\mathrm{vs}\;\;1\;\;(\rho=1,\;\mathrm{perfect\;echo})", 0.6, 5.02, h=0.5, center_w=12.1)
     bullets(sl, 0.65, 5.75, 12.1, 1.1, [
-        "Subspace methods (MUSIC, ESPRIT, SubspaceNet) resolve M sources only if rank(Rₛ)=M. ONLY the idealized perfect echo (ρ=1) collapses Rₛ to rank-1 and hides the second source — an information-theoretic wall, not a tuning issue.",
-        "Real multipath always decorrelates (path delay, finite bandwidth, Doppler) → ρ<1 → Rₛ rank-2 → ALL methods resolve both (verified: at ρ≤0.95 MUSIC MD=0%). Sparse recovery (MFOCUSS/DU-MFOCUSS) needs NO rank and handles even ρ=1; spatial smoothing also restores rank but costs aperture and needs a uniform array (the recorded ULA3 is not).",
+        "Subspace methods (MUSIC, ESPRIT, SubspaceNet) resolve M sources only if rank(Rₛ)=M. ONLY the idealized perfect echo (ρ=1) collapses Rₛ to rank-1 and hides the second source — a wall for subspace methods, not a tuning issue.",
+        "Real multipath always decorrelates (path delay, finite bandwidth, Doppler) → ρ<1 → Rₛ rank-2, so no method is blind to the pair in principle. "
+        f"At T = 8 it is still hard: at ρ = 0.9 classical MUSIC misses {min(mu_md)}–{max(mu_md)}\u202f% of sources today. "
+        "Sparse recovery (MFOCUSS/DU-MFOCUSS) needs no rank condition. Spatial smoothing restores rank but costs aperture and needs a uniform array (the recorded ULA3 is not).",
     ], size=11.5)
     return sl
 
@@ -3009,7 +3126,7 @@ def add_diff_music_slide():
         "Only the peak PICK is non-differentiable — find_peaks runs on a DETACHED copy, choosing which grid bin. The spectrum P(θ) itself is smooth in R_z (through eigh + the noise-subspace projection).",
         "θ̂ = a softmax-weighted average of grid angles in a ±cell window. Weights depend on the differentiable spectrum, so ∂θ̂/∂R_z flows back through softmax → P → E_n → eigh → CNN.",
         "Gradient is strongest while peaks are BROAD (early training); as they sharpen, θ̂ → the hard bin. Training uses the soft estimate; inference uses the hard peak. eigh backward ∝ 1/(λᵢ−λⱼ) → the eigen-reg loss + raw-cov residual keep eigenvalues separated.",
-        "Root-MUSIC roots the noise-subspace polynomial (companion-matrix eigvals) → θ̂ = arcsin(∠root / 2πd): no grid, no soft-argmax. Two subtleties: the 'roots nearest the unit circle' SELECTION is discrete — take ONE per reciprocal pair (else ~50% MD on 2 sources) — and it needs a ULA, so the CNN is supervised to OUTPUT a clean ideal-ULA covariance (inputs stay recorded — the ideal is only the training target), which Root-MUSIC roots directly. Result: matches MUSIC on the front cone — 0% single, 3–4% reuse/multipath (next table).",
+        "Root-MUSIC roots the noise-subspace polynomial (companion-matrix eigvals) → θ̂ = arcsin(∠root / 2πd): no grid, no soft-argmax. Two subtleties: the 'roots nearest the unit circle' SELECTION is discrete — take ONE per reciprocal pair (else ~50% MD on 2 sources) — and it needs a ULA, so the CNN is supervised to OUTPUT a clean ideal-ULA covariance (inputs stay recorded — the ideal is only the training target), which Root-MUSIC roots directly. In an early run it matched MUSIC on the front cone (0 % single, 3–4 % reuse/multipath MD). It is not scored in today's tables.",
     ], size=9.5)
     return sl
 
@@ -3590,6 +3707,9 @@ def add_doa_all_reuse_slide():
 _E150 = Path(r"C:/GitHub/DUNCS/data/simulations/results/eval_150.json")
 # The same 400-scene run scored with the OLD raw-error matching, kept for the before/after slide.
 _E150_RAW = _E150.with_name("eval_150_rawmatch.json")
+# The same run scored with the FIXED matching, before the MFOCUSS / IAA fixes. The matching slide
+# compares RAW against THIS, so later model changes are never credited to the matching fix.
+_E150_PRE = _E150.with_name("eval_150_pre_mfo_iaa.json")
 # ML-AP and DU-MFOCUSS-guarded are DROPPED from the table: measured over 120 single-source
 # scenes they are duplicate rows, not independent methods. ML-AP returns the IDENTICAL
 # estimate to ML (beamscan) and ML-2D on 100% of scenes -- at M=1 the deterministic-ML
@@ -3597,45 +3717,317 @@ _E150_RAW = _E150.with_name("eval_150_rawmatch.json")
 # alternate. DU-MFOCUSS-guarded matches DU-MFOCUSS on 100% of single-source and 84% of
 # reuse-15 scenes (the classical-floor guard rarely fires). Both remain in eval_150.json.
 _E150_METHODS = ["ML (beamscan)", "ML-2D (joint)", "MUSIC (classical)",
-                 "MFOCUSS", "SPICE (IAA)", "SubspaceNet-MUSIC", "DoAFormer",
+                 "MFOCUSS", "IAA", "SubspaceNet-MUSIC", "DoAFormer", "DoAFormer-Lite",
                  "DU-MFOCUSS"]
-# The unrefined "own readout" twins are no longer rendered. They existed to show how much of
-# SPICE's and DoAFormer's accuracy came from the local-ML refinement both bolt on at the end.
-# That question is answered and lives on the "why the cells looked identical" slide; a second
-# grey row per method cost more confusion than it bought. eval_150.py still scores them and
-# eval_150_traces.npz still holds them, so the comparison can be reproduced at any time.
+# Every row is the method's own output: the local-ML polish that SPICE and DoAFormer once ended
+# with is gone (see "MFOCUSS was not Hof's MFOCUSS"), so there are no "own readout" twins to show.
 _E150_OWN = {}
+_HOF_PARITY = _E150.with_name("hof_parity.json")        # written by deck/hof_parity.py
+_ML_AP = _E150.with_name("ml_ap_check.json")            # written by deck/ml_ap_check.py
+_E150_PREHOF = _E150.with_name("eval_150_pre_hof.json")  # the last run on the old Python ports
+_DU_LOGS = {d: Path(rf"C:/GitHub/DUNCS/data/weights/du_hof_150MHz_{d}_log.json") for d in ("synth", "datasim")}
+
+
+def _hof_parity():
+    """deck/hof_parity.py's MATLAB check, or None before it has run."""
+    return _json.loads(_HOF_PARITY.read_text(encoding="utf-8")) if _HOF_PARITY.exists() else None
+
+
+def _chol_note():
+    """How MATLAB inverts IAA's model covariance, with hof_parity.py's count of scenes where chol let it through.
+    One sentence per list item."""
+    hp = _hof_parity()
+    n = len({s for s, _ in hp["methods"]["IAA"].get("inv_chol_branch", [])}) if hp else 0
+    if not n:
+        return ["MATLAB's chol rejects it (diagonal not exactly real), so cMath.Inv_chol falls back to pinv."]
+    return ["MATLAB's chol almost always rejects it (diagonal not exactly real), so cMath.Inv_chol falls back to pinv.",
+            f"On {n} of {hp['scenes']} checked scenes chol passed, and Inv_chol's wrong inverse ran."]
+
+
+_REAL_CLASSICAL = ("ML (beamscan)", "MUSIC (classical)", "MFOCUSS")    # eval_real.json rows quoted as one range
+
+
+def _real_rows_note(er):
+    """eval_real.json's rows in groups: the classical range, SubspaceNet, and IAA's one-pass artifact."""
+    m = er["methods"]
+    cl = [m[k]["rms"] for k in _REAL_CLASSICAL]
+    raw = m.get("IAA (Hof raw)", m["IAA"])           # Hof's own IAA; the IAA row ends in the ML refinement
+    return (f"ML, MUSIC and MFOCUSS read {_range_txt(cl, '{:.2f}')}°, SubspaceNet-MUSIC {m['SubspaceNet-MUSIC']['rms']:.2f}°. "
+            f"Hof's IAA reads {raw['rms']:.2f}°: one pass of its absolute stop test. At unit scale it reads "
+            f"{er['iaa_scale']['unit_rms']['rms']:.2f}°."
+            + (f" The ML refinement brings the IAA row to {m['IAA']['rms']:.2f}°." if "IAA (Hof raw)" in m else ""))
+
+
+def _real_gap_note(er):
+    """DoAFormer synth- vs real-trained on the recordings, with eval_real.py's paired bootstrap."""
+    m, g = er["methods"], er.get("real_vs_synth", {})
+    s = f"DoAFormer reads {m['DoAFormer (synth-tr)']['rms']:.2f}° synth-trained, {m['DoAFormer (real-tr)']['rms']:.2f}° real-trained"
+    if not g:
+        return s + "."
+    lo, hi = g["ci"]
+    how = f"paired bootstrap over its {g['n_files']} files" if "n_files" in g else "paired bootstrap"
+    if lo <= 0 <= hi:
+        return s + f": a tie ({how}, 95 % CI {lo:+.3f} to {hi:+.3f}°)."
+    word = "leads" if hi < 0 else "trails"
+    return s + f". Real-trained {word} by {abs(g['diff']):.2f}° ({how}, 95 % CI {lo:+.3f} to {hi:+.3f}°)."
+
+
+def _du_log(dom):
+    """deck/train_du_hof.py's training log for one domain, or None."""
+    p = _DU_LOGS[dom]
+    return _json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+# Live cells, so the sentences that quote DU-MFOCUSS (retrained more often than anything else)
+# follow the table instead of a stale run. Cell = [RMS detected, MD %, RMS all, MAP %, GOSPA,
+# Hof dfMAE, Hof MD %, Hof FA %, Hof skipped] (the Hof four since 2026-10-26; see deck/doa_scenes.hof_score_scene).
+_E150_CELLS = _json.loads(_E150.read_text(encoding="utf-8"))["cells"] if _E150.exists() else {}
+# The pair lambda the bench's MFOCUSS row ran with (eval_150.PAIR_LAMBDA), for every slide that names it.
+_PAIR_LAM = _json.loads(_E150.read_text(encoding="utf-8"))["meta"].get("mfocuss_pair_lambda") if _E150.exists() else None
+_E150_C0 = "Synth→Synth"
+_E150_PAIRS = ("reuse15", "reuse25", "multipath15", "multipath25")
+
+
+def _rms(scen, m, col=_E150_C0):
+    return f"{_E150_CELLS[f'{scen}|{col}|{m}'][0]:.2f}°"
+
+
+def _rmd(scen, m, col=_E150_C0):
+    c = _E150_CELLS[f"{scen}|{col}|{m}"]
+    return f"{c[0]:.2f}°/{c[1]} %"
+
+
+_BOOT = 2000                     # paired-bootstrap resamples for every GOSPA "beats / trails / ties"
+_BOOT_CI = (2.5, 97.5)           # a 95 % interval that spans 0 is a tie
+_BOOT_SEED = 0
+_boot_cache = {}
+
+
+_run_cache = {}
+
+
+def _run_cells(run=None):
+    """A bench run's cells: the current run (_E150) by default, or a pinned one (e.g. _E150_PRE_ANCHOR)."""
+    if run is None or run == _E150:
+        return _E150_CELLS
+    if run not in _run_cache:
+        _run_cache[run] = _json.loads(run.read_text(encoding="utf-8"))["cells"]
+    return _run_cache[run]
+
+
+def _pair_word(scen, col, a, b="MFOCUSS", run=None):
+    """'beats', 'trails' or 'ties with': method a against method b on GOSPA in one cell.
+
+    Decided by a paired bootstrap over the cell's own scenes (the stored estimates), not by which
+    pooled number is smaller: 0.84 vs 0.83 on 400 scenes is noise, and calling it 'trails' was a
+    claim the data does not support. Falls back to the pooled comparison for runs without estimates.
+    run: the bench run to read (default: the current eval_150.json), so a journey slide can keep its own round.
+    """
+    run = _E150 if run is None else run
+    if (scen, col, a, b, run) in _boot_cache:
+        return _boot_cache[(scen, col, a, b, run)]
+    import numpy as _np
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    from doa_scenes import gospa_sets
+    cells = _run_cells(run)
+    word = "beats" if cells[f"{scen}|{col}|{a}"][4] < cells[f"{scen}|{col}|{b}"][4] else "trails"
+    p = run.with_name(run.stem + "_traces.npz")
+    if p.exists():
+        tr, ck = _np.load(p), col.replace("→", "-to-")
+        ke = lambda m: f"{scen}__{ck}____est__{m}"
+        if ke(a) in tr.files and ke(b) in tr.files:
+            gt = tr[f"{scen}__{ck}____az"]
+            g = {m: _np.array([gospa_sets(e[_np.isfinite(e)], t) for e, t in zip(tr[ke(m)], gt)])
+                 for m in (a, b)}
+            idx = _np.random.default_rng(_BOOT_SEED).integers(0, len(gt), (_BOOT, len(gt)))
+            rms = lambda v: _np.sqrt(_np.mean(v ** 2, axis=-1))
+            lo, hi = _np.percentile(rms(g[a][idx]) - rms(g[b][idx]), _BOOT_CI)
+            word = "beats" if hi < 0 else ("trails" if lo > 0 else "ties with")
+    _boot_cache[(scen, col, a, b, run)] = word
+    return word
+
+
+def _du_word(scen, col=_E150_C0):
+    """'beats', 'trails' or 'ties with': DU-MFOCUSS against MFOCUSS on GOSPA in one cell (_pair_word)."""
+    return _pair_word(scen, col, "DU-MFOCUSS")
+
+
+def _pair_tally(a, b="MFOCUSS", scens=_E150_PAIRS, run=None):
+    """(beats, trails, cells): method a against method b on GOSPA over scens x all columns, by _pair_word."""
+    cols = sorted({k.split("|")[1] for k in _run_cells(run)})
+    words = [_pair_word(s_, c_, a, b, run) for s_ in scens for c_ in cols]
+    return words.count("beats"), words.count("trails"), len(words)
+
+
+def _du_pair_wins():
+    """(beats, trails, cells): DU-MFOCUSS against MFOCUSS over all pair cells."""
+    return _pair_tally("DU-MFOCUSS")
+
+
+def _ssn_vs_music():
+    """(beats, trails, cells): SubspaceNet-MUSIC against classical MUSIC over every cell."""
+    return _pair_tally("SubspaceNet-MUSIC", "MUSIC (classical)", tuple(_E150_SOURCES))
+
+
+_DU_PARAMS = _E150.with_name("du_params.json")          # written by deck/du_param_count.py
+_DU_TENSOR_NAME = {"lambda_schedule": "\u03bb-schedule", "p_schedule": "p-schedule"}
+
+
+def _du_size(dom="synth"):
+    """(layers, extension iterations, learned parameters, 'λ 20, p 20, …') of the deployed DU checkpoint."""
+    d = _json.loads(_DU_PARAMS.read_text(encoding="utf-8"))[dom]
+    parts = ", ".join(f"{_DU_TENSOR_NAME.get(k, k)} {v}" for k, v in d["by_tensor"].items())
+    return d["layers"], d["extend_iters"], d["learned_params"], parts
+
+
+def _md_moves(a, b):
+    """Methods whose Synth->Synth MD % falls / rises from scenario a to scenario b."""
+    md = lambda sc, m: _E150_CELLS[f"{sc}|{_E150_C0}|{m}"][1]
+    fall = [m for m in _E150_METHODS if md(b, m) < md(a, m)]
+    rise = [m for m in _E150_METHODS if md(b, m) > md(a, m)]
+    return fall, rise
+
+
+def _md_move_txt(a, b):
+    """How the Synth->Synth MD % moves from scenario a to b: fallers counted, risers and holders named."""
+    fall, rise = _md_moves(a, b)
+    hold = [m for m in _E150_METHODS if m not in fall + rise]
+    say = lambda ms, one, many: f"{', '.join(ms)} {one if len(ms) == 1 else many}."
+    return (f"{len(fall)} of {len(_E150_METHODS)} miss-rates fall against the 15\u00b0 case, the aperture signature. "
+            + (say(rise, "rises", "rise") if rise else "None rises.")
+            + (" " + say(hold, "holds level", "hold level") if hold else ""))
+
+
+# slot in the stored cell -> how that one metric is named, ramped, formatted and coloured.
+# Cell layout written by deck/eval_150.py: [RMS_detected, MD%, RMS_all, MAP%, GOSPA, Hof dfMAE, Hof MD%, Hof FA%, Hof skipped].
+_E150_METRIC = {
+    "gospa": dict(slot=4, unit="GOSPA\u00b0", fmt="{:.2f}", lower_is_better=True, span_floor=0.05),
+    "map":   dict(slot=3, unit="MAP\u202f%",   fmt="{:.1f}", lower_is_better=False, span_floor=2.0),
+}
+_E150_TIE_SPAN = {"gospa": 0.02, "map": 1.0}   # practical equivalence: rows whose SHOWN values differ by at
+                                               # most this are named together, with their range shown. It is
+                                               # not a significance test; that is _pair_word's paired bootstrap.
+
+
+def _range_txt(vs, fmt):
+    """'a' or 'a–b': the shown range of the values vs."""
+    lo, hi = fmt.format(min(vs)), fmt.format(max(vs))
+    return lo if lo == hi else f"{lo}\u2013{hi}"
+
+
+def _tie_groups(rows, fmt, span):
+    """[(range as shown, [names])] from best-first (value, name) rows. A row joins the group above it
+    when its shown value lies within span of that group's first shown value."""
+    shown = lambda v: float(fmt.format(v))
+    groups = []
+    for v, m in rows:
+        d = abs(shown(v) - shown(groups[-1][0][0])) if groups else float("inf")
+        if d <= span or math.isclose(d, span):         # float rounding: 4.98 - 4.96 > 0.02
+            groups[-1].append((v, m))
+        else:
+            groups.append([(v, m)])
+    return [(_range_txt([v for v, _ in g], fmt), [m for _, m in g]) for g in groups]
+
+
+def _top_gospa(scen, k=3, col=_E150_C0):
+    """The k lowest GOSPA groups in one cell, as 'A / B x.xx°', near-equal rows grouped by _tie_groups.
+    Computed, never typed."""
+    rows = sorted(((_E150_CELLS[f"{scen}|{col}|{m}"][4], m) for m in _E150_METHODS), key=lambda t: t[0])
+    gr = _tie_groups(rows, _E150_METRIC["gospa"]["fmt"], _E150_TIE_SPAN["gospa"])
+    if len(gr) == 1:
+        return f"all {len(rows)} rows read {gr[0][0]}\u00b0"
+    return ", ".join(" / ".join(ms) + f" {v}\u00b0" for v, ms in gr[:k])
+
+
+def _fewest_md(scen, col=_E150_C0):
+    """The rows with the fewest missed detections in one cell; GOSPA breaks ties, and rows still
+    tied at the shown precision are all named."""
+    c = lambda m: _E150_CELLS[f"{scen}|{col}|{m}"]
+    key = lambda m: (c(m)[1], round(c(m)[4], 2))
+    best = min(key(m) for m in _E150_METHODS)
+    tied = [m for m in _E150_METHODS if key(m) == best]
+    return f"{' / '.join(tied)} at {_rmd(scen, tied[0], col)}"
+
+
+def _flattered(scen, col=_E150_C0):
+    """The row whose detected-only RMS sits furthest below its RMS over ALL sources: the misses it drops.
+    A row with no detected source (NaN detected RMS) has no gap to show and is skipped."""
+    c = lambda m: _E150_CELLS[f"{scen}|{col}|{m}"]
+    ok = [m for m in _E150_METHODS if c(m)[0] == c(m)[0] and c(m)[2] == c(m)[2]]     # NaN-safe
+    m = max(ok, key=lambda m: c(m)[2] - c(m)[0])
+    return m, c(m)
+
+
+_FLATTER_MIN_DEG = 0.05          # a detected-vs-all RMS gap below this is no gap at the shown precision
+_SEED_EQ_DEG = 0.01              # two errors closer than this count as the same estimate
+_SEED_GAP_SHOWN = ("MFOCUSS", "IAA", "DoAFormer", "DU-MFOCUSS")
+
+
+def _seed_gap_txt(col="Synth-to-Synth"):
+    """'MFOCUSS matches ML on 2 % of seeds, 0.06 deg apart on average, ...' from the live traces."""
+    import numpy as _np
+    p = _E150.with_name("eval_150_traces.npz")
+    if not p.exists():
+        return "[eval_150_traces.npz missing]"
+    tr = _np.load(p)
+    ml = _np.asarray(tr[f"single__{col}__ML (beamscan)"], float).ravel()
+    out = []
+    for m in _SEED_GAP_SHOWN:
+        k = f"single__{col}__{m}"
+        if k in tr.files:
+            e = _np.asarray(tr[k], float).ravel()
+            out.append(f"{m} {100 * _np.mean(_np.abs(e - ml) < _SEED_EQ_DEG):.0f}\u202f% "
+                       f"({_np.mean(_np.abs(e - ml)):.2f}\u00b0 apart on average)")
+    return ", ".join(out)
+
+
+def _crlb(scen, col=_E150_C0):
+    c = _E150_CELLS[f"{scen}|{col}|CRLB"]
+    return f"{c[0]:.2f}° RMS, {c[2]:.2f}° median"
+
+
+# The "Reading" bullets under each table. Every number AND every ranking is computed from the live
+# table: the previous text hard-coded values and orderings ("X leads at ..."), which a rerun turned
+# stale without any error. Historical facts are kept only where they are phrased in the past tense.
 _E150_READ = {
     "single": [
-        'Widening SNR to U(6,30)\u202fdB broke the tie. The methods now separate. Classical MUSIC leads clean synthetic at 1.82°/1\u202f%, then SubspaceNet-MUSIC 1.86° and DoAFormer 1.97°. ML, ML-2D, MFOCUSS and DU-MFOCUSS sit together at 2.02–2.03°. The median bound is 1.06°.',
-        'SPICE is the outlier at 2.39°/10\u202f%. It is the only method that misses a lone source at all. Every other row holds 0–1\u202f% MD. Measured separately in the 6–12\u202fdB band, SPICE ran 16.08° against 2.2° for the rest. Its structured covariance fit collapses at low SNR.',
-        "At the old 25–30\u202fdB range every cell read the same value. Only 21–28\u202f% of each method's error was its own back then. The rest was the shared noise realization. Cross-method spread is 0.07° at 24–30\u202fdB and 17.4° at 6–12\u202fdB. Low SNR is where estimators actually differ.",
+        f"Lowest GOSPA on {_E150_C0}: {_top_gospa('single')}. The CRLB is {_crlb('single')}.",
+        f"MFOCUSS, the baseline, reads {_rmd('single', 'MFOCUSS')}. DU-MFOCUSS reads {_rmd('single', 'DU-MFOCUSS')} and {_du_word('single')} it on GOSPA.",
+        (f"Detected-only RMS flatters a method that misses: {_flattered('single')[0]} reads {_flattered('single')[1][0]:.2f}° detected, {_flattered('single')[1][2]:.2f}° over all sources."
+         if _flattered('single')[1][2] - _flattered('single')[1][0] >= _FLATTER_MIN_DEG
+         else "No method misses a lone source, so detected-only and all-source RMS agree.")
+        ,
+        f"Seed by seed they still differ. Share of seeds within 0.01° of ML: {_seed_gap_txt()}.",
+        "SNR is per element at element 3, as in the MATLAB simulation. Under the old whole-array label every row read about 2°.",
+        "ML, MUSIC, MFOCUSS and IAA run Hof's own code, checked against MATLAB. MUSIC, MFOCUSS, IAA and DU-MFOCUSS then take a count-aware ML refinement.",
     ],
     "reuse15": [
-        'Two independent sources ≥15° apart, now reaching down to 6\u202fdB. SubspaceNet-MUSIC leads Synth→Synth at 3.33°/16\u202f%. ML-2D reads 3.52°/12\u202f%, classical MUSIC 3.63°/23\u202f%. DoAFormer is the best on detection at 4.06°/5\u202f%.',
-        'ML beamscan fails outright at 6.26°/62\u202f% MD. A 1-D scan cannot place two peaks inside one ≈50° beam. The same likelihood searched jointly fixes it: ML-2D reads 3.52°/12\u202f%.',
-        'The classical sparse pair struggles at this SNR. MFOCUSS 5.28°/37\u202f%, SPICE 5.16°/34\u202f%, both well above the 3.42° median bound. DU-MFOCUSS separates from them at 4.73°/25\u202f%, beating the method it unfolds on both metrics.',
+        f"Two independent sources ≥15° apart. Lowest GOSPA: {_top_gospa('reuse15')}. Fewest misses: {_fewest_md('reuse15')}.",
+        f"ML beamscan reads {_rmd('reuse15', 'ML (beamscan)')}. A 1-D scan cannot place two peaks inside one ≈50° beam. The joint search, ML-2D, reads {_rmd('reuse15', 'ML-2D (joint)')}.",
+        f"MFOCUSS reads {_rmd('reuse15', 'MFOCUSS')}, classical MUSIC {_rmd('reuse15', 'MUSIC (classical)')}, IAA {_rmd('reuse15', 'IAA')}. DU-MFOCUSS reads {_rmd('reuse15', 'DU-MFOCUSS')} and {_du_word('reuse15')} MFOCUSS on GOSPA.",
     ],
     "reuse25": [
-        'Widening the pair to ≥25° helps most methods. Classical MUSIC 2.99°/16\u202f%, ML-2D 3.15°/8\u202f%, SubspaceNet-MUSIC 3.19°/12\u202f%. Five of eight miss-rates fall against the 15° case, the aperture signature. DU-MFOCUSS, DoAFormer and ML beamscan rise slightly.',
-        "DoAFormer holds the best detection at 4.13°/7\u202f%, just ahead of ML-2D at 8\u202f%. Its RMS is higher than MUSIC's, but it misses far fewer sources. Read RMS and MD together here.",
-        'ML beamscan still fails at 5.63°/68\u202f%. Even a 25–40° pair sits inside a single beamwidth. The three sparse methods stay at 4.4–4.9° with 27–36\u202f% MD.',
+        f"Pairs ≥25° apart. Lowest GOSPA: {_top_gospa('reuse25')}. Fewest misses: {_fewest_md('reuse25')}.",
+        _md_move_txt("reuse15", "reuse25"),
+        f"ML beamscan reads {_rmd('reuse25', 'ML (beamscan)')}: a 25–40° pair still sits inside one beamwidth. MFOCUSS reads {_rmd('reuse25', 'MFOCUSS')}. DU-MFOCUSS reads {_rmd('reuse25', 'DU-MFOCUSS')} and {_du_word('reuse25')} MFOCUSS on GOSPA.",
     ],
     "multipath15": [
-        'Coherent pairs at ρ\u202f=\u202f0.9, the decisive scenario. DoAFormer leads decisively at 2.87°/1\u202f%. SubspaceNet-MUSIC follows at 3.12°/13\u202f%. Both read below the 5.22° median bound, which a biased learned estimator is allowed to do.',
-        'The classical methods collapse here. Classical MUSIC 5.66°/49\u202f%, MFOCUSS 5.75°/38\u202f%, SPICE 6.04°/41\u202f%. ML beamscan is unusable at 8.36°/84\u202f%. Coherence plus low SNR is the hardest combination in the benchmark.',
-        'DU-MFOCUSS was the disappointment here at 6.66°/64\u202f%, worse than the MFOCUSS it unfolds. Three bugs and an SNR feature later it reads 4.13°/18\u202f% against MFOCUSS at 5.75°/38\u202f%. The miss-rate fell by more than half. See ‘DU-MFOCUSS lost to the method it unfolds’.',
+        f"Coherent pairs at ρ = 0.9, 15–40° apart. Lowest GOSPA: {_top_gospa('multipath15')}. Fewest misses: {_fewest_md('multipath15')}. The CRLB is {_crlb('multipath15')}; a biased learned estimator may read below it.",
+        f"Classical MUSIC reads {_rmd('multipath15', 'MUSIC (classical)')} and IAA {_rmd('multipath15', 'IAA')}. ML beamscan reads {_rmd('multipath15', 'ML (beamscan)')}.",
+        f"MFOCUSS reads {_rmd('multipath15', 'MFOCUSS')}. DU-MFOCUSS reads {_rmd('multipath15', 'DU-MFOCUSS')} and {_du_word('multipath15')} it on GOSPA.",
     ],
     "multipath25": [
-        'Coherent pairs at 25°. DoAFormer leads at 2.78°/0\u202f%, a clean sweep on detection. Then SubspaceNet-MUSIC 3.31°/13\u202f% and ML-2D 4.04°/18\u202f%. The median bound is 4.39°.',
-        "ML beamscan detects almost nothing. MD is 99\u202f% in all three columns, so its RMS rests on 1\u202f% of sources. A coherent pair merges into one lobe, and the single peak rarely clears either source's threshold.",
-        "DU-MFOCUSS now leads MFOCUSS here too, 3.84°/21\u202f% against 5.46°/41\u202f%. It was 6.19°/71\u202f% before the lp-floor fix. DU's miss-rate is lower in all 12 pair cells and ties at 0\u202f% on singles. Its RMS is lower in 13 of 15.",
+        f"Coherent pairs ≥25° apart. Lowest GOSPA: {_top_gospa('multipath25')}. Fewest misses: {_fewest_md('multipath25')}. The CRLB is {_crlb('multipath25')}.",
+        f"ML beamscan reads {_rmd('multipath25', 'ML (beamscan)')}. A coherent pair merges into one lobe, so a single peak rarely clears either source's threshold.",
+        f"MFOCUSS reads {_rmd('multipath25', 'MFOCUSS')}. DU-MFOCUSS reads {_rmd('multipath25', 'DU-MFOCUSS')}. Over the {_du_pair_wins()[2]} pair cells it beats MFOCUSS on GOSPA in {_du_pair_wins()[0]}, ties in {_du_pair_wins()[2] - _du_pair_wins()[0] - _du_pair_wins()[1]} and trails in {_du_pair_wins()[1]} (paired bootstrap, 95\u202f%).",
     ],
 }
 
 
 def add_superseded_notice_slide():
     """Loud warning: this deck's performance tables predate the 2026-09 correction campaign."""
+    one = [_E150_CELLS[f"single|{_E150_C0}|{m}"][2] for m in _E150_METHODS]     # RMS over all sources
+    crlb = _E150_CELLS[f"single|{_E150_C0}|CRLB"][0]
     sl = add_blank("⚠ These performance numbers are SUPERSEDED", theme="Results",
                    subtitle="The tables in this deck come from the original compare_v3 evaluation. Six defects have since been found and fixed; the corrected results live in MFOCUSS_AI_Improvements_Compact_Heatmap.pptx.")
     _add_card(sl, 0.35, 1.3, 12.65, 2.5, fill=COL_CARD_BG2)
@@ -3649,8 +4041,9 @@ def add_superseded_notice_slide():
     _add_text(sl, 0.55, 4.03, 12.2, 0.3, "What replaced them", size=11.5, bold=True, color=THEMES["Final"][1])
     bullets(sl, 0.6, 4.37, 12.1, 1.7, [
         "A rebuilt evaluation at the true 150 MHz carrier: 8 methods + the CRLB, five scenarios × three train→test domains, N = 400 scenes per cell, reproducible from fixed seeds via deck/eval_150.py.",
-        "All eight methods now reach the CRLB on single-source synthetic data (0.4° vs a 0.39° bound) — eight independent estimators agreeing with theory.",
-        "Headline conclusions that SURVIVED the correction: DoAFormer dominates coherent multipath; ML and classical MUSIC lead the non-coherent cases; SubspaceNet-MUSIC collapses under coherence; DU-MFOCUSS beats MFOCUSS on coherent pairs once both are configured identically.",
+        f"On one synthetic source all {len(one)} methods read {min(one):.2f}\u2013{max(one):.2f}\u00b0, "
+        f"within {math.ceil(100 * (max(one) / crlb - 1))}\u202f% of the {crlb:.2f}\u00b0 CRLB.",
+        "Today's headline conclusions are on the Conclusions slide, each computed from the live results.",
     ], size=8.6, gap=0.05)
     _add_text(sl, 0.35, 6.25, 12.65, 0.4,
               "Kept for provenance and for the derivations / block-flow slides, which remain valid. For any performance figure, use the Compact_Heatmap deck.",
@@ -3718,6 +4111,14 @@ def add_ml2d_deriv2_slide():
 
 def add_ml2d_why_slide():
     """Why the joint search is not bounded by the Rayleigh limit, and what it costs."""
+    cols = sorted({k.split("|")[1] for k in _E150_CELLS})
+    gs = lambda s_, c_, m: _E150_CELLS[f"{s_}|{c_}|{m}"][4]
+    pc = [(s_, c_) for s_ in _E150_PAIRS for c_ in cols]
+    rc = [(s_, c_) for s_, c_ in pc if s_.startswith("reuse")]
+    k_floor = sum(max(_E150_METHODS, key=lambda m: gs(s_, c_, m)) == "ML (beamscan)" for s_, c_ in pc)
+    k_top = sum(min(_E150_METHODS, key=lambda m: gs(s_, c_, m)) == "ML-2D (joint)" for s_, c_ in rc)
+    beat2d = [m for m in _E150_METHODS if m != "ML-2D (joint)"
+              and all(_pair_word(s_, c_, m, "ML-2D (joint)") == "beats" for s_, c_ in pc if s_.startswith("multipath"))]
     sl = add_blank("Deterministic ML — why a JOINT search is not bounded by the Rayleigh limit", theme="Background",
                    subtitle="Beamscan ML and joint ML share the same formula at M=1 and diverge completely at M=2. This is the single most important distinction in the performance tables.")
     _add_card(sl, 0.35, 1.2, 6.25, 2.75, fill=COL_CARD_BG2)
@@ -3740,12 +4141,23 @@ def add_ml2d_why_slide():
     _add_text(sl, 0.55, 4.16, 12.2, 0.3, "What this means for the tables", size=11.5, bold=True, color=THEMES["Final"][1])
     bullets(sl, 0.6, 4.5, 12.1, 2.55, [
         "SINGLE SOURCE: the two are mathematically IDENTICAL (the M=1 reduction), so they must — and do — report the same number. A difference there would indicate a bug.",
-        "CLOSE PAIRS: they diverge completely. Beamscan ML is the WEAKEST method, because a 15–40° pair sits inside one beamwidth; joint ML is the STRONGEST, being statistically optimal and approaching the CRLB.",
-        "The pair therefore BRACKETS every other method: beamscan ML is the floor reachable without resolving anything, joint ML the ceiling reachable with unlimited compute. MUSIC, MFOCUSS, SPICE, SubspaceNet-MUSIC and DoAFormer all live between them.",
-        "Practical reading: a method close to ML-2D is near-optimal; a method near beamscan ML is not resolving the pair at all, whatever its RMS suggests.",
+        f"CLOSE PAIRS: they diverge. Beamscan ML has the highest GOSPA in {k_floor} of {len(pc)} pair cells: a 15–40° pair sits inside one beamwidth.",
+        f"Joint ML has the lowest GOSPA in {k_top} of {len(rc)} independent-pair cells.",
+        (f"On coherent pairs (ρ = 0.9) it is no ceiling: {' and '.join(beat2d)} beat it in every coherent cell (paired bootstrap)."
+         if beat2d else "On coherent pairs no method beats it in every cell (paired bootstrap)."),
+        "Practical reading: a method near beamscan ML is not resolving the pair at all, whatever its RMS suggests.",
         "Caveat: joint ML needs the source count M in advance and costs O(G^M), so it is a yardstick rather than a deployable estimator for M > 2.",
     ], size=8.8)
     return sl
+
+
+def _ml_ap_txt():
+    """How often AP reached the joint ML optimum on the bench's pair scenes (deck/ml_ap_check.py)."""
+    if not _ML_AP.exists():
+        return "[run python deck/ml_ap_check.py]"
+    a = _json.loads(_ML_AP.read_text(encoding="utf-8"))
+    return (f"On {a['scenes']} bench pair scenes it reached the exhaustive optimum on {a['same_pct']:.0f}\u202f%; "
+            f"elsewhere it stopped where no single angle improves, within {a['dist_p90_deg']:.1f}° on 90\u202f% (up to {a['dist_max_deg']:.0f}°).")
 
 
 def add_ml_ap_slide():
@@ -3764,8 +4176,8 @@ def add_ml_ap_slide():
         "Fix all but one angle": "Coordinate ascent on the exact ML criterion - the objective is unchanged, only the way it is maximized. Each sweep can only increase the likelihood, so the iteration is monotone.",
         "Project the others out": "The already-estimated sources are removed from the data by an orthogonal projection, so the remaining search sees only what they cannot explain. This is the 'alternating projection'.",
         "1-D update": "What remains is a scan over ONE angle - the same cost as a beamscan - but computed in the space orthogonal to the other sources. That is why it resolves pairs a plain beamscan cannot.",
-        "Initialization": "Sources are added one at a time, each found with the previous ones projected out. AP converges to a LOCAL maximum, and this initialization is what makes it reliably land on the global one.",
-        "Complexity": "Linear in the grid instead of exponential in the source count. Measured: identical answers to the exhaustive search (0.00 deg) and 4.5x faster at a 0.2 deg grid; for M=3, 457,310 triples become ~5,076 evaluations.",
+        "Initialization": "Sources are added one at a time, each found with the previous ones projected out. AP converges to a LOCAL maximum; this initialization makes the global one likely, not certain.",
+        "Complexity": "Linear in the grid instead of exponential in the source count: 4.5x faster at a 0.2 deg grid, and for M=3, 457,310 triples become ~5,076 evaluations. " + _ml_ap_txt(),
     }
     y = 1.16
     for i, (name, eq) in enumerate(rows):
@@ -3776,11 +4188,11 @@ def add_ml_ap_slide():
         y += 1.07
     _add_card(sl, 0.4, y + 0.02, 12.5, SLIDE_H - y - 0.16, fill=COL_CARD_BG2)
     _add_text(sl, 0.6, y + 0.08, 12.1, 0.26, "Measured — exhaustive vs AP at MATCHED grid resolution (M = 2)", size=10.5, bold=True, color=THEMES["Final"][1])
-    tbl = ("  grid step      G      pairs to score      exhaustive        AP     speedup   agreement\n"
-           "     2.0 deg     71             2,485          0.4 ms    7.9 ms      0.05x       0.00 deg\n"
-           "     1.0 deg    141             9,870          1.5 ms   11.2 ms      0.13x       0.00 deg\n"
-           "     0.5 deg    281            39,340          6.0 ms   13.2 ms      0.45x       0.00 deg\n"
-           "     0.2 deg    701           245,350         63.3 ms   14.0 ms      4.50x       0.00 deg")
+    tbl = ("  grid step      G      pairs to score      exhaustive        AP     speedup\n"
+           "     2.0 deg     71             2,485          0.4 ms    7.9 ms      0.05x\n"
+           "     1.0 deg    141             9,870          1.5 ms   11.2 ms      0.13x\n"
+           "     0.5 deg    281            39,340          6.0 ms   13.2 ms      0.45x\n"
+           "     0.2 deg    701           245,350         63.3 ms   14.0 ms      4.50x")
     _add_text(sl, 0.6, y + 0.36, 12.1, 1.0, tbl, size=8.6, color=COL_TEXT, name="Consolas", wrap=False)
     _add_text(sl, 0.6, y + 1.36, 12.1, 0.3,
               "AP's cost is nearly FLAT in G while the exhaustive search grows quadratically — the crossover is ~0.5°, and for M ≥ 3 exhaustive is simply intractable. Related: IQML (Bresler & Macovski 1986), MODE/WSF (Stoica & Sharman 1990), RELAX (Li & Stoica 1996), SAGE (Fessler & Hero 1994).",
@@ -3790,6 +4202,7 @@ def add_ml_ap_slide():
 
 def add_mp_bughunt_slide():
     """The multipath bug hunt: what was measured, what was falsified, what actually fixed it."""
+    sb, st, sn = _pair_tally("SubspaceNet-MUSIC", "MUSIC (classical)", tuple(_E150_SOURCES))
     sl = add_blank("Multipath bug hunt — three hypotheses, two falsified, one root cause", theme="Background",
                    subtitle="SubspaceNet-MUSIC scored 74 % miss-rate on coherent pairs while CLASSICAL MUSIC on the raw covariance scored 5 %. A learned model losing to its own classical special-case is a bug by definition, so each candidate was measured rather than argued.")
     T = THEMES["Background"][1]
@@ -3805,7 +4218,8 @@ def add_mp_bughunt_slide():
          "CONFIRMED — this reproduces the entire gap: multipath-25 2.73°/4 % on the raw covariance vs 4.87°/65 % on the CNN's. The CNN's 2nd eigenvalue is HIGHER (−14.5 vs −17.8 dB), so it is not rank collapse: the subspace is steered wrong."),
         ("ROOT CAUSE · train/eval readout mismatch",
          "Training reads the spectrum with a soft-argmax over cell_size; EVAL takes hard peaks. At the 0.3 default that window is ±42° — WIDER than any pair scored — so for a 25–40° pair it covered BOTH sources and the gradient was never forced to separate them.",
-         "Retrained at ±3.5°: multipath-15 MD 73.2 % → 0.5 %, multipath-25 63.2 % → 0.2 %, reuse-15 7.0 % → 1.2 %, single unchanged. The learned model now BEATS classical MUSIC on every scenario."),
+         "Retrained at ±3.5°: multipath-15 MD 73.2 % → 0.5 %, multipath-25 63.2 % → 0.2 %, reuse-15 7.0 % → 1.2 %, single unchanged. The learned model then beat classical MUSIC on every scenario. "
+         f"Today SubspaceNet-MUSIC beats MUSIC on GOSPA in {sb} of {sn} cells. It ties {sn - sb - st} and trails {st} (paired bootstrap)."),
         ("H4 · MFOCUSS / SPICE edge picks",
          "The sanity plots showed MFOCUSS's second estimate pinned at ±70° in 2 of 3 panels, and it takes an edge estimate in 20–32 % of ALL pair scenes. A grid endpoint is not a peak, so restrict candidates to interior local maxima.",
          "FALSIFIED and REVERTED — it measured WORSE: MD reuse-15 15.0 → 26.8 %, multipath-25 25.5 → 44.2 %, with edge picks driven 32 % → 0. The boundary atom is often a LEGITIMATE estimate: sources are drawn to ±65°, the manifold compresses near the cone edge, and the threshold accepts it. For SPICE the same change was a literal no-op (identical to 4 s.f.), so it was dropped rather than kept as a dead setting."),
@@ -3825,10 +4239,16 @@ def add_mp_bughunt_slide():
 
 
 def add_two_coherences_slide():
-    """Why classical MUSIC beats MFOCUSS on the coherent rows: TWO different coherences."""
-    sl = add_blank("Two different coherences — why MUSIC beats MFOCUSS on the “multipath” rows",
+    """Why classical MUSIC beat MFOCUSS on the coherent rows -- SUPERSEDED by the MFOCUSS pair fixes,
+    kept as the record of the earlier diagnosis. The verdict line is read from the live table."""
+    d = _json.loads(_E150.read_text(encoding="utf-8"))
+    mp = [(s_, c_) for s_ in ("multipath15", "multipath25") for c_ in d["columns"]]
+    mf = [d["cells"][f"{s_}|{c_}|MFOCUSS"][1] for s_, c_ in mp]
+    mu = [d["cells"][f"{s_}|{c_}|MUSIC (classical)"][1] for s_, c_ in mp]
+    sl = add_blank("Two different coherences — why MUSIC beat MFOCUSS on the “multipath” rows",
                    theme="Background",
-                   subtitle="Theory says MUSIC needs rank(Rs)=M and must collapse as sources become coherent, while sparse recovery does not depend on rank. The tables show the opposite ordering — because the scenario varies TWO coherences at once, and they penalise opposite methods.")
+                   subtitle=f"SUPERSEDED: the fixed MFOCUSS beats MUSIC on {sum(a < b for a, b in zip(mf, mu))} of {len(mp)} multipath cells, "
+                            f"{min(mf)}-{max(mf)} % vs {min(mu)}-{max(mu)} % MD. Kept as the record.")
     T = THEMES["Background"][1]
     _add_card(sl, 0.35, 1.12, 7.5, 2.62, fill=COL_CARD_BG2)
     _add_text(sl, 0.5, 1.18, 7.2, 0.26, "AXIS 1 — SIGNAL coherence ρ  (penalises MUSIC)", size=10.5, bold=True, color=T)
@@ -3864,43 +4284,55 @@ def add_two_coherences_slide():
         "The row labelled “multipath” runs at ρ = 0.9, BELOW the crossover. At 0.9 the source covariance is still rank-2 — merely ill-conditioned — so MUSIC survives with 3.7 % MD, while MFOCUSS is already crippled by the SEPARATION axis it cannot escape.",
         "MFOCUSS loses at ρ = 0 too (14.7 % vs 0.0 %), before coherence is involved at all. Its handicap is sub-Rayleigh dictionary coherence, not correlation — and not power imbalance either: this sweep used EQUAL powers and reproduced the same 14.7 %.",
         "So that row is largely a SUB-RAYLEIGH RESOLUTION test wearing a coherence label: it penalises the axis MFOCUSS is weak on and barely exercises the axis it is strong on.",
-        "ρ = 0.9 was chosen deliberately — at exactly ρ = 1 the covariance is rank-1, which nothing can resolve and which would test the SCENARIO rather than the estimators. The consequence is that the tables never reach the regime where sparse recovery wins; that regime starts at ρ ≈ 0.99.",
+        "ρ = 0.9 was chosen deliberately — at exactly ρ = 1 the covariance is rank-1, a wall for subspace methods, and the tables would mostly measure that wall. The consequence is that the tables never reach the regime where sparse recovery wins; that regime starts at ρ ≈ 0.99.",
         "FIX THAT CAME OUT OF THIS: MFOCUSS annealed its lp exponent to p_min = 0.01 — effectively L0, winner-take-all — which is right for ONE source but wrong against a near-collinear dictionary, where committing hard to a single atom collapses the pair. p_min is now source-adaptive (0.01 for M = 1, 0.6 for M ≥ 2), exactly as λ already was. Multipath-15 MD 32.0 % → 17.5 %, multipath-25 25.5 % → 17.2 %, reuse-25 10.5 % → 8.2 %, single-source UNCHANGED at 0.42° on the 0.39° CRLB.",
     ], size=8.4)
     return sl
 
 
+_E150_EDGE_DEG = 70.0 - 0.5          # an estimate this close to the +/-70 cone edge counts as ON it
+_MPWHY = Path(r"C:/GitHub/DUNCS/data/simulations/doa_mp/mp_why.json")   # written by deck/doa_multipath_why.py
+
+
 def add_mp_why_slide():
-    """Three worked coherent scenes: the control that works next to the three that do not."""
-    figs = [FIG_DIR / f"doa_mp_why_r{r}.png" for r in (1, 2, 3)]
+    """Three worked coherent scenes, re-rendered through the fixed estimators. Every number is read
+    from the render's own mp_why.json and the live table, so a re-render cannot leave stale text."""
+    figs = [_MPWHY.parent / f"doa_mp_why_r{r}.png" for r in (1, 2, 3)]          # the render itself, never a copy
+    raw = _json.loads(_MPWHY.read_text(encoding="utf-8")) if _MPWHY.exists() else None
+    if not raw or "scenes" not in raw:
+        caps = ["Realization 1", "Realization 2", "Realization 3"]
+        notes = ["[run python deck/doa_multipath_why.py]"]
+    else:
+        sc, scen = raw["scenes"], f"multipath{int(raw['gap_deg'])}"
+        caps = [f"Realization {i + 1} \u2014 GT [{r['gt'][0]:.1f}\u00b0, {r['gt'][1]:.1f}\u00b0]" for i, r in enumerate(sc)]
+        errs = lambda k: ", ".join(f"{r['df_error'][k]:.1f}\u00b0" for r in sc)
+        md = lambda m: _E150_CELLS[f"{scen}|{_E150_C0}|{m}"][1]
+        cr = _json.loads(_E150.read_text(encoding="utf-8"))["meta"].get("count_refined", {})
+        _raw = lambda m: cr.get(m, m)                     # Hof's own output, as the figure shows it
+        edge = any(abs(v) >= _E150_EDGE_DEG for r in sc for v in r["est"]["MFOCUSS"])
+        notes = [
+            "DF error per scene, scored like the tables: one-to-one matching, averaged over the two sources.",
+            f"Classical MUSIC on the raw covariance: {errs('MUSIC_raw_cov')}. SubspaceNet-MUSIC, the same MUSIC on the CNN's covariance: {errs('SubspaceNet_MUSIC_CNNcov')}.",
+            f"The table agrees: {scen.replace('multipath', 'multipath-')} MD {md('SubspaceNet-MUSIC')}\u202f% for SubspaceNet-MUSIC against {md(_raw('MUSIC (classical)'))}\u202f% for Hof's raw MUSIC.",
+            f"MFOCUSS (Hof's): {errs('MFOCUSS')}. Its dictionary spans \u00b185\u00b0 and its peaks are read inside \u00b170\u00b0" + ("." if edge else ", and none of its estimates sits on the \u00b170\u00b0 edge."),
+            f"IAA (Hof's): {errs('IAA')}. Three scenes are anecdotes; the GOSPA and MAP tables carry the statistics.",
+            "These are Hof's raw outputs. The tables' rows add the count-aware ML refinement (round 3).",
+        ]
     return add_doa_sanity_slide(
-        "Why MFOCUSS / IAA / SubspaceNet-MUSIC lose on multipath — 3 worked examples",
-        "Same coherent scene in each panel: classical MUSIC on the RAW sample covariance (the control that works) overlaid with the three methods that fail. GT = green dashed; each method's own estimates are dashed in its own colour.",
-        figs,
-        ["Realization 1 — GT [10.1°, 47.2°]", "Realization 2 — GT [16.0°, 55.0°]", "Realization 3 — GT [−59.0°, −28.6°]"],
-        [
-            "CONTROL — MUSIC on R̂ = x xᴴ/T resolves all three pairs (DF 0.52° / 1.40° / 2.21°). ρ = 0.9 leaves the source covariance RANK-2, just ill-conditioned, so the information is present in the raw data. Any method that misses here is losing information the data still has.",
-            "SubspaceNet-MUSIC — the SAME MUSIC algorithm on the CNN's surrogate covariance: the nulls wash out into a broad plateau (panel 2) and estimates land on −23 dB ripples 60° from the source (panel 3). Swapping ONLY the covariance and holding the readout fixed reproduces the entire gap: 2.73°/4 % MD on the raw covariance vs 4.87°/65 % on the CNN's.",
-            "MFOCUSS — the second estimate is pinned at the GRID EDGE (+70° in panel 2, −70° in panel 3). _pick used a plain argmax, and an endpoint is not a peak: near the cone edge the steering vectors vary slowest with angle, so an edge atom correlates with almost any residual and absorbs it cheaply. When the coherent pair merges, the leftover energy piles there.",
-            "SPICE-IAA — merges the pair and reports the shoulders (4.15° / 4.27° / 7.17°). Its picker already filtered to local maxima but explicitly re-admitted the two grid ENDPOINTS as peaks, so it had the same edge escape hatch.",
-        ])
+        "Multipath \u2014 3 worked examples, re-rendered with the fixed estimators",
+        "Coherent pairs (\u03c1 = 0.9, \u2265 25\u00b0 apart) from today's scene generator (SNR per element at element 3, "
+        "U(6,30)\u202fdB), through today's retrained estimators. GT = green dashed; each method's estimates dashed in its colour.",
+        figs, caps, notes)
 
 
 # Budgets for the two scoring metrics. These MUST match doa_scenes.MAP_BUDGET_DEG and
-# doa_scenes.GOSPA_C_DEG -- they are restated here rather than imported because build_deck is
-# meant to run on python-pptx + matplotlib alone, without pulling in numpy/torch.
+# doa_scenes.GOSPA_C_DEG. They were restated to keep build_deck free of numpy; the paired
+# bootstrap (_pair_word, run at import by _E150_READ) now imports doa_scenes anyway.
 _E150_MAP_BUDGET_DEG = 10.0
 _E150_GOSPA_C_DEG = 10.0
 _E150_GOSPA_P = 2                       # must match doa_scenes.GOSPA_P
 # Sources per scene in each eval_150 scenario (eval_150.SCEN), for the sqrt(M) in GOSPA.
 _E150_SOURCES = {"single": 1, "reuse15": 2, "reuse25": 2, "multipath15": 2, "multipath25": 2}
-
-# slot in the stored cell -> how that one metric is named, ramped, formatted and coloured.
-# Cell layout written by deck/eval_150.py: [RMS_detected, MD%, RMS_all, MAP%, GOSPA].
-_E150_METRIC = {
-    "gospa": dict(slot=4, unit="GOSPA\u00b0", fmt="{:.2f}", lower_is_better=True, span_floor=0.05),
-    "map":   dict(slot=3, unit="MAP\u202f%",   fmt="{:.0f}", lower_is_better=False, span_floor=2.0),
-}
 
 _E150_METRIC_NOTE = {
     "gospa": (
@@ -3928,6 +4360,7 @@ def _metric_read(scen, cells, cols, metric):
     spec = _E150_METRIC[metric]
     slot, low = spec["slot"], spec["lower_is_better"]
     c0 = cols[0]
+    fdeg = _E150_METRIC["gospa"]["fmt"]      # degrees, as the tables show them
 
     def g(m, i):
         v = cells.get(f"{scen}|{c0}|{m}")
@@ -3940,22 +4373,40 @@ def _metric_read(scen, cells, cols, metric):
 
     order = rank(slot, low)
     rms = rank(0, True)                      # the metric this replaced
-    f = spec["fmt"].format
     unit = "\u00b0" if metric == "gospa" else "\u202f%"
-    b1 = (f"On {c0}, {order[0][1]} leads at {f(order[0][0])}{unit}. "
-          f"Then {order[1][1]} at {f(order[1][0])}{unit} and {order[2][1]} at {f(order[2][0])}{unit}. "
-          + ("Lower is better here." if low else "Higher is better here."))
-    if rms[0][1] != order[0][1]:
-        b2 = (f"The metric change moves the winner. Old RMS crowned {rms[0][1]} at {rms[0][0]:.2f}\u00b0. "
-              f"But it missed {g(rms[0][1], 1):.0f}\u202f% of sources, which RMS never charged it for. "
-              f"{order[0][1]} wins once every source is paid for.")
+    groups = _tie_groups(order, spec["fmt"], _E150_TIE_SPAN[metric])     # [(range as shown, [rows])], best first
+    names = " / ".join
+    tail = "Lower is better here." if low else "Higher is better here."
+    if len(groups) == 1:
+        sv = [float(spec["fmt"].format(v)) for v, _ in order if v == v]
+        b1 = (f"On {c0}, all {len(order)} rows read {groups[0][0]}{unit}"
+              + (f", within {spec['fmt'].format(max(sv) - min(sv))}{unit} of each other" if max(sv) > min(sv) else "")
+              + f". One source has one efficient answer. {tail}")
     else:
-        b2 = (f"{order[0][1]} led on the old RMS too, at {rms[0][0]:.2f}\u00b0. "
-              "So this ranking is not an artifact of the metric. "
-              "Where the two disagree, trust this one: a miss cannot hide inside it.")
-    b3 = (f"Weakest row is {order[-1][1]}, at {f(order[-1][0])}{unit}. "
-          f"Its miss-rate is {g(order[-1][1], 1):.0f}\u202f%, and this score charges it for that. "
-          "The hidden appendix shows the same cells as RMS\u00b0 / MD\u202f%.")
+        nxt = "; ".join(f"{names(ms)} {v}{unit}" for v, ms in groups[1:3])
+        b1 = f"On {c0}, best: {names(groups[0][1])} at {groups[0][0]}{unit}. Next: {nxt}. {tail}"
+    rms_best = [m for v, m in rms if fdeg.format(v) == fdeg.format(rms[0][0])]   # the old RMS's own first place
+    lead = [m for m in rms_best if m in groups[0][1]]
+    if len(groups) == 1:                     # nothing to re-rank: report the old metric's spread
+        b2 = f"The old RMS reads {_range_txt([v for v, _ in rms if v == v], fdeg)}\u00b0 on the same rows."
+    elif lead:
+        rest = [m for m in rms_best if m not in lead]
+        b2 = (f"The old RMS also put {names(lead)} first, at {fdeg.format(rms[0][0])}\u00b0"
+              + (f", level with {names(rest)}" if rest else "")
+              + ". Where the two metrics disagree, trust this one: a miss cannot hide inside it.")
+    else:
+        b2 = (f"The metric change moves the winner. Old RMS crowned {names(rms_best)} at {fdeg.format(rms[0][0])}\u00b0, "
+              f"while missing {'up to ' if len(rms_best) > 1 else ''}{max(g(m, 1) for m in rms_best):.0f}\u202f% of sources, "
+              f"which RMS never charged. {names(groups[0][1])} {'comes' if len(groups[0][1]) == 1 else 'come'} out ahead once every source is paid for.")
+    worst_v, worst = groups[-1]
+    md = max(g(m, 1) for m in worst)
+    if len(groups) == 1:
+        b3 = "No row stands out as weakest. The hidden appendix shows the same cells as RMS\u00b0 / MD\u202f%."
+    else:
+        b3 = (f"Weakest: {names(worst)} at {worst_v}{unit}. "
+              + (f"Miss-rate up to {md:.0f}\u202f%, which this score charges in full. " if md > 0
+                 else "It misses no source; it loses on precision. ")
+              + "The hidden appendix shows the same cells as RMS\u00b0 / MD\u202f%.")
     return [b1, b2, b3]
 
 
@@ -3973,13 +4424,18 @@ def add_e150_table_slide(scen, title, subtitle, metric="gospa"):
     cells = data["cells"]; cols = data["columns"]; ncol = len(cols)
     sl = add_blank(title, theme="Results", subtitle=subtitle)
     def cv(m, c): return cells.get(f"{scen}|{c}|{m}")
-    # SPICE and DoAFormer end in parent_model.local_ml_refine -- a local ML beamscan on the raw
-    # snapshots that REPLACES their estimate. No other method gets it, and because it is the same
-    # computation for both, the two agreed to 1e-3 on 90% of single-source scenes, which is what
-    # made this column read identically across ten very different algorithms. The refinement is
-    # kept (it is a real part of the deployed estimator, guarded to isolated sources); the
-    # unrefined readout is scored in eval_150_traces.npz so no number is misattributed.
-    rows = [(m, False) for m in _E150_METHODS]
+    # Every row is the method's own output (refine_deg = 0), and the classical rows are Hof's code. The
+    # two methods that once ended in the local-ML polish get an italic twin beneath them at the run's
+    # refine_deg: shown beside the own output, never coloured or ranked (the reading uses _E150_METHODS).
+    # MUSIC, MFOCUSS, IAA and DU-MFOCUSS end in the count-aware ML refinement (eval_150.COUNT_REFINED);
+    # each one's own output, before it, is the italic twin beneath it, also never coloured or ranked.
+    meta = data["meta"]
+    twin = {b: r for r, b in meta.get("refined", {}).items()}
+    raw = meta.get("count_refined", {})                         # refined row -> its own (raw) output
+    twin_lab = f"↳ + ML refine (±{meta.get('refine_deg', 0):g}°)"
+    raw_lab = "↳ before the ML refinement"
+    rows = [t for m in _E150_METHODS for t in [(m, None)] + ([(twin[m], twin_lab)] if m in twin else [])
+            + ([(raw[m], raw_lab)] if m in raw else [])]
     SINGLE = metric != "rms_md"
     spec = _E150_METRIC.get(metric)
 
@@ -4036,19 +4492,19 @@ def add_e150_table_slide(scen, title, subtitle, metric="gospa"):
         if b is None:
             txt = "\u2014"
         elif metric == "map":
-            txt = f"{100.0 * max(0.0, 1.0 - b / _E150_MAP_BUDGET_DEG):.0f}"
+            txt = spec["fmt"].format(100.0 * max(0.0, 1.0 - b / _E150_MAP_BUDGET_DEG))
         else:
             txt = f"{b:.2f}"
         _add_text(sl, cx + 0.03, y, fw - 0.12, 0.34, txt, size=9.4,
                   italic=True, color=COL_TEXT, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
         cx += fw
     y += 0.36
-    for m, is_own in rows:
-        cx = x0; hero = m.startswith("DU-MFOCUSS-guarded")
+    for m, lab in rows:
+        cx = x0; hero = m.startswith("DU-MFOCUSS-guarded"); is_own = lab is not None
         _add_card(sl, cx, y, mw - 0.07, pitch - 0.02, fill=(COL_CARD_BG2 if hero else COL_CARD_BG))
         mcol = (THEMES["DUNCS"][1] if m.startswith("DU") else
                 THEMES["SubspaceNet"][1] if (m.startswith("SubspaceNet") or m.startswith("DoAFormer")) else COL_WARN)
-        _add_text(sl, cx + 0.08, y, mw - 0.2, pitch - 0.02, m, size=(7.8 if is_own else 8.6),
+        _add_text(sl, cx + 0.08, y, mw - 0.2, pitch - 0.02, lab if is_own else m, size=(7.8 if is_own else 8.6),
                   bold=(not is_own), italic=is_own, color=(COL_SUB if is_own else mcol), anchor=MSO_ANCHOR.MIDDLE)
         cx += mw
         for ci, c in enumerate(cols):
@@ -4094,6 +4550,7 @@ def add_e150_table_slide(scen, title, subtitle, metric="gospa"):
               "One fixed seed per scenario\u00d7column, so every method sees the SAME 400 scenes. The comparison is therefore paired. "
               "Per scene, estimates are matched one-to-one to the true angles by Hungarian assignment. A source counts as DETECTED "
               "if its matched error clears the threshold. That threshold is half the true separation, capped at 10\u00b0. "
+              "MUSIC, MFOCUSS, IAA and DU-MFOCUSS end in a count-aware ML refinement; the italic row beneath each is its output before it. "
               + _E150_METRIC_NOTE[metric],
               size=7.0, italic=True, color=COL_SUB)
     _add_text(sl, 0.3, y + 0.55, 12.85, 0.26,
@@ -4146,7 +4603,7 @@ def add_gospa_crlb_slide():
     _eq(sl, r"\alpha=2,\;|\Theta|=|\hat{\Theta}|=M\;\Rightarrow\;\mathrm{GOSPA}_{s}=\left[\sum_{m=1}^{M}\min\left(e_{m}^{p},\;c^{p}\right)\right]^{1/p},\qquad \mathrm{GOSPA}_{cell}=\sqrt{\frac{1}{S}\sum_{s=1}^{S}\mathrm{GOSPA}_{s}^{2}}",
         0.35, 1.70, h=0.40, center_w=12.65)
     _add_text(sl, 0.5, 2.12, 12.3, 0.26,
-              "\u03b3 is the optimal pairing, by Hungarian assignment. The source count is SUPPLIED, so the pairing is one-to-one and e\u2098 is well defined. "
+              "\u03b3 is the optimal pairing, by Hungarian assignment. The source count is SUPPLIED and the pairing is one-to-one. ML and MUSIC may return fewer estimates; a source left unpaired has no e\u2098, and GOSPA charges it c\u1d56/2. "
               "A pair further apart than c costs exactly c\u1d56. S\u202f=\u202f400 scenes, c\u202f=\u202f10\u00b0, p\u202f=\u202f2.",
               size=7.8, italic=True, color=COL_SUB)
 
@@ -4194,15 +4651,15 @@ def add_gospa_crlb_slide():
         mstar = 100.0 * max(0.0, 1.0 - b / _E150_MAP_BUDGET_DEG)
         gv = [cells[f"{scen}|{c0}|{m}"][4] for m in _E150_METHODS if len(cells[f"{scen}|{c0}|{m}"]) > 4]
         mv = [cells[f"{scen}|{c0}|{m}"][3] for m in _E150_METHODS if len(cells[f"{scen}|{c0}|{m}"]) > 3]
-        beat = bool(gv) and min(gv) < gstar
+        beat = {4: bool(gv) and min(gv) < gstar, 6: bool(mv) and max(mv) > mstar}   # column -> best beats its reference
         vals = [lab, str(M), f"{b:.2f}", f"{gstar:.2f}", f"{min(gv):.2f}" if gv else "\u2014",
-                f"{mstar:.0f}", f"{max(mv):.0f}" if mv else "\u2014"]
+                f"{mstar:.1f}", f"{max(mv):.1f}" if mv else "\u2014"]
         for jj, v in enumerate(vals):
             cx = x0 + sum(ws[:jj])
             _add_card(sl, cx, y, ws[jj] - 0.06, 0.27,
-                      fill=(COL_CARD_BG2 if (beat and jj in (4, 6)) else COL_CARD_BG))
+                      fill=(COL_CARD_BG2 if beat.get(jj) else COL_CARD_BG))
             _add_text(sl, cx + 0.04, y, ws[jj] - 0.14, 0.27, v, size=8.2,
-                      bold=(jj in (3, 5)), color=(COL_OK if (beat and jj in (4, 6)) else COL_TEXT),
+                      bold=(jj in (3, 5)), color=(COL_OK if beat.get(jj) else COL_TEXT),
                       align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
         y += 0.29
     _add_text(sl, 0.35, y + 0.03, 12.65, 0.42,
@@ -4336,20 +4793,55 @@ def add_three_bugs_slide():
     return sl
 
 
+_TRADEOFF_ROWS = [   # (row title, colour, methods summarized, what the method IS -- no numbers here)
+    ("ML (beamscan / joint)", COL_WARN, ("ML (beamscan)", "ML-2D (joint)"),
+     "The efficiency reference. The 1-D beamscan cannot split a pair inside one beam; the joint search (ML-2D) can, at O(G^M) cost."),
+    ("MUSIC (classical)", COL_WARN, ("MUSIC (classical)",),
+     "Training-free subspace method. It needs a clean noise subspace, which coherence corrupts. It ends in the count-aware ML refinement."),
+    ("MFOCUSS (classical)", COL_WARN, ("MFOCUSS",),
+     f"Hof's MFOCUSS_Core, training-free sparse recovery: Hof's Lambda stage on one source, λ = {_PAIR_LAM:g} on pairs. Coherent pairs can fuse into one atom; the count-aware ML refinement then splits them."),
+    ("IAA (classical)", COL_WARN, ("IAA",),
+     "Hof's IAA, training-free weighted least squares. It models the sources as uncorrelated, which coherent pairs violate. "
+     "On this short aperture its fixed point also grows false lobes near ±40°, even on noise alone. It ends in the count-aware ML refinement."),
+    ("SubspaceNet-MUSIC", THEMES["SubspaceNet"][1], ("SubspaceNet-MUSIC",),
+     "MUSIC on a CNN-learned covariance; the CNN reshapes what MUSIC sees."),
+    ("DoAFormer", THEMES["SubspaceNet"][1], ("DoAFormer",),
+     "Gridless transformer set predictor; its own output, no ML polish."),
+    ("DU-MFOCUSS", THEMES["DUNCS"][1], ("DU-MFOCUSS",),
+     "The MFOCUSS row unrolled, with a learned factor on its own \u03bb and p per layer; zero coefficients reproduce the MFOCUSS row exactly. It ends in the same ML refinement as MFOCUSS."),
+    ("DU-MFOCUSS-guarded", THEMES["DUNCS"][1], ("DU-MFOCUSS-guarded",),
+     "Per-sample better-of(DU, MFOCUSS) by reconstruction residual: no ground truth needed."),
+]
+
+
+def _tradeoff_line(methods):
+    """'Single 0.83° (CRLB 0.81°) · reuse GOSPA a–b°, MD c–d % · multipath ... · lowest pair GOSPA in k of 12'."""
+    cols = sorted({k.split("|")[1] for k in _E150_CELLS})
+    pairs = [(s_, c_) for s_ in _E150_PAIRS for c_ in cols]
+    out = []
+    for m in methods:
+        cell = lambda s_, c_: _E150_CELLS[f"{s_}|{c_}|{m}"]
+        rng = lambda pre, i: [cell(s_, c_)[i] for s_, c_ in pairs if s_.startswith(pre)]
+        g_r, g_m, md_r, md_m = rng("reuse", 4), rng("multipath", 4), rng("reuse", 1), rng("multipath", 1)
+        best = sum(cell(s_, c_)[4] <= min(_E150_CELLS[f"{s_}|{c_}|{o}"][4] for o in _E150_METHODS) for s_, c_ in pairs)
+        span = lambda v, f: (f.format(min(v)) if f.format(min(v)) == f.format(max(v))         # one value, not "0\u20130"
+                             else f.format(min(v)) + "\u2013" + f.format(max(v)))
+        out.append(f"{m}: single {cell('single', _E150_C0)[2]:.2f}\u00b0 (CRLB RMS {_E150_CELLS[f'single|{_E150_C0}|CRLB'][0]:.2f}\u00b0); "
+                   f"reuse GOSPA {span(g_r, '{:.1f}')}\u00b0, MD {span(md_r, '{}')}\u202f%; "
+                   f"multipath {span(g_m, '{:.1f}')}\u00b0, MD {span(md_m, '{}')}\u202f%"
+                   + (f"; lowest pair GOSPA in {best} of {len(pairs)} cells" if best else "") + ".")
+    if "DU-MFOCUSS" in methods:
+        b_, t_, n_ = _du_pair_wins()
+        out.append(f"Against MFOCUSS on pairs: beats it in {b_}, ties in {n_ - b_ - t_}, trails in {t_} of {n_} cells (paired bootstrap, 95\u202f%).")
+    return " ".join(out)
+
+
 def add_tradeoffs_rebuilt_slide():
     """Which method to use, based on the REBUILT (reproducible) results only."""
+    d = _json.loads(_E150.read_text(encoding="utf-8"))
     sl = add_blank("Model tradeoffs — which method, when (rebuilt results)", theme="Final",
-                   subtitle="Guidance from the rebuilt, reproducible evaluation only — the correct method set on the four train→test columns.")
-    rows = [
-        ("ML (Maximum Likelihood)", COL_WARN, "The efficiency reference: reaches the CRLB on single sources (0.4° vs 0.36°) and is best or joint-best on every independent-source case. Cost: an exhaustive M-dimensional grid search (O(G^M)) — ideal as a benchmark, expensive in real time for M > 2."),
-        ("MUSIC (classical)", COL_WARN, "The strongest practical all-rounder. At the CRLB on singles, and — critically — it BEATS the learned SubspaceNet-MUSIC on coherent multipath (3.4°/18 % vs 4.8°/76 %). Cheap, training-free, no domain-transfer risk."),
-        ("MFOCUSS (classical)", COL_WARN, "Training-free and at the CRLB on singles once the dictionary is unit-norm. On sub-Rayleigh pairs it is well behind the subspace methods (3.9°/16 % at 15°); its value is robustness and simplicity, not resolution."),
-        ("SPICE / IAA (classical)", COL_WARN, "Weakest here (2.7° even on clean singles). IAA-style covariance fitting is poorly conditioned at only T = 8 snapshots — it needs more snapshots to be competitive."),
-        ("SubspaceNet-MUSIC", THEMES["SubspaceNet"][1], "Excellent on INDEPENDENT sources (2.0°/10 % at 15°, 1.1°/1 % at 25°). Do NOT use under coherence: 55–76 % MD, worse than the classical MUSIC it is built on — the learned covariance destroys the subspace structure."),
-        ("DoAFormer", THEMES["SubspaceNet"][1], "The clear winner on COHERENT multipath (2.1°/0 % where everything else is 18–76 % MD) and the most domain-transferable method. Weakest on clean singles (1.2°) — a gridless regression head has no sub-grid refinement."),
-        ("DU-MFOCUSS", THEMES["DUNCS"][1], "Beats MFOCUSS on coherent pairs on IDENTICAL footing (4.2°/12 % vs 4.9°/18 % at 25°) — the gain comes from the learned λ/p and angle-dependent sparsity. On independent pairs it merely ties MFOCUSS."),
-        ("DU-MFOCUSS-guarded", THEMES["DUNCS"][1], "The safe deployment of DU: per-sample better-of(DU, MFOCUSS) chosen by reconstruction residual (no ground truth needed), so it is ≥ MFOCUSS everywhere by construction and recovers the CRLB on singles."),
-    ]
+                   subtitle=f"Guidance from the rebuilt, reproducible evaluation only. Every number below is read from the live table ({len(d['columns'])} train\u2192test columns).")
+    rows = [(name, col, desc + " " + _tradeoff_line(ms)) for name, col, ms, desc in _TRADEOFF_ROWS]
     y = 1.2
     for name, col, txt in rows:
         _add_card(sl, 0.35, y, 12.65, 0.72, fill=COL_CARD_BG2)
@@ -4390,17 +4882,49 @@ def add_crb_column_slide(title, subtitle, params, interp):
     return sl
 
 
+_E150_SRC_NAME = {"single": "single", "reuse15": "reuse \u226515\u00b0", "reuse25": "reuse \u226525\u00b0",
+                  "multipath15": "multipath \u226515\u00b0", "multipath25": "multipath \u226525\u00b0"}
+
+
+def _crb_line(col):
+    """'single 0.81° / 0.47° · reuse ≥15° ...' -- RMS / median of the per-scene bound, from the live table."""
+    return " \u00b7 ".join(f"{_E150_SRC_NAME[sc_]} {_E150_CELLS[f'{sc_}|{col}|CRLB'][0]:.2f}\u00b0 / "
+                          f"{_E150_CELLS[f'{sc_}|{col}|CRLB'][2]:.2f}\u00b0" for sc_ in _E150_SOURCES)
+
+
+# eval_150_pre_hof.json's names for rows renamed since (the Hof port renamed SPICE (IAA) to IAA).
+_PRE_HOF_NAME = {"IAA": "SPICE (IAA)"}
+_CRLB_SHORT = {"ML (beamscan)": "ML", "ML-2D (joint)": "ML-2D", "MUSIC (classical)": "MUSIC"}
+
+
+def _single_over_crlb(col, cells=None, rename=None):
+    """(min, max) % that the single-source rows sit above the cell's RMS CRLB (cells: a stored table)."""
+    cells, rename = (_E150_CELLS if cells is None else cells), (rename or {})
+    crlb = cells[f"single|{col}|CRLB"][0]
+    v = [100.0 * (cells[f"single|{col}|{rename.get(m, m)}"][2] / crlb - 1.0) for m in _E150_METHODS
+         if f"single|{col}|{rename.get(m, m)}" in cells]          # a stored table predates newer rows
+    return min(v), max(v)
+
+
+def _single_crlb_rows(col):
+    """'ML +7 %, MUSIC +9 %, ...': each single-source row's % above the RMS CRLB, closest first."""
+    crlb = _E150_CELLS[f"single|{col}|CRLB"][0]
+    v = sorted((100.0 * (_E150_CELLS[f"single|{col}|{m}"][2] / crlb - 1.0), _CRLB_SHORT.get(m, m)) for m in _E150_METHODS)
+    return ", ".join(f"{n} {p:+.0f}\u202f%" for p, n in v)
+
+
 def add_crb_synth_slide():
+    c0 = "Synth\u2192Synth"
     return add_crb_column_slide(
-        "CRB calculation — Synth→Synth column",
-        "The Cramér–Rao bound for the SYNTHETIC test manifold (synthetic sources on the recorded ULA3 @150 MHz).",
-        ["SNR: drawn per scene ~U(6,30) dB (array-gain / per-source convention matching how the learned models were trained).",
-         "Angles of arrival: front cone [−70°, +70°]; single = one drawn angle; pairs = two angles ≥15° (reuse / multipath) or ≥25° apart; multipath = coherent ρ→1.",
-         "Frequency: 150 MHz carrier (d/λ ≈ 0.234) on the recorded ULA3 MEASURED manifold (narrowband mid-band slice) — no analytic Vandermonde is assumed.",
-         "Signal covariance Ps: identity (unit powers) for non-coherent; coherence ρ→1 makes Ps singular and inflates the bound (the multipath columns)."],
-        ["Computed values: single 0.17° · reuse ≥15° 0.29° · multipath ≥15° 0.28° · reuse ≥25° 0.20° · multipath ≥25° 0.20°.",
-         "It is the deterministic-conditional floor: the ML estimator REACHES it on non-coherent scenes (ML ≈ 0.2–0.5°); sparse/subspace methods sit above by estimator inefficiency (grid quantization, soft-argmax bias, subspace-on-coherent collapse).",
-         "Levels differ from the legacy v3 table (CRB 0.37°) because that used a per-element SNR convention; here the noise scaling matches model training."])
+        "CRB calculation \u2014 Synth\u2192Synth column",
+        "The Cram\u00e9r\u2013Rao bound for the SYNTHETIC test scenes (synthetic sources on the recorded ULA3 @150 MHz).",
+        ["SNR: drawn per scene ~U(6,30)\u202fdB, per element at reference element 3 \u2014 the MATLAB simulation's convention.",
+         "Angles of arrival: \u00b165\u00b0 front cone; pairs are U(15,40)\u00b0 or U(25,40)\u00b0 apart; multipath pairs are partially coherent, \u03c1 = 0.9.",
+         "Frequency: 150 MHz carrier (d/\u03bb \u2248 0.23) on the recorded ULA3 MEASURED manifold \u2014 no analytic Vandermonde is assumed.",
+         "Per scene: deterministic (Stoica\u2013Nehorai) CRB with plug-in \u03c3\u0302\u00b2 and P\u0302s from the realized snapshots; the cell is the RMS over 400 scenes."],
+        [f"Computed values, RMS / median over the 400 scenes: {_crb_line(c0)}.",
+         f"On one source, each row above the RMS bound: {_single_crlb_rows(c0)}.",
+         "On pairs the bound is per source; compare it with GOSPA through b\u221aM (see \u2018GOSPA and the CRLB\u2019)."])
 
 
 def add_crb_real_slide():
@@ -4416,20 +4940,24 @@ def add_crb_real_slide():
 
 
 def add_crb_sim_slide():
+    c2 = "Sim\u2192Sim"
     return add_crb_column_slide(
-        "CRB calculation — Sim→Sim column (Data-from-Sim)",
-        "The bound for the DataSim @150 MHz test manifold (dense multipath simulation).",
-        ["SNR: NO drawn SNR — noise is baked into the sim. A per-scene PLUG-IN noise estimate is used: σ̂² = ‖P⊥A X‖²_F / (T·(N−M)) (residual off the GT steering subspace) → median plug-in SNR ≈ 20 dB.",
-         "Signal powers Ps: LS fit per scene, P̂s = (1/T)(A⁺X)(A⁺X)ᴴ. Unmodeled multipath reflections are charged to the NOISE term → the bound is deliberately CONSERVATIVE.",
-         "Angles / frequency: corrected-azimuth front-cone sources on the recorded ULA3 @150 MHz manifold; pairs = two superposed multipath channels."],
-        ["Computed values (plug-in): single ~0.57° · reuse ≥15° ~1.9° · reuse ≥25° ~1.4° — heavy multipath raises it well above the synthetic bound.",
-         "Each scene carries dense multipath, so this is the compound aperture + coherence limit at the small 150-MHz aperture; the coherence-robust methods (retrained DU-MFOCUSS, DoAFormer) get closest.",
-         "Because multipath is charged to the noise term, estimators can appear to approach this CONSERVATIVE bound more than the (tighter) synthetic one."])
+        "CRB calculation \u2014 Sim\u2192Sim column (Data-from-Sim)",
+        "The bound for the DataSim-like test scenes: the synthetic scenes plus specular echoes.",
+        ["SNR: drawn per scene ~U(6,30)\u202fdB per element at reference element 3, as on Synth\u2192Synth.",
+         "Echoes: 1\u20133 per source, \u221220\u2026\u221210\u202fdB, decorrelated from the direct path, within \u00b140\u00b0 of it; total reflected power capped at \u221212.2\u202fdB.",
+         "Bound: the same per-scene plug-in CRB. Echo energy lands in the residual and is charged to \u03c3\u0302\u00b2, so the bound is deliberately CONSERVATIVE."],
+        [f"Computed values, RMS / median over the 400 scenes: {_crb_line(c2)}.",
+         f"On one source, each row above the RMS bound: {_single_crlb_rows(c2)}. Part of every gap is the echo bias the CRB does not model.",
+         "Because echoes are charged to the noise term, the gap above this bound measures the channel, not the estimator."])
+
+
+_DOA_RENDER_DIR = Path(r"C:/GitHub/DUNCS/data/simulations/doa_mat")    # deck/render_doa_from_mat.m output
 
 
 def add_doa_correct_slide(fig_name, title, subtitle, case):
     sl = add_blank(title, theme="Results", subtitle=subtitle)
-    fig = FIG_DIR / fig_name
+    fig = _DOA_RENDER_DIR / fig_name.replace("doa_correct_", "doa_all_")   # the render itself, never a copy
     if fig.exists():
         w, h = _png_size_in(str(fig), 4.9)
         sl.shapes.add_picture(str(fig), Inches((SLIDE_W - w) / 2), Inches(1.12), Inches(w), Inches(h))
@@ -4437,32 +4965,56 @@ def add_doa_correct_slide(fig_name, title, subtitle, case):
     _add_card(sl, 0.3, cy, 12.75, SLIDE_H - cy - 0.12, fill=COL_CARD_BG2)
     _add_text(sl, 0.5, cy + 0.07, 12.3, 0.26, "What was run (spectra straight from cArray Plot_DOA; ML + correct reproducible algorithms)",
               size=9.5, bold=True, color=THEMES["Final"][1])
-    bullets(sl, 0.55, cy + 0.36, 12.3, SLIDE_H - cy - 0.5, _DOA_CORRECT_WHAT[case], size=8.4)
+    bullets(sl, 0.55, cy + 0.36, 12.3, SLIDE_H - cy - 0.5, _doa_correct_what(case), size=8.4)
     return sl
 
 
-_DOA_CORRECT_WHAT = {
-    "single": [
-        "SINGLE source at the green-dashed GT. Power spectra overlaid: ML (beamscan) · classical MUSIC · MFOCUSS · SPICE-IAA · SubspaceNet-MUSIC · retrained DU-MFOCUSS; DoAFormer contributes angle markers only (gridless — no spectrum).",
-        "EVERY marker is that method's OWN forward() readout — not a peak picked off the plotted curve — so the DF errors in the legend are produced exactly the way the performance tables are.",
-        "Recorded ULA3 @150 MHz, SNR U(6,30) dB, 8 snapshots; scenes from deck/doa_scenes.py, the same generator the tables score. At M = 1 every method reduces to the same matched filter. That is the sanity check this panel exists for.",
-        "READ THE WIDTH, NOT JUST THE PEAK: MUSIC and SubspaceNet-MUSIC are sharp (~1–2° at −3 dB) because a noise-subspace null is sharp; ML and SPICE are broad because they are beam-limited. All three families still land on the same angle.",
-        "WHY MFOCUSS IS DELIBERATELY SMOOTH AT M = 1 (and spiky on pairs): forward() switches λ by source count — λ = 0.02 for pairs (sharp → resolves) and the Hof λ = 0.99 schedule for a single source (smooth → precise). Measured over 300 scenes/scenario, that split is worth 5.6×: λ = 0.99 gives RMS 0.38° — ON the 0.39° CRLB — while forcing the sparse setting gives 2.13°.",
-        "The reason is in the width column: at λ = 0.02 the recovery collapses onto ONE grid node (0.2° = a single cell), so the error floors at grid quantization. The broad λ = 0.99 spectrum is what lets the soft-argmax readout interpolate BETWEEN nodes and reach sub-grid precision. A sparse method looking sparse is not automatically a sparse method being accurate.",
-    ],
-    "reuse15": [
-        "TWO INDEPENDENT sources 15–40° apart (green-dashed GT) — 0.3× the ~50° Rayleigh limit of this 1.15λ aperture at 150 MHz, i.e. deeply sub-resolution.",
-        "MFOCUSS and DU-MFOCUSS now plot as SPIKES (~0.3–1.0° at −3 dB on a −60 dB floor), which is what a sparse-recovery method must look like. They previously rendered as a ~70°-wide blob: the plotting script called _spectrum() directly and so bypassed forward()'s source-adaptive λ, silently running pairs at λ = 0.99 (the single-source 'smooth → precise' setting) instead of λ = 0.02.",
-        "COST OF THAT ONE WRONG ARGUMENT, measured over 200 scenes in EACH pair scenario — miss-rate reuse-15 15 %→52 %, reuse-25 15 %→60 %, multipath-15 34 %→64 %, multipath-25 23 %→88 % (RMS 3.8–5.7° → 5.6–8.9°). At λ = 0.99 the recovery never sparsifies, so it stays near its min-norm least-squares initialization — which is essentially a matched filter. That is why the curve looked like ML rather than like a sparse spectrum.",
-        "ML (blue) is the broadest curve and misses — a 1-D beamscan cannot resolve inside its own beamwidth. Classical MUSIC and the learned methods split the pair.",
-    ],
-    "multipath15": [
-        "TWO PARTIALLY COHERENT sources (ρ = 0.9) 15–40° apart at the TRUE 150 MHz — the hard case: coherence drives the signal covariance near-singular AND the pair is sub-Rayleigh.",
-        "ρ = 0.9, NOT ρ = 1. At exactly ρ = 1 the source covariance is rank-1 — the two 'sources' are literally the same signal — which no subspace or sparse method can resolve even in principle; plotting it would show a failure of the SCENARIO, not of the algorithms. The plot generator previously used the ρ = 1 path while the tables used ρ = 0.9; both now use deck/doa_scenes.py.",
-        "Classical MFOCUSS MERGES the pair to the midpoint (DF ≈ 9° = half the separation) and its second 'peak' lands on noise — the 33 % miss-rate in the table, made visible. Classical MUSIC, ML and SPICE merge too.",
-        "Retrained DU-MFOCUSS RESOLVES it (1.49°) and DoAFormer resolves it best (0.92°): both are trained on coherent pairs, and this is the clearest evidence that the learned models buy resolution the classical special-case cannot reach under coherence.",
-    ],
-}
+_DOA_CORRECT = Path(r"C:/GitHub/DUNCS/data/simulations/doa_mat/doa_correct.json")   # deck/doa_plots_correct.py
+_DOA_NAMES = {"ML": "ML", "MUSIC_classical": "classical MUSIC", "MFOCUSS": "MFOCUSS", "IAA": "IAA",
+              "SubspaceNet_MUSIC": "SubspaceNet-MUSIC", "DU_MFOCUSS": "DU-MFOCUSS", "DoAFormer": "DoAFormer"}
+
+
+def _doa_correct_what(case):
+    """Bullets under the DOA power-spectra figures. Every number is read from the render's own
+    doa_correct.json (and the live table), so re-rendering the figures cannot leave stale text."""
+    d = _json.loads(_DOA_CORRECT.read_text(encoding="utf-8")) if _DOA_CORRECT.exists() else {}
+    if case not in d:
+        return ["[run python deck/doa_plots_correct.py]"]
+    sc = d[case]
+    df = lambda i, k: sc[i]["df_error"][k]
+    ranked = lambda i: ", ".join(f"{_DOA_NAMES[k]} {v:.1f}\u00b0" for k, v in sorted(sc[i]["df_error"].items(), key=lambda kv: kv[1]))
+    if case == "single":
+        allv = [v for r in sc for v in r["df_error"].values()]
+        spread = max(max(r["df_error"].values()) - min(r["df_error"].values()) for r in sc)
+        du_mf = max(abs(df(i, "DU_MFOCUSS") - df(i, "MFOCUSS")) for i in range(len(sc)))
+        return [
+            "SINGLE source at the green-dashed GT. Spectra: ML (beamscan) \u00b7 classical MUSIC \u00b7 MFOCUSS \u00b7 IAA \u00b7 SubspaceNet-MUSIC \u00b7 DU-MFOCUSS. DoAFormer is gridless, so it shows angle markers only.",
+            "EVERY marker is the estimate the tables score: Hof's ML; MUSIC, MFOCUSS, IAA and DU-MFOCUSS after the count-aware ML refinement; each other network's own forward(). The legend's DF error is the tables' one-to-one matched error, averaged over the sources (a missing source counts 90\u00b0).",
+            f"In these two scenes the seven estimates spread over up to {spread:.2f}\u00b0 (DF {min(allv):.1f}\u2013{max(allv):.1f}\u00b0).",
+            "READ THE WIDTH, NOT JUST THE PEAK: MUSIC and SubspaceNet-MUSIC are sharp because a noise-subspace null is sharp. ML is broad because it is beam-limited. MFOCUSS and DU-MFOCUSS are spikes: the atoms that survived pruning.",
+            f"MFOCUSS's spike is Hof's surviving atom; its marker is that atom after the ML refinement. Table GOSPA: {_E150_CELLS[f'single|{_E150_C0}|MFOCUSS'][4]:.2f}\u00b0 against a {_E150_CELLS[f'single|{_E150_C0}|CRLB'][0]:.2f}\u00b0 CRLB.",
+            f"DU-MFOCUSS is Hof's MFOCUSS with learned schedules; here the two differ by up to {du_mf:.2f}\u00b0.",
+        ]
+    if case == "reuse15":
+        return [
+            "TWO INDEPENDENT sources 15\u201340\u00b0 apart (green-dashed GT): 0.3\u00d7 the ~50\u00b0 Rayleigh limit of this aperture at 150 MHz.",
+            f"MFOCUSS and DU-MFOCUSS plot as SPIKES. DF {df(0, 'MFOCUSS'):.1f}\u00b0 / {df(0, 'DU_MFOCUSS'):.1f}\u00b0 in panel 1, "
+            f"{df(1, 'MFOCUSS'):.1f}\u00b0 / {df(1, 'DU_MFOCUSS'):.1f}\u00b0 in panel 2.",
+            f"Hof's MFOCUSS (p = 0.01) often keeps ONE atom of a sub-Rayleigh pair: its raw reuse-15 miss-rate is {_E150_CELLS[f'reuse15|{_E150_C0}|MFOCUSS (Hof raw)'][1]}\u202f%. "
+            f"The count-aware ML refinement brings it to {_E150_CELLS[f'reuse15|{_E150_C0}|MFOCUSS'][1]}\u202f%; DU-MFOCUSS misses {_E150_CELLS[f'reuse15|{_E150_C0}|DU-MFOCUSS'][1]}\u202f%.",
+            "Each curve is the spectrum the method read its peaks from; the refined markers may sit off it.",
+            f"Panel 1, DF by method: {ranked(0)}.",
+            f"Panel 2, DF by method: {ranked(1)}.",
+        ]
+    md = lambda m: _E150_CELLS[f"multipath15|{_E150_C0}|{m}"][1]
+    return [
+        "TWO PARTIALLY COHERENT sources (\u03c1 = 0.9) 15\u201340\u00b0 apart: coherence makes the signal covariance near-singular, and the pair is sub-Rayleigh.",
+        "\u03c1 = 0.9, NOT \u03c1 = 1. At \u03c1 = 1 the source covariance is rank-1, a wall for subspace methods. The tables would then mostly measure that wall.",
+        f"Panel 1, DF by method: {ranked(0)}.",
+        f"Panel 2, DF by method: {ranked(1)}.",
+        f"Two scenes are anecdotes. The tables carry the statistics: multipath-15 MD is {md('MFOCUSS')}\u202f% for MFOCUSS, "
+        f"{md('MUSIC (classical)')}\u202f% for classical MUSIC, {md('SubspaceNet-MUSIC')}\u202f% for SubspaceNet-MUSIC and {md('DoAFormer')}\u202f% for DoAFormer.",
+    ]
 
 
 _REBUILT_ORDER = ["ML (Maximum Likelihood)", "MFOCUSS", "SPICE (IAA)", "SubspaceNet-MUSIC",
@@ -4924,26 +5476,968 @@ def _journey_slide(title, theme, subtitle, cards, y0=1.42):
     return sl
 
 
-def add_spice_algo_slide():
-    sl = add_blank("SPICE / IAA — covariance matching (no NN)", theme="Overview",
-                   subtitle="The classical covariance-MATCHING baseline: construct the covariance by fitting a physically-structured model to the sample covariance — no training, no hyperparameters.")
+def _prehof_txt(m_old, m_new, col=_E150_C0):
+    """'single 0.84 → 0.99°, reuse ≥15° …' for one row, last Python run → today (GOSPA)."""
+    if not _E150_PREHOF.exists():
+        return "[eval_150_pre_hof.json missing]"
+    pre = _json.loads(_E150_PREHOF.read_text(encoding="utf-8"))["cells"]
+    lab = {"single": "single", "reuse15": "reuse ≥15°", "reuse25": "reuse ≥25°",
+           "multipath15": "multipath ≥15°", "multipath25": "multipath ≥25°"}
+    return ", ".join(f"{lab[sc]} {pre[f'{sc}|{col}|{m_old}'][4]:.2f} → {_E150_CELLS[f'{sc}|{col}|{m_new}'][4]:.2f}°"
+                     for sc in lab)
+
+
+_MUSIC_FILTER = _E150.with_name("music_filter.json")    # written by deck/music_filter_check.py
+
+
+def _music_filter_txt():
+    """MUSIC's and ML's weak-peak filters: pair scenes they leave one source short, with and without them."""
+    if not _MUSIC_FILTER.exists():
+        return "[run python deck/music_filter_check.py]"
+    mf = _json.loads(_MUSIC_FILTER.read_text(encoding="utf-8"))
+    c = mf["cells"]
+    rng = lambda key, pre: _range_txt([v[key] for k, v in c.items() if k.startswith(pre)], "{:.0f}")
+    txt = (f"Calc_DOA_MUSIC's weak-peak filter treats the pseudo-spectrum as power: a peak {-mf['threshold_db']:.1f} dB below the top is dropped. "
+           f"Pairs left one source short: reuse {rng('short_hof', 'reuse')} % with it, {rng('short_no_filter', 'reuse')} % without.")
+    ml = _ml_filter_short()
+    if ml:
+        txt += f" At Hof's scale ML pairs fall one source short: {ml[0]} % as coded, {ml[1]} % unfiltered."
+    return txt
+
+
+def _ml_filter_short():
+    """ML pair scenes one source short, (as Hof codes its weak-peak filter, unfiltered) as ranges; None if not run."""
+    if not _MUSIC_FILTER.exists():
+        return None
+    c = _json.loads(_MUSIC_FILTER.read_text(encoding="utf-8")).get("ml_cells")
+    if not c:
+        return None
+    return tuple(_range_txt([v[k] for v in c.values()], "{:.0f}") for k in ("short_hof", "short_no_filter"))
+
+
+def add_hof_port_slide():
+    hp = _hof_parity()
+    if hp:
+        mm = hp["methods"]
+        worst = max(mm[k]["max_spec_diff_db"] for k in ("ML", "MUSIC", "MFOCUSS", "IAA"))
+        check = (f"deck/hof_parity.py runs Hof's cArray in MATLAB on {hp['scenes']} bench scenes ({hp['scenes_per_cell']} per cell). "
+                 f"Estimates identical for ML, MUSIC, MFOCUSS and IAA ({sum(mm[k]['est_mismatch'] for k in ('ML', 'MUSIC', 'MFOCUSS', 'IAA'))} mismatches), "
+                 f"spectra within {worst:.0e} dB, MFOCUSS iteration counts identical ({mm['MFOCUSS']['count_mismatch']} mismatches), "
+                 f"its per-scene λ identical ({mm['MFOCUSS'].get('lambda_mismatch', 'n/a')} mismatches). "
+                 f"DU-MFOCUSS with zero coefficients reproduces the bench's MFOCUSS in MATLAB ({mm['DU-MFOCUSS (untrained)']['est_mismatch']} mismatches).")
+        nchol = len(mm["IAA"].get("inv_chol_branch", []))
+        if nchol:
+            check += (f" On {nchol} IAA scene{'s' if nchol > 1 else ''}, MATLAB's round-off took Inv_chol's wrong branch; "
+                      "replayed that way, it matches. The bench always inverts correctly, so its IAA differs there.")
+        symptom = (f"For a lone source the old Python MFOCUSS lit {100 * hp['old_python_mfocuss_wide_share_median']:.0f}\u202f% of the ±70° cone "
+                   f"within {-hp['wide_db']:.0f} dB of its peak (median of {hp['single_scenes']} scenes); Hof's lights "
+                   f"{100 * hp['hof_mfocuss_wide_share_median']:.1f}\u202f%: one spike. The seed inspector showed exactly that wide curve. "
+                   "And on single sources every row read about the same number.")
+        one = (f"At a fixed λ = 0.99 it kept ONE atom on {hp['mfocuss_one_atom_pair_scenes']} of {hp['pair_scenes']} pairs. "
+               f"With Hof's Lambda stage: {hp['mfocuss_prod_one_atom_pair_scenes']}.") if "pair_scenes" in hp else \
+              f"It kept ONE atom on {hp['mfocuss_one_atom_scenes']} of {hp['scenes']} scenes."
+    else:
+        check = symptom = one = "[run python deck/hof_parity.py]"
+    return _journey_slide(
+        "MFOCUSS was not Hof's MFOCUSS — the bench now runs Hof's code", "Results",
+        "The seed inspector drew MFOCUSS as a wide beam. MFOCUSS never looks like that. Every classical method is now Hof's own code, checked against MATLAB.",
+        [
+            ("① Symptom — MFOCUSS drew a beamformer", symptom, COL_WARN, 0.8),
+            ("② Cause — it was not Hof's algorithm",
+             "The Python port scaled the snapshots to RMS 1 but kept Hof's λ = 0.99. Hof scales to RMS 15, so the port ran about 225× Hof's "
+             "regularization. It also carried our own pair front-end (noise-adaptive λ, signal subspace, a p floor). DU-MFOCUSS unfolded that same iteration. "
+             "'SPICE (IAA)' was a modified IAA that ended, like DoAFormer, in a ±12° local-ML polish, which made both equal ML on every single-source scene.",
+             COL_WARN, 1.0),
+            ("③ Fix — Hof's own code, Hof's defaults",
+             "ML (DOA_BF), MUSIC, MFOCUSS (MFOCUSS_Core) and IAA are ported line for line with Hof's production defaults. The bench imposes only its "
+             "protocol: the true source count and the ±70° cone. Every row was then the method's own output; round 3 adds a count-aware ML refinement. DU-MFOCUSS was rebuilt on the Hof core and retrained. "
+             "Since the full-performance check, the bench also runs Hof's Lambda stage and one-peak-per-cluster rule. MFOCUSS pairs then took λ = 0.01 instead of the stage's pick "
+             f"({_PAIR_LAM:g} since 2026-11-19, the pair-λ slide).",
+             THEMES["Results"][1], 0.8),
+            ("④ Check — against MATLAB", check, COL_OK, 0.8),
+            ("⑤ What Hof's MFOCUSS does here",
+             f"p = 0.01 is nearly L0. {one} GOSPA on {_E150_C0}, last Python run → today: {_prehof_txt('MFOCUSS', 'MFOCUSS')}.",
+             THEMES["Results"][1], 0.8),
+            ("⑥ Four findings in Hof — reported, not changed",
+             "cMath.Inv_chol returns Linv·Linvᴴ, the inverse of LᴴL rather than of R = LLᴴ. IAA mostly escapes it: chol usually rejects its matrix, and pinv runs. "
+             "MVDR inverts a covariance rebuilt from its eigendecomposition; chol usually rejects that too, but not always, so MVDR can get the wrong inverse. Calc_DOA_ML compares a linear peak with a dB threshold, so firing depends on the input's scale. "
+             "Calc_DOA_IAA's stop tolerance is absolute, so raw recording levels stop it after one pass. "
+             + _music_filter_txt(),
+             COL_SUB, 1.1),
+        ])
+
+
+_REF_CHECK = _E150.with_name("ref_check.json")          # written by deck/ref_check.py (Hof's sweep: deck/hof_sweep.m)
+
+
+def add_ref_check_slide():
+    """The MATLAB reference check: Hof's own wrapper vs the bench, and what it changed."""
+    if not _REF_CHECK.exists():
+        return _journey_slide("MATLAB reference check", "Results", "[run deck/hof_sweep.m, then python deck/ref_check.py]", [])
+    rc = _json.loads(_REF_CHECK.read_text(encoding="utf-8"))
+    hp = _hof_parity()
+    meta, bb, ba = rc["meta"], rc["bench_before"], rc["bench_after"]
+    sb, sa = rc["before_summary"], rc["after_summary"]
+    mf = lambda b: b[f"{_E150_C0}|MFOCUSS"]
+    old = mf(bb)
+    ratio = lambda s, m: f"{s[m]['rms_ratio_median']:.2f}"
+    empty = lambda s: f"{s['MFOCUSS']['empty_pct_ours']:.2f} % vs {s['MFOCUSS']['empty_pct_ref']:.2f} %"
+    n_mm = sum(hp["methods"][k]["est_mismatch"] for k in ("ML", "MUSIC", "MFOCUSS", "IAA")) if hp else None
+    nchol = len(hp["methods"]["IAA"].get("inv_chol_branch", [])) if hp else 0
+    parity = (f"Hof's MATLAB code on {hp['scenes']} bench scenes returns our estimates: {n_mm} mismatches."
+              + (f" That counts {nchol} IAA scene replayed through Inv_chol's wrong branch, as MATLAB took it."
+                 if nchol else "")
+              if hp else "[run python deck/hof_parity.py]")
+    edge = (f"The miss was one scene: truth {old['empty_gt'][0]:.1f}°, MFOCUSS left nothing inside the cone. "
+            if old["empty_gt"] else "")
+    new = mf(ba)
+    mlf = _ml_filter_short()
+    return _journey_slide(
+        "MATLAB reference check — the bench now draws Hof's scenes", "Results",
+        "A separate agent ran Hof's Excel_core_wrapper(\"DOA\") against the bench. "
+        "Same inputs gave the same estimates. The scenes and the scoring differed.",
+        [
+            ("① Question — MFOCUSS on one source",
+             f"The table read {old['rms_all']:.2f}° RMS on {_E150_C0}. Hof's MATLAB reads about 1°.", COL_WARN, 0.45),
+            ("② The wrapper crashed — fixed",
+             "Excel_core_wrapper(\"DOA\") stopped in cArray.Rerun_DF_subset: numPaths is unset on the standalone path. "
+             "It now saves and restores numPaths only when it exists.", COL_WARN, 0.6),
+            ("③ Same inputs, same answers",
+             f"{parity} {edge}Our RMS scores that empty output as 90°.", COL_OK, 0.6),
+            ("④ The scenes differed",
+             f"Hof's own simulation vs ours, {len(meta['az'])} angles × {len(meta['snr'])} SNRs, one source. "
+             f"ML RMS ratio ours/Hof {ratio(sb, 'ML')}. MFOCUSS empty outputs {empty(sb)}. "
+             "Causes: Gaussian waveforms, not constant modulus. An older steering file. No 1° phase noise.", COL_WARN, 0.75),
+            ("⑤ Fix — Hof's generator and steering",
+             f"Scenes now follow Generate_standalone_signal with DOACore's steering. Every learned model was retrained. "
+             f"After: ML ratio {ratio(sa, 'ML')}, MFOCUSS ratio {ratio(sa, 'MFOCUSS')}, empty outputs {empty(sa)}.",
+             THEMES["Results"][1], 0.6),
+            ("⑥ Two scorings, both shown",
+             f"Hof skips an empty output and reports dfMAE. Ours counts it as a 90° error. "
+             f"MFOCUSS on {_E150_C0} now: dfMAE {new['hof_dfmae']:.2f}° ({new['hof_skipped']} skipped), "
+             f"RMS {new['rms_det']:.2f}° detected, {new['rms_all']:.2f}° over all sources, GOSPA {new['gospa']:.2f}°.",
+             THEMES["Results"][1], 0.6),
+            ("⑦ Still different, by protocol",
+             "The bench gives every method the true count and a ±70° cone. Hof's default is 2 peaks inside ±65°. "
+             "Hof's MUSIC counts sources by MDL. "
+             "Reported in Hof, not changed: Generate_noise repeats seeds when nBatches > 1. "
+             "It also reuses the same draws at every grid point. "
+             + (f"At Hof's scale ML's dB-vs-linear filter fires: pairs one source short {mlf[0]} %, {mlf[1]} % unfiltered."
+                if mlf else ""), COL_SUB, 0.75),
+        ])
+
+
+_FULLPERF = _E150.with_name("fullperf_check.json")             # the Hof replay agent's per-scene comparison
+_E150_PRELAMBDA = _E150.with_name("eval_150_pre_lambda.json")  # the last run before the full-performance check
+
+
+def _before_after(m, idx, fmt, scens, pre_path=_E150_PRELAMBDA, col=_E150_C0, post_path=None):
+    """'single 1.08 → 1.22°, …' for one row and one cell_layout index: pre_path's run → post_path's (default today)."""
+    pre = _json.loads(pre_path.read_text(encoding="utf-8"))["cells"]
+    post = _json.loads(post_path.read_text(encoding="utf-8"))["cells"] if post_path else _E150_CELLS
+    lab = {"single": "single", "reuse15": "reuse ≥15°", "reuse25": "reuse ≥25°",
+           "multipath15": "multipath ≥15°", "multipath25": "multipath ≥25°"}
+    return ", ".join(f"{lab[sc]} {fmt.format(pre[f'{sc}|{col}|{m}'][idx])} → {fmt.format(post[f'{sc}|{col}|{m}'][idx])}"
+                     for sc in scens)
+
+
+def add_fullperf_slide():
+    """The two-agent full-performance check against Hof's Excel_core_wrapper("DOA"): what it found and fixed."""
+    title = "Full-performance check — Hof's DOA wrapper vs the bench"
+    if not (_FULLPERF.exists() and _E150_PRELAMBDA.exists()):
+        return _journey_slide(title, "Results", "[run the full-performance check: fullperf_check.json, eval_150_pre_lambda.json]", [])
+    fp = _json.loads(_FULLPERF.read_text(encoding="utf-8"))
+    r1, r2, hp = fp["round1"], fp["round2"], _hof_parity()
+    frac = lambda p: f"{p[0]:,}/{p[1]:,}"
+    m1, m2 = r1["match"], r2["match"]
+    pairs = _E150_PAIRS
+    lam01 = (f" λ = 0.01 on {hp['mfocuss_prod_lambda_hist'].get('0.01', 0)} of the {hp['scenes']} MATLAB-check scenes."
+             if hp and "mfocuss_prod_lambda_hist" in hp else "")
+    return _journey_slide(
+        title, "Results",
+        "Agent A ran the bench the regular way. Agent B ran Hof's own code on the same scenes. "
+        "One bug and one protocol gap were found, fixed, and re-checked.",
+        [
+            ("① Two agents, one bench",
+             f"Agent A reran the bench as the deck is built: {frac([r1['agentA_identical_scenes'], r1['agentA_scenes']])} scenes "
+             "identical to the stored run. Agent B replayed every scene through Hof's Calc_DOA_Core, the Excel_core_wrapper(\"DOA\") path.",
+             THEMES["Results"][1], 0.6),
+            ("② Same code, same answers",
+             f"At the bench protocol Hof returned our estimates. ML {frac(m1['ML'])} scenes, MUSIC {frac(m1['MUSIC'])}, "
+             f"MFOCUSS {frac(m1['MFOCUSS_fixed_lambda'])}. Hof's own scorer matched ours on {frac(r1['scorer_match'])} scenes.",
+             COL_OK, 0.6),
+            ("③ Bug — IAA kept two peaks under 3°",
+             "Hof keeps only the stronger of two peaks under 3° apart (Filter_non_valid_DFs). "
+             f"IAA searches with no minimum distance, so the bench kept both: {frac(r1['iaa_cluster_scenes_differing'])} replayed scenes differed. "
+             f"Fixed in hof_doa.py; now {frac(m2['IAA'])} match. IAA GOSPA: {_before_after('IAA', 4, '{:.2f}', pairs, post_path=_E150_FULLPERF1)}°.",
+             COL_WARN, 0.75),
+            ("④ Protocol — MFOCUSS's Lambda stage",
+             "Hof's deployed chain sets MFOCUSS's λ per scene: the bucket whose median eigenvalue entropy is nearest. "
+             "It reads no SNR and no source count. Our earlier check cut it out, wrongly believing it read the true SNR. "
+             f"Round 1 ran it on every scene: λ equals Hof's on {frac(r2['lambda_match'])}, MFOCUSS on {frac(m2['MFOCUSS'])}.{lam01} "
+             "Round 2 gives pairs λ = 0.01 instead (⑥).",
+             COL_WARN, 0.85),
+            ("⑤ Effect on MFOCUSS",
+             f"GOSPA on {_E150_C0}, before → after: {_before_after('MFOCUSS', 4, '{:.2f}', ('single',) + pairs, post_path=_E150_FULLPERF1)}°. "
+             f"Missed sources: {_before_after('MFOCUSS', 1, '{:.0f}', pairs, post_path=_E150_FULLPERF1)} %. A small λ keeps the second atom alive.",
+             THEMES["Results"][1], 0.75),
+            ("⑥ Different on purpose",
+             "Every method gets the true source count and the ±70° cone. Hof's default is 2 peaks inside ±65°. "
+             "Hof's MUSIC counts sources by MDL. Equal counts keep classical and learned rows comparable. "
+             f"Round 2: MFOCUSS pairs took λ = 0.01 (λ slide); since 2026-11-19 they take {_PAIR_LAM:g}. "
+             "Round 3: MUSIC, MFOCUSS, IAA and DU-MFOCUSS end in a count-aware ML refinement.",
+             COL_SUB, 0.7),
+            ("⑦ Found in Hof — reported, not changed",
+             "Excel_core_wrapper(\"SingleFreq\") seeks its template in Auxiliary\\Data\\Excels (cHHTest.m:955); it sits in Auxiliary\\Excels. "
+             "lambdaInit carries over between experiments on one cArray (cArray.m:787). "
+             "Empty catch blocks hide failures in four places, e.g. Rerun_DF_subset (cArray.m:1373). "
+             "The Lambda stage also runs an unused MFOCUSS pass for ML, MUSIC and IAA.",
+             COL_SUB, 0.85),
+        ])
+
+
+_E150_FULLPERF1 = _E150.with_name("eval_150_fullperf1.json")   # the bench after round 1 of the full-performance check
+_IAA_CHECK = _E150.with_name("iaa_check.json")                 # written by deck/iaa_check.py
+_DFM_FIX = _E150.with_name("doaformer_fix.json")               # written by deck/doaformer_fix_check.py
+_MF_LAMBDA = _E150.with_name("mf_lambda_check.json")           # written by deck/mf_lambda_check.py
+_HPBW_ULA_RAD = 0.886          # half-power beamwidth of a uniform linear array at broadside: 0.886 / (N d/λ) rad
+_SCEN_LAB = {"single": "single", "reuse15": "reuse ≥15°", "reuse25": "reuse ≥25°",
+             "multipath15": "multipath ≥15°", "multipath25": "multipath ≥25°"}
+_E150_FULLPERF2 = _E150.with_name("eval_150_fullperf2.json")   # the bench after round 2 (run C): before the
+                                                               # count-aware ML refinement of round 3
+_E150_PRE_ANCHOR = _E150.with_name("eval_150_pre_anchor.json")  # the bench after round 3, before 2026-11-19: MFOCUSS's
+                                                               # pair lambda 0.01, DU's factors on a fixed lambda 0.99
+
+
+def _beam_half_width_deg():
+    """The beamscan main lobe's half-power half-width at broadside [deg] (eval_150 meta), or None for an older run."""
+    return _json.loads(_E150.read_text(encoding="utf-8"))["meta"].get("beam_half_width_deg")
+
+
+def _count_refine_phase(seeds):
+    """The count-aware ML refinement that ends MUSIC, MFOCUSS, IAA and DU-MFOCUSS, as a block-diagram phase."""
+    return ("D · Count-aware ML refinement", "ml_refine_count()   [deck/eval_150.py]", [
+        ("Joint ML from the peaks", "θ_k ← top of seed_k's lobe of aᴴP⊥RP⊥a / aᴴP⊥a", [
+            f"Alternating-projection ML (Ziskind–Wax), started at {seeds}.",
+            "Each angle climbs to the top of its own lobe: no window, nothing tuned."]),
+        ("Missing source added", "fewer than M peaks → 1-D search, found angles projected out", [
+            "Told two sources, a fused lobe gives one peak; projection finds the second.",
+            "With one source it is the beamscan maximum near the seed."]),
+    ])
+
+
+def add_count_refine_slide():
+    """Round 3: told two sources, the classical spectral methods returned one; the count-aware ML refinement."""
+    title = "Told two sources, they returned one — count-aware ML refinement"
+    run = _E150_PRE_ANCHOR if _E150_PRE_ANCHOR.exists() else _E150    # this round's own bench run
+    data = _json.loads(run.read_text(encoding="utf-8"))
+    cr, cols = data["meta"].get("count_refined"), data["columns"]
+    if not (cr and _E150_FULLPERF2.exists()):
+        return _journey_slide(title, "Results", "[run python deck/eval_150.py 400 (round 3), keep eval_150_fullperf2.json]", [])
+    import numpy as _np
+    C, c0, csim = data["cells"], _E150_C0, cols[-1]
+    pre = _json.loads(_E150_FULLPERF2.read_text(encoding="utf-8"))["cells"]
+    tr = _np.load(run.with_name(run.stem + "_traces.npz"))
+    ck = lambda c: c.replace("→", "-to-")
+    one = lambda s_, m: 100 * float(_np.mean(_np.sum(_np.isfinite(tr[f"{s_}__{ck(c0)}____est__{m}"]), axis=1) < 2))
+    v = lambda s_, m, i: C[f"{s_}|{c0}|{m}"][i]
+    gp = pre[f"multipath15|{csim}|MFOCUSS"]
+    w = _beam_half_width_deg()
+    eff = lambda m: " ".join(f"{_SCEN_LAB[s_]}: {v(s_, cr[m], 4):.2f} → {v(s_, m, 4):.2f}° ({v(s_, cr[m], 1):.0f} → {v(s_, m, 1):.0f} %)."
+                             for s_ in _E150_PAIRS)
+    du = cr.get("DU-MFOCUSS")
+    b, t, n = _pair_tally("DU-MFOCUSS", "MFOCUSS", tuple(_E150_SOURCES), run=run)
+    raw_mp = [(s_, c_) for s_ in _E150_PAIRS if s_.startswith("multipath") for c_ in cols]
+    raw_wins = sum(_pair_word(s_, c_, du, "DU-MFOCUSS", run=run) == "beats" for s_, c_ in raw_mp) if du else 0
+    return _journey_slide(
+        title, "Results",
+        "Told two sources, Hof's spectral methods often return one peak. The GUI priced that miss at 90°. "
+        "A count-aware ML refinement now ends MUSIC, MFOCUSS, IAA and DU-MFOCUSS."
+        + (f" Numbers: that round's bench (pairs at λ = {data['meta']['mfocuss_pair_lambda']:g})." if run != _E150 else ""),
+        [
+            ("① Symptom — 39° in the GUI",
+             f"The GUI scored a source with no estimate at 90°. Multipath ≥15° on {csim}: MFOCUSS read RMS {gp[2]:.1f}° that way. "
+             f"The tables read {gp[0]:.1f}° on the sources it located, and {gp[1]:.0f} % missed.",
+             COL_WARN, 0.65),
+            ("② Cause — one lobe, one peak",
+             f"The beam's half-power half-width is {w:.1f}°, so a 15–25° pair forms one lobe. "
+             f"Told two sources, Hof's MUSIC / MFOCUSS / IAA returned one angle on "
+             f"{one('multipath15', cr['MUSIC (classical)']):.0f} / {one('multipath15', cr['MFOCUSS']):.0f} / {one('multipath15', cr['IAA']):.0f} % "
+             f"of multipath ≥15° scenes ({c0}).",
+             COL_WARN, 0.5),
+            ("③ IAA on one source",
+             f"Hof's IAA peak sits off the beamscan's, even on clean data. One source, {c0}: GOSPA {v('single', cr['IAA'], 4):.2f}°, "
+             f"{v('single', cr['IAA'], 1):.0f} % missed. ML reads {v('single', 'ML (beamscan)', 4):.2f}°.",
+             COL_WARN, 0.45),
+            ("④ Fix — count-aware ML refinement",
+             "Joint ML by alternating projection, started at the method's own peaks. A missing source is added by projection. "
+             "Each angle climbs to the top of the ML lobe its seed sits in. No window, nothing tuned.",
+             THEMES["Results"][1], 0.75),
+            ("⑤ Effect — GOSPA (missed %)",
+             f"{c0}, Hof raw → refined. MFOCUSS: {eff('MFOCUSS')} IAA one source: {v('single', cr['IAA'], 4):.2f} → {v('single', 'IAA', 4):.2f}°.",
+             COL_OK, 0.7),
+            ("⑥ DU-MFOCUSS keeps its edge",
+             "DU-MFOCUSS ends in the same refinement, so it still holds the refined MFOCUSS as its special case. "
+             f"Paired bootstrap over all {n} cells: it beats MFOCUSS in {b}, ties in {n - b - t}, trails in {t}. "
+             + (f"Its raw output beats the refined one in {raw_wins} of {len(raw_mp)} coherent cells; the table shows both." if du else ""),
+             THEMES["DUNCS"][1], 0.6),
+            ("⑦ The GUI now reads like the tables",
+             "It opens on the tables' rule: a source counts within half the separation, at most 10°. "
+             "It adds GOSPA, and its numbers equal the published ones. Hof's raw rows stay, off by default. "
+             "Refined rows drew the ML criterion; now each draws its method's own spectrum — MFOCUSS's spikes.",
+             COL_SUB, 0.75),
+        ])
+
+
+def add_iaa_evidence_slide():
+    """IAA's single-source misses: the algorithm on this short array, not a bug in the port."""
+    title = "IAA on one source — the algorithm, not a bug"
+    if not _IAA_CHECK.exists():
+        return _journey_slide(title, "Results", "[run python deck/iaa_check.py]", [])
+    import numpy as _np
+    ic = _json.loads(_IAA_CHECK.read_text(encoding="utf-8"))
+    sd, idl, meta = ic["single_dev"], ic["ideal"], ic["meta"]
+    hp = _hof_parity()
+    cell = lambda m, i: _E150_CELLS[f"single|{_E150_C0}|{m}"][i]
+    raw = "IAA (Hof raw)" if f"single|{_E150_C0}|IAA (Hof raw)" in _E150_CELLS else "IAA"   # Hof's own output
+    variants = " ".join(f"{k}: {v['md_pct']:.1f} % missed, RMS {v['rms_detected']:.2f}°." for k, v in sd.items())
+    short, half = list(idl)
+    pts = [(p, q) for p, q in zip(idl[short], idl[half]) if p["iaa_miss_pct"] or q["iaa_miss_pct"]]
+    ideal = " ".join(f"{p['az']:g}° at {p['snr_db']:g} dB: {p['iaa_miss_pct']:.0f} % at {short}λ, {q['iaa_miss_pct']:.0f} % at {half}λ."
+                     for p, q in pts)
+    ml_max = max(p["ml_miss_pct"] for sp in idl for p in idl[sp])
+    n_mm = hp["methods"]["IAA"]["est_mismatch"] if hp else "n/a"
+    return _journey_slide(
+        title, "Results",
+        f"IAA misses {sd['Hof IAA']['md_pct']:.1f} % of dev single sources, its peak pushed outward. Its port is exact. "
+        "Every IAA variant tried, and an ideal array, show the cause.",
+        [
+            ("① Symptom — outward misses",
+             f"On {_E150_C0} Hof's IAA reads GOSPA {cell(raw, 4):.2f}°; ML reads {cell('ML (beamscan)', 4):.2f}°. "
+             f"Hof's IAA misses {cell(raw, 1):.0f} % of single sources. "
+             f"On dev scenes a missed peak lands a median {sd['Hof IAA']['miss_median_outward_deg']:.0f}° outward of the truth.",
+             COL_WARN, 0.6),
+            ("② Same code as Hof",
+             f"Hof's MATLAB IAA returns our estimates ({n_mm} mismatches). "
+             "Agent B's replay through Hof's wrapper agreed on every IAA scene. So Hof's IAA makes the same misses.",
+             COL_OK, 0.5),
+            ("③ Every IAA variant misses alike",
+             f"Dev single-source scenes, {meta['n']} each. {variants} "
+             f"'To convergence' runs {meta['converged_iters']} passes; the coarse grid is {meta['coarse_grid_deg']:g}°.",
+             COL_WARN, 0.75),
+            ("④ An ideal array shows the cause",
+             f"Ideal {meta['ideal_n']}-element arrays, one source, {meta['ideal_draws']} draws per point. Hof's IAA misses: {ideal} "
+             f"ML misses at most {ml_max:.0f} % anywhere.",
+             COL_WARN, 0.6),
+            ("⑤ Why",
+             f"At {short}λ spacing the array spans under one wavelength: its half-power beam is about "
+             f"{_np.degrees(_HPBW_ULA_RAD / (meta['ideal_n'] * float(short))):.0f}° wide. "
+             "At low SNR IAA's spectrum turns nearly flat across the cone. Its highest point then lands on a sidelobe.",
+             THEMES["Results"][1], 0.55),
+            ("⑥ The fix — round 3",
+             (f"The IAA row now ends in the count-aware ML refinement (round 3 slide). One source: GOSPA {cell('IAA', 4):.2f}°, "
+              f"{cell('IAA', 1):.0f} % missed." if raw != "IAA" else "[run python deck/eval_150.py 400 (round 3)]"),
+             COL_SUB, 0.4),
+        ])
+
+
+def add_doaformer_fix_slide():
+    """DoAFormer's single-source error: validation scored the ML-refined output; fixed, then given more scenes."""
+    title = "DoAFormer on one source — validation scored the wrong output"
+    if not (_DFM_FIX.exists() and _E150_FULLPERF1.exists()):
+        return _journey_slide(title, "Results", "[run python deck/doaformer_fix_check.py]", [])
+    import numpy as _np
+    c = _json.loads(_DFM_FIX.read_text(encoding="utf-8"))["cells"]
+    s = c["single"]
+    pre = _json.loads(_E150_FULLPERF1.read_text(encoding="utf-8"))["cells"]
+    st = lambda k: f"RMS {s[k]['rms_detected']:.2f}°, outward pull {s[k]['outward_pull_deg']:+.2f}°"
+    pg = lambda k: float(_np.mean([c[sc][k]["gospa"] for sc in _E150_PAIRS]))
+    ref = s["before, ML-refined (what validation scored)"]
+    return _journey_slide(
+        title, "Results",
+        "DoAFormer's own output missed single sources by about a degree, pushed outward. "
+        "Its checkpoint was chosen blind to that error.",
+        [
+            ("① Symptom — an outward pull",
+             f"After round 1 its own output read GOSPA {pre[f'single|{_E150_C0}|DoAFormer'][4]:.2f}° on {_E150_C0}; "
+             f"ML read {pre[f'single|{_E150_C0}|ML (beamscan)'][4]:.2f}°. On dev scenes: {st('before')}.",
+             COL_WARN, 0.5),
+            ("② Bug — validation saw ML's answer",
+             "Training kept the class default refine_deg = 12, so validation scored the ML-refined output. "
+             f"On one source that is ML's peak: refined RMS {ref['rms_detected']:.2f}°, ML {s['ML']['rms_detected']:.2f}°. "
+             "The best checkpoint was picked without seeing the network's own single-source error.",
+             COL_WARN, 0.65),
+            ("③ Fix 1 — validate the raw output",
+             f"Same 5000 scenes, the raw output validated: {st('raw_5k')}.",
+             THEMES["Results"][1], 0.4),
+            ("④ Diagnostic — single sources only",
+             f"Trained on single sources only: {st('single_5k')}. So training on pairs pulls the single output outward.",
+             COL_SUB, 0.45),
+            ("⑤ Fix 2 — four times the scenes",
+             f"20000 scenes, raw output validated: {st('raw_20k')}. "
+             f"Pairs, mean GOSPA of four rows: {pg('before'):.2f} → {pg('raw_20k'):.2f}°. SubspaceNet and Lite still train on 5000.",
+             THEMES["Results"][1], 0.55),
+            ("⑥ On the bench",
+             f"GOSPA on {_E150_C0}, before → now: "
+             f"{_before_after('DoAFormer', 4, '{:.2f}', ('single',) + _E150_PAIRS, pre_path=_E150_FULLPERF1)}°.",
+             COL_OK, 0.5),
+            ("⑦ Tried, no gain",
+             "Separate decoder queries per source count, and a sin θ output head. Neither moved the single-source pull.",
+             COL_SUB, 0.4),
+        ])
+
+
+def add_mf_lambda_slide():
+    """MFOCUSS on pairs: Hof's Lambda stage picks a pruning λ; the bench gives pairs Hof's smallest bucket."""
+    title = "MFOCUSS on pairs — λ by source count"
+    if not (_MF_LAMBDA.exists() and _E150_FULLPERF1.exists()):
+        return _journey_slide(title, "Results", "[run python deck/mf_lambda_check.py]", [])
+    ml = _json.loads(_MF_LAMBDA.read_text(encoding="utf-8"))
+    cells, hist, meta = ml["cells"], ml["stage_lambda_hist"], ml["meta"]
+    pre = _json.loads(_E150_FULLPERF1.read_text(encoding="utf-8"))["cells"]
+    lam, lo = meta["pair_lambda"], meta["fixed"][1]
+    reuse = [hist[f"{sc}|{_E150_C0}"] for sc in ("reuse15", "reuse25")]
+    big = 100 * sum(v for h in reuse for k, v in h.items() if float(k) >= 0.2) / sum(v for h in reuse for v in h.values())
+    v = lambda sc, var, k="md_pct": cells[f"{sc}|{_E150_C0}"][var][k]
+    dev = " ".join(f"{_SCEN_LAB[sc]}: {v(sc, 'stage'):.0f} / {v(sc, f'fixed {lam:g}'):.0f} / {v(sc, f'fixed {lo:g}'):.0f} %."
+                   for sc in _E150_PAIRS)
+    pm = lambda sc, m: pre[f"{sc}|{_E150_C0}|{m}"][1]
+    post2 = _E150_FULLPERF2 if _E150_FULLPERF2.exists() else None   # round 2's own result, before round 3's refinement
+    return _journey_slide(
+        title, "Results",
+        "Hof's Lambda stage gives most pairs a large λ, and MFOCUSS then keeps one atom. "
+        f"Round 2 gave pairs Hof's smallest λ, 0.01 ({_PAIR_LAM:g} since 2026-11-19, the pair-λ slide).",
+        [
+            ("① Symptom — reuse pairs missed",
+             f"After round 1, MFOCUSS missed {pm('reuse15', 'MFOCUSS'):.0f} % and {pm('reuse25', 'MFOCUSS'):.0f} % of reuse sources on {_E150_C0}. "
+             f"DU-MFOCUSS missed {pm('reuse15', 'DU-MFOCUSS'):.0f} % and {pm('reuse25', 'DU-MFOCUSS'):.0f} %.",
+             COL_WARN, 0.45),
+            ("② Cause — λ from entropy alone",
+             f"The stage picks λ from the eigenvalue entropy only. On dev reuse pairs it chose λ ≥ 0.2 on {big:.0f} % of scenes. "
+             "With a large λ, MFOCUSS prunes to one atom.",
+             COL_WARN, 0.5),
+            ("③ Dev check — stage vs fixed λ",
+             f"Missed %, stage / λ {lam:g} / λ {lo:g}, dev scenes on {_E150_C0}: {dev} "
+             f"One source: RMS {v('single', 'stage', 'rms_detected'):.2f}° with the stage, {v('single', f'fixed {lam:g}', 'rms_detected'):.2f}° at λ {lam:g}, "
+             f"{v('single', f'fixed {lo:g}', 'rms_detected'):.2f}° at λ {lo:g}.",
+             THEMES["Results"][1], 0.65),
+            ("④ Choice — λ by count",
+             f"Pairs take λ = {lam:g}, Hof's smallest bucket. One source keeps the stage. "
+             "The bench gives every method the true count, so this uses nothing extra.",
+             THEMES["Results"][1], 0.45),
+            ("⑤ On the bench",
+             f"Missed sources on {_E150_C0}, before → after: {_before_after('MFOCUSS', 1, '{:.0f}', _E150_PAIRS, pre_path=_E150_FULLPERF1, post_path=post2)} %. "
+             f"GOSPA: {_before_after('MFOCUSS', 4, '{:.2f}', _E150_PAIRS, pre_path=_E150_FULLPERF1, post_path=post2)}°.",
+             COL_OK, 0.55),
+            ("⑥ Multipath stays hard",
+             "At ρ = 0.9 many pairs fuse near their midpoint, whatever λ is (③). Round 3's count-aware ML refinement separates them (next slide).",
+             COL_SUB, 0.4),
+            ("⑦ Also found in Hof — kept",
+             "MFOCUSS_Core takes the square root of the singular values (cArray.m:5702). Reference M-FOCUSS uses them directly. "
+             "Correcting it helped reuse pairs but hurt single sources and multipath, so the bench keeps Hof's.",
+             COL_SUB, 0.5),
+        ])
+
+
+_MF_PAIR_SCAN = _E150.with_name("mf_pair_lambda_scan.json")      # written by deck/mf_pair_lambda_scan.py
+# 2026-11-19 reference check: a separate agent ran Hof's MATLAB production chain on the bench's scenes
+# (per-scene agreement and paired differences, from that agent's tables in refcheck_2026-11-19/).
+_REFCHECK_1119 = _E150.with_name("refcheck_2026-11-19.json")
+_DU_LOGS_PRE_ANCHOR = {d: Path(rf"C:/GitHub/DUNCS/data/weights/pre_anchor/du_hof_150MHz_{d}_log.json")
+                       for d in ("synth", "datasim")}           # DU's factors on a fixed lambda 0.99 (until 2026-11-19)
+_DU_EQUIV = {"python": _E150.with_name("du_equivalence_python.json"),   # verifier agent 1: code + every bench scene
+             "matlab": _E150.with_name("du_equivalence_matlab.json")}   # verifier agent 2: Hof's MFOCUSS_Core in MATLAB
+
+
+def _words_txt(words):
+    """'beats 4, ties 2, trails 0' from _pair_word results."""
+    return f"beats {words.count('beats')}, ties {words.count('ties with')}, trails {words.count('trails')}"
+
+
+def add_mf_pair_lambda_slide():
+    """2026-11-19: MFOCUSS's own output lost to MUSIC's on multipath; its pair lambda moves below Hof's buckets."""
+    title = "MFOCUSS vs MUSIC on multipath — pair λ below Hof's buckets"
+    if not (_MF_PAIR_SCAN.exists() and _E150_PRE_ANCHOR.exists()):
+        return _journey_slide(title, "Results", "[run python deck/mf_pair_lambda_scan.py]", [])
+    sc = _json.loads(_MF_PAIR_SCAN.read_text(encoding="utf-8"))
+    meta, mean, dev = sc["meta"], sc["mean"], sc["cells"]
+    lam, old = meta["chosen"], meta["previous"]
+    cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
+    pre, now = _run_cells(_E150_PRE_ANCHOR), _E150_CELLS
+    mp = [s_ for s_ in _E150_PAIRS if s_.startswith("multipath")]
+    c0 = _E150_C0
+    gm = lambda cells, s_, m: f"{cells[f'{s_}|{c0}|{m}'][4]:.2f}° ({cells[f'{s_}|{c0}|{m}'][1]:.0f} %)"
+    words = lambda a, b, run=None: [_pair_word(s_, c_, a, b, run) for s_ in mp for c_ in cols]
+    pre_raw = words("MFOCUSS (Hof raw)", "MUSIC (Hof raw)", _E150_PRE_ANCHOR)
+    pre_ref = words("MFOCUSS", "MUSIC (classical)", _E150_PRE_ANCHOR)
+    now_raw = words("MFOCUSS (Hof raw)", "MUSIC (Hof raw)")
+    now_ref = words("MFOCUSS", "MUSIC (classical)")
+    du_lam = min(min(_json.loads(p_.read_text(encoding="utf-8"))["regimes"]["2"]["lambda"])
+                 for p_ in _DU_LOGS_PRE_ANCHOR.values() if p_.exists()) if any(
+        p_.exists() for p_ in _DU_LOGS_PRE_ANCHOR.values()) else None
+    md = lambda key: _range_txt([dev[f"{s_}|{c}"][key]["md_pct"] for s_ in mp for c in meta["cols"]], "{:.0f}")
+    scan = " · ".join(f"λ {l:g}: {mean[f'{l:g}']['raw']:.2f} / {mean[f'{l:g}']['refined']:.2f}°" for l in meta["lambdas"])
+    hp = _hof_parity()
+    mb = hp["methods"].get("MFOCUSS (bench)") if hp else None
+    matlab = (f"Hof's MATLAB at the bench's λ gives the port's estimates on all but {mb['est_mismatch']} of {hp['scenes']} bench scenes "
+              f"(spectra within {mb['max_spec_diff_db']:.0e} dB)." if mb else "[run python deck/hof_parity.py]")
+    rc = _json.loads(_REFCHECK_1119.read_text(encoding="utf-8")) if _REFCHECK_1119.exists() else None
+    if rc:
+        it = rc["per_item"]
+        matlab = (f"A separate agent ran Hof's MATLAB production chain on the bench's scenes: at λ = {lam:g}, MFOCUSS equals the bench "
+                  f"on {it['mf_l3e4']['equal']} of {it['mf_l3e4']['scenes']} multipath scenes; MUSIC and ML on "
+                  f"{it['mu_forced']['equal']} and {it['ml']['equal']} of {it['ml']['scenes']}.")
+        hof_mae = [rc["paired"][f"{s_}|{c0}|mf_l3e4-mu_forced"]["d_hof_dfmae"][0] for s_ in mp]
+        md_x = [now[f"{s_}|{c0}|MUSIC (Hof raw)"][1] / now[f"{s_}|{c0}|MFOCUSS (Hof raw)"][1] for s_ in mp]
+    reuse = " ".join(f"{_SCEN_LAB[s_]}: {pre[f'{s_}|{c0}|MFOCUSS'][4]:.2f} → {now[f'{s_}|{c0}|MFOCUSS'][4]:.2f}°."
+                     for s_ in _E150_PAIRS if s_.startswith("reuse"))
+    return _journey_slide(
+        title, "Results",
+        f"MFOCUSS's own output missed more multipath sources than MUSIC's. Its pair λ, Hof's smallest bucket {old:g}, "
+        f"regularized away the weaker path. Scanned below the buckets on dev scenes, pairs now take λ = {lam:g}.",
+        [
+            ("① Symptom — MFOCUSS lost to MUSIC",
+             f"Before, {c0}, own outputs, GOSPA (missed): MFOCUSS {gm(pre, 'multipath15', 'MFOCUSS (Hof raw)')} vs MUSIC "
+             f"{gm(pre, 'multipath15', 'MUSIC (Hof raw)')} on {_SCEN_LAB['multipath15']}. Over the 6 multipath cells MFOCUSS "
+             f"{_words_txt(pre_raw)}. After the shared ML refinement: {_words_txt(pre_ref)}.",
+             COL_WARN, 0.6),
+            ("② Cause — the weaker path is regularized away",
+             f"A ρ = 0.9 pair is one strong direction plus a weak one. At λ = {old:g} MFOCUSS's regularization swamps the weak one, "
+             "and it keeps one atom between the two paths."
+             + (f" DU-MFOCUSS had learned this: its pair λ dipped to {du_lam:.0e} in mid-run layers." if du_lam else ""),
+             COL_WARN, 0.55),
+            ("③ Dev check — λ below the buckets",
+             f"Dev scenes ({meta['n_per_cell']} per cell), Hof's p. Mean GOSPA over the {len(dev)} pair cells, own output / refined: {scan}. "
+             f"Multipath missed, own output: {md(f'{old:g}|raw')} % at λ {old:g}, {md(f'{lam:g}|raw')} % at λ {lam:g}; MUSIC {md('MUSIC|raw')} %.",
+             THEMES["Results"][1], 0.65),
+            ("④ Choice — λ = " + f"{lam:g} on pairs",
+             "Rule fixed beforehand: the lowest mean GOSPA of MFOCUSS's own output. On average the refined row barely moves with λ "
+             f"({_range_txt([mean[f'{l:g}']['refined'] for l in meta['lambdas']], '{:.2f}')}° on dev), because the refinement "
+             f"takes most seeds to the same ML optimum. p stays Hof's 0.01; one source keeps the Lambda stage. {matlab}",
+             THEMES["Results"][1], 0.6),
+            ("⑤ On the bench — multipath vs MUSIC",
+             f"{c0}, own outputs: MFOCUSS {gm(now, 'multipath15', 'MFOCUSS (Hof raw)')} vs MUSIC {gm(now, 'multipath15', 'MUSIC (Hof raw)')} "
+             f"on {_SCEN_LAB['multipath15']}; {gm(now, 'multipath25', 'MFOCUSS (Hof raw)')} vs {gm(now, 'multipath25', 'MUSIC (Hof raw)')} "
+             f"on {_SCEN_LAB['multipath25']}. Paired bootstrap, 6 multipath cells: own output {_words_txt(now_raw)}; refined {_words_txt(now_ref)}."
+             + (f" Hof's dfMAE skips misses, and there MUSIC's own output still leads on {c0} (by "
+                f"{' and '.join(f'{v:.2f}°' for v in hof_mae)}): it misses {_range_txt(md_x, '{:.0f}')}× as often." if rc else ""),
+             COL_OK, 0.6),
+            ("⑥ Reuse and one source",
+             f"Refined MFOCUSS, {c0}, before → after: {reuse} One source is unchanged: it keeps the Lambda stage.",
+             COL_SUB, 0.4),
+        ])
+
+
+def add_du_anchor_slide():
+    """2026-11-19: DU-MFOCUSS's factors multiply the MFOCUSS row's own (lambda, p), so it holds that row again."""
+    title = "DU-MFOCUSS holds MFOCUSS again — factors on MFOCUSS's own λ, p"
+    if not (_E150_PRE_ANCHOR.exists() and _DU_LOGS["synth"].exists()):
+        return _journey_slide(title, "DUNCS", "[run python deck/train_du_hof.py, then eval_150.py --add / --add-count]", [])
+    data = _json.loads(_E150.read_text(encoding="utf-8"))
+    cols, c0 = data["columns"], _E150_C0
+    scens = tuple(_E150_SOURCES)
+    tally = lambda a, b, run=None: [_pair_word(s_, c_, a, b, run) for s_ in scens for c_ in cols]
+    pre_main = tally("DU-MFOCUSS", "MFOCUSS", _E150_PRE_ANCHOR)
+    now_main = tally("DU-MFOCUSS", "MFOCUSS")
+    now_raw = tally("DU-MFOCUSS (raw)", "MFOCUSS (Hof raw)")
+    cmp_ = [(_E150_CELLS[f"{s_}|{c_}|{a}"][4], _E150_CELLS[f"{s_}|{c_}|{b}"][4]) for s_ in scens for c_ in cols
+            for a, b in (("DU-MFOCUSS", "MFOCUSS"), ("DU-MFOCUSS (raw)", "MFOCUSS (Hof raw)"))]
+    n_le = sum(d <= m for d, m in cmp_)               # pooled GOSPA, DU at or below MFOCUSS
+    logs = {d: _du_log(d) for d in ("synth", "datasim")}
+    val = " ".join(f"{d}: one source (own output) {lg['regimes']['1']['best_val_ratios']['single/raw']:.2f}, "
+                   f"pairs (worst type and row) {max(lg['regimes']['2']['best_val_ratios'].values()):.2f}."
+                   for d, lg in logs.items() if lg and "best_val_ratios" in lg["regimes"].get("2", {}))
+    hp = _hof_parity()
+    du0 = hp["methods"].get("DU-MFOCUSS (untrained)") if hp else None
+    eq = {k: _json.loads(p_.read_text(encoding="utf-8")) for k, p_ in _DU_EQUIV.items() if p_.exists()}
+    single = _E150_CELLS[f"single|{c0}|MFOCUSS"][4]
+    agents = []
+    if "python" in eq:
+        e = eq["python"]
+        agents.append(f"Agent 1 (code + Python): {e['verdict']} on {e['scenes']} bench scenes; zero coefficients equal the MFOCUSS row "
+                      f"with {e['theta0_mismatches']} mismatches; the trained network differs from it only in λ_k, p_k.")
+    if "matlab" in eq:
+        e = eq["matlab"]
+        agents.append(f"Agent 2 (Hof's MATLAB MFOCUSS_Core, DU's λ_k, p_k injected): {e['verdict']} on {e['scenes']} scenes, "
+                      f"{e['estimate_mismatches']} estimate mismatches, spectra within {e['spectrum_max_diff_db']:.0e} dB."
+                      + (f" Trained weights: {e['trained']['verdict']}, {e['trained']['estimate_mismatches']} estimate, "
+                         f"{e['trained']['support_mismatches']} support and {e['trained']['iteration_mismatches']} iteration mismatches "
+                         f"on {e['trained']['scenes']} scenes." if e.get("trained_checked") and "trained" in e else ""))
+    return _journey_slide(
+        title, "DUNCS",
+        "DU-MFOCUSS is MFOCUSS with learned λ and p, so it must never lose to MFOCUSS. Its factors multiplied a fixed λ = 0.99, "
+        "not the λ the MFOCUSS row uses. Now they multiply that row's own λ and p, and training may not lose on any scene type.",
+        [
+            ("① Symptom — not better everywhere",
+             f"Before, paired bootstrap over all {len(pre_main)} cells: DU-MFOCUSS {_words_txt(pre_main)} against MFOCUSS. "
+             "A network that contains MFOCUSS should never trail it, and should win where its λ, p help.",
+             COL_WARN, 0.45),
+            ("② Cause — DU held a different MFOCUSS",
+             "DU's factors multiplied a fixed λ = 0.99. Since 2026-10-29 the MFOCUSS row takes its λ per scene: the Lambda stage on one "
+             "source, a pair λ on two. So zero coefficients no longer gave the MFOCUSS row; DU had to re-learn the λ MFOCUSS is given.",
+             COL_WARN, 0.55),
+            ("③ Fix — scale MFOCUSS's own schedule",
+             "Layer k uses λ_MF·f_λ(k) and p_MF·f_p(k): λ_MF, p_MF are what the MFOCUSS row uses on this scene. One function builds both rows "
+             "(eval_150.mfocuss_hof). Zero coefficients give the MFOCUSS row bit for bit"
+             + (f"; in MATLAB, {du0['est_mismatch']} mismatches on {hp['scenes']} scenes." if du0 else "."),
+             THEMES["DUNCS"][1], 0.55),
+            ("④ Training — never lose a scene type",
+             "CMA-ES on the GOSPA ratio to MFOCUSS, per scene type and per row (own output, refined). A pick must not lose on any "
+             "validation type; zero coefficients always qualify. "
+             + (f"Validation GOSPA ratio to MFOCUSS — {val}" if val else ""),
+             THEMES["DUNCS"][1], 0.6),
+            ("⑤ Effect — paired bootstrap, all cells",
+             f"Main row vs MFOCUSS: {_words_txt(now_main)}. Own output vs MFOCUSS's own: {_words_txt(now_raw)}. "
+             f"MFOCUSS itself is stronger now (pair λ, the slide before), and DU's GOSPA is at or below it in {n_le} of {len(cmp_)} "
+             f"cell rows. On one source both rows end at the ML peak ({single:.2f}° on {c0}), so they tie by construction.",
+             COL_OK, 0.5),
+            ("⑥ Same algorithm — two independent agents",
+             " ".join(agents) if agents else "[the two verifier agents' du_equivalence_*.json]",
+             COL_OK, 0.6),
+        ])
+
+
+_BATCH_ORDER = _E150.with_name("batch_order.json")              # written by deck/batch_order_check.py
+_E150_GROUPED = _E150.with_name("eval_150_hofgen_grouped.json")  # Hof scenes, models trained in count blocks
+_E150_PREHOFGEN = _E150.with_name("eval_150_pre_hofgen.json")    # the last run before Hof's scenes
+_BATCH_ORDER_ROWS = ("SubspaceNet-MUSIC", "DoAFormer", "DoAFormer-Lite")   # the retrain_150 models
+_BATCH_ORDER_PAIRS = ("reuse15", "reuse25", "multipath15", "multipath25")
+_BATCH_ORDER_SIDE_DEG = 15.0                                    # off-broadside split for the residual bias
+_BATCH_ORDER_STEP = {"checkpoint": "saved", "+ singles": "after singles", "+ pairs": "after pairs",
+                     "+ singles again": "singles again"}
+
+
+def add_batch_order_slide():
+    """Retraining on Hof's scenes exposed count-blocked training batches: the journey and the fix."""
+    title = "Training order — single and pair batches, interleaved"
+    if not (_BATCH_ORDER.exists() and _E150_GROUPED.exists() and _E150_PREHOFGEN.exists()):
+        return _journey_slide(title, "Results", "[run python deck/batch_order_check.py]", [])
+    import numpy as _np
+    steps = _json.loads(_BATCH_ORDER.read_text(encoding="utf-8"))["steps"]
+    grp = _json.loads(_E150_GROUPED.read_text(encoding="utf-8"))["cells"]
+    pre = _json.loads(_E150_PREHOFGEN.read_text(encoding="utf-8"))["cells"]
+    g = lambda cells, sc, m: cells[f"{sc}|{_E150_C0}|{m}"][4]
+    pairs = lambda cells, m: float(_np.mean([g(cells, sc, m) for sc in _BATCH_ORDER_PAIRS]))
+    tr = _np.load(_E150_GROUPED.with_name("eval_150_hofgen_grouped_traces.npz"))
+    key = "single__" + _E150_C0.replace("→", "-to-") + "__"
+    bias = lambda m, t=tr, sel=slice(None): float(_np.nanmean((t[key + "__est__" + m][:, 0] - t[key + "__az"][:, 0])[sel]))
+    # "Interleaved" is the run right after this fix (round 1 of the full-performance check), before
+    # DoAFormer's validation fix and 20k retrain moved it again (add_doaformer_fix_slide).
+    il = _json.loads(_E150_FULLPERF1.read_text(encoding="utf-8"))["cells"]
+    now = _np.load(_E150_FULLPERF1.with_name("eval_150_fullperf1_traces.npz"))
+    bias_now = bias("DoAFormer", now)
+    az_now = now[key + "__az"][:, 0]
+    left, right = (bias("DoAFormer", now, az_now < -_BATCH_ORDER_SIDE_DEG), bias("DoAFormer", now, az_now > _BATCH_ORDER_SIDE_DEG))
+    walk = ", ".join(f"{_BATCH_ORDER_STEP[st['after']]} {st['bias_deg']:+.2f}°" for st in steps)
+    result = " ".join(f"{m}: single {g(grp, 'single', m):.2f} → {g(il, 'single', m):.2f}°, "
+                      f"pairs {pairs(grp, m):.2f} → {pairs(il, m):.2f}°." for m in _BATCH_ORDER_ROWS)
+    mp_cost = float(_np.mean([g(il, sc, "DoAFormer") - g(grp, sc, "DoAFormer")
+                              for sc in _BATCH_ORDER_PAIRS if sc.startswith("multipath")]))
+    s_grp, s_pre, s_now = (g(c, "single", "DoAFormer") for c in (grp, pre, il))
+    return _journey_slide(
+        title, "Results",
+        f"Retraining on Hof's scenes left DoAFormer {s_grp / s_pre:.1f}× worse on one source. "
+        f"Interleaving the batches closed {(s_grp - s_now) / (s_grp - s_pre):.0%} of that gap.",
+        [
+            ("① Symptom — DoAFormer on one source",
+             f"Its own output read {g(grp, 'single', 'DoAFormer'):.2f}° GOSPA on {_E150_C0}. "
+             f"The run before read {g(pre, 'single', 'DoAFormer'):.2f}°, and ML read {g(grp, 'single', 'ML (beamscan)'):.2f}°.",
+             COL_WARN, 0.45),
+            ("② A bias, not noise",
+             f"Its single-source error averaged {bias('DoAFormer'):+.2f}°, largest near broadside. "
+             f"On the same scenes Lite averaged {bias('DoAFormer-Lite'):+.2f}° and ML {bias('ML (beamscan)'):+.2f}°.",
+             COL_WARN, 0.45),
+            ("③ Cause — counts trained in blocks",
+             "Each batch holds one source count. Every epoch ran all single batches, then all pair batches. "
+             f"The shared first query followed the last block. Single-source bias by step: {walk}.",
+             COL_WARN, 0.6),
+            ("④ Fix — interleave the blocks",
+             "Batches still hold one count each, but their order is now shuffled across counts. "
+             "SubspaceNet, DoAFormer, DoAFormer-Lite and the real-data DoAFormer were retrained. "
+             "DU-MFOCUSS trains each count separately, so it was unaffected.",
+             THEMES["Results"][1], 0.6),
+            ("⑤ Result — blocks → interleaved",
+             f"GOSPA on {_E150_C0}; pairs = mean of the four pair rows. {result} "
+             f"DoAFormer's single bias then averaged {bias_now:+.2f}°. "
+             f"It still pushed outward: {left:+.1f}° below −{_BATCH_ORDER_SIDE_DEG:.0f}°, {right:+.1f}° above +{_BATCH_ORDER_SIDE_DEG:.0f}°. "
+             f"Cost: its multipath pairs rose {mp_cost:.2f}° on average. A validation bug left that pull; round 2 fixed it.",
+             COL_OK, 0.75),
+        ])
+
+
+def add_refine_slide():
+    """refine_deg 0 vs the run's refine_deg for the two methods that once ended in the local-ML polish."""
+    import numpy as _np
+    data = _json.loads(_E150.read_text(encoding="utf-8"))
+    meta, cells, cols = data["meta"], data["cells"], data["columns"]
+    ref = meta.get("refined", {})
+    sl = add_blank("ML refine — refine_deg 0 vs " + f"{meta.get('refine_deg', 0):g}°", theme="Results",
+                   subtitle=f"{' and '.join(ref.values())}: its own output (refine_deg = 0) beside the local-ML refinement. Cell = GOSPA° on "
+                            f"{_E150_C0}, lower is better.")
+    if not ref:
+        bullets(sl, 0.5, 1.5, 12.3, 1.0, ["[run python deck/eval_150.py 400 --add-refine]"], size=12)
+        return sl
+    deg, sep = meta["refine_deg"], meta["refine_min_sep_deg"]
+    pairs = list(ref.items())                                   # (refined row, its base method)
+    g = lambda s, c, m: cells[f"{s}|{c}|{m}"][4]
+    heads = ["Scenario"] + [h for r, b in pairs for h in (f"{b}\n(refine_deg 0)", f"{b}\n(±{deg:g}°)")] + ["ML (beamscan)\nreference"]
+    x0, y, w0 = 0.3, 1.35, 2.35
+    w = (12.75 - w0) / (len(heads) - 1)
+    cx = x0
+    for j, h in enumerate(heads):
+        ww = w0 if j == 0 else w
+        _add_card(sl, cx, y, ww - 0.06, 0.5, fill=THEMES["Results"][1])
+        _add_text(sl, cx + 0.03, y, ww - 0.12, 0.5, h, size=9.4, bold=True, color=COL_TITLE_FG,
+                  align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+        cx += ww
+    y += 0.54
+    for s in data["scenarios"]:
+        vals = [v for r, b in pairs for v in (g(s, _E150_C0, b), g(s, _E150_C0, r))] + [g(s, _E150_C0, "ML (beamscan)")]
+        cx = x0
+        _add_card(sl, cx, y, w0 - 0.06, 0.32, fill=COL_CARD_BG)
+        _add_text(sl, cx + 0.08, y, w0 - 0.2, 0.32, s, size=9.4, bold=True, color=COL_TEXT, anchor=MSO_ANCHOR.MIDDLE)
+        cx += w0
+        for j, v in enumerate(vals):
+            _add_card(sl, cx, y, w - 0.06, 0.32, fill=(COL_CARD_BG2 if j % 2 else COL_CARD_BG))
+            _add_text(sl, cx + 0.03, y, w - 0.12, 0.32, f"{v:.2f}", size=9.6, italic=bool(j % 2) and j < len(vals) - 1,
+                      color=COL_TEXT, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+            cx += w
+        y += 0.36
+
+    # ---- the reading, computed from the run's cells and stored estimates ----
+    tr = _np.load(_E150.with_name("eval_150_traces.npz"))
+    ck = lambda c: c.replace("→", "-to-")                  # npz member names carry no arrow
+    est = lambda s, c, m: tr[f"{s}__{ck(c)}____est__{m}"]
+    moved = lambda s, c, r, b: _np.any(_np.abs(_np.nan_to_num(est(s, c, r), nan=1e9) - _np.nan_to_num(est(s, c, b), nan=1e9)) > 1e-9, axis=1)
+    by_col = lambda m, s="single": " / ".join(f"{g(s, c, m):.2f}" for c in cols)
+    txt = [f"refine_deg = {deg:g}° moves an estimate to the normalized-beamscan maximum within ±{deg:g}°, refined between grid points. "
+           f"It acts only where no other estimate lies within {sep:g}°. The plain rows are refine_deg = 0."]
+    words = [f"{r} {_pair_word('single', _E150_C0, r, 'ML (beamscan)')} ML" for r, b in pairs]
+    txt.append(f"Single source, GOSPA on {' / '.join(cols)}. "
+               + " ".join(f"{b}: {by_col(b)} → {by_col(r)}°." for r, b in pairs)
+               + f" ML: {by_col('ML (beamscan)')}°. On {_E150_C0}, " + " and ".join(words) + " (paired bootstrap).")
+    for r, b in pairs:
+        far = _np.mean(_np.abs(est("single", _E150_C0, b)[:, 0] - est("single", _E150_C0, "ML (beamscan)")[:, 0]) > deg)
+        if far > 0:
+            txt.append(f"{r} misses ML where {b} lands over {deg:g}° from ML's peak: {100 * far:.0f} % of {_E150_C0} scenes.")
+    for r, b in pairs:
+        pc = [(s, c) for s in _E150_PAIRS for c in cols]
+        frac = [float(_np.mean(moved(s, c, r, b))) for s, c in pc]
+        if max(frac) == 0:
+            txt.append(f"Pairs: {b} is unchanged in all {len(pc)} pair cells. Its two estimates lie within {sep:g}°, so the guard keeps them.")
+        else:
+            one = _np.concatenate([_np.sum(_np.isfinite(est(s, c, b)), axis=1)[moved(s, c, r, b)] < 2 for s, c in pc])
+            d = [g(s, c, r) - g(s, c, b) for s, c in pc]
+            txt.append(f"Pairs: {b} moves on {_range_txt([100 * f for f in frac], '{:.0f}')} % of seeds. "
+                       + ("Each time it had reported one angle, so no partner guarded it. " if one.all() else
+                          f"On {100 * one.mean():.0f} % of those it had reported one angle, so no partner guarded it. ")
+                       + f"GOSPA changes by {_range_txt(d, '{:+.2f}')}°.")
+    txt.append(f"The tables show it as an italic row under {' and '.join(ref.values())}. The verification GUI's refine_deg slider sets any window.")
+    _add_card(sl, 0.3, y + 0.1, 12.75, SLIDE_H - (y + 0.1) - 0.15, fill=COL_CARD_BG2)
+    _add_text(sl, 0.48, y + 0.16, 12.4, 0.28, "Reading", size=10.5, bold=True, color=THEMES["Final"][1])
+    bullets(sl, 0.52, y + 0.46, 12.4, SLIDE_H - (y + 0.46) - 0.22, txt, size=11)
+    return sl
+
+
+_NET_COST = _E150.with_name("net_cost.json")             # written by deck/net_cost.py
+_LITE_JOURNEY = _E150.with_name("lite_journey.json")     # written by deck/lite_journey.py
+_LITE_HOLDOUT = _E150.with_name("lite_holdout.json")     # written by deck/lite_holdout.py
+_LITE = "DoAFormer-Lite"
+_LITE_REFS = ("SubspaceNet-MUSIC", "DoAFormer")
+_LITE_CLASSICAL = "ML-2D (joint)"        # the exhaustive joint ML: the classical method Lite must beat
+_LITE_NET = "DoAFormer-Lite (network only)"     # net_cost.json row: Lite without its readout
+
+
+def _lite_table(sl, x0, y, widths, heads, rows, *, head_fill, fills=None, size=9.4, row_h=0.3):
+    """A plain card table: a header row, then rows of strings. fills[r][j] overrides a cell's colour."""
+    cx = x0
+    for w, h in zip(widths, heads):
+        _add_card(sl, cx, y, w - 0.05, 0.46, fill=head_fill)
+        _add_text(sl, cx + 0.03, y, w - 0.11, 0.46, h, size=size, bold=True, color=COL_TITLE_FG,
+                  align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+        cx += w
+    y += 0.5
+    for r, row in enumerate(rows):
+        cx = x0
+        for j, (w, v) in enumerate(zip(widths, row)):
+            f = (fills[r][j] if fills and fills[r][j] is not None else (COL_CARD_BG if j == 0 or r % 2 else COL_CARD_BG2))
+            _add_card(sl, cx, y, w - 0.05, row_h, fill=f)
+            _add_text(sl, cx + 0.05, y, w - 0.13, row_h, v, size=size, bold=j == 0, color=COL_TEXT,
+                      align=PP_ALIGN.LEFT if j == 0 else PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+            cx += w
+        y += row_h + 0.04
+    return y
+
+
+def add_lite_slide():
+    """DoAFormer-Lite beside SubspaceNet-MUSIC and DoAFormer: size, run time and bench GOSPA."""
+    data = _json.loads(_E150.read_text(encoding="utf-8"))
+    cells, cols, scens = data["cells"], data["columns"], data["scenarios"]
+    nc = _json.loads(_NET_COST.read_text(encoding="utf-8")) if _NET_COST.exists() else None
+    if f"single|{_E150_C0}|{_LITE}" not in cells or nc is None:
+        sl = add_blank("DoAFormer-Lite", theme="SubspaceNet")
+        bullets(sl, 0.5, 1.5, 12.3, 1.0, ["[run python deck/eval_150.py 400 --add DoAFormer-Lite and deck/net_cost.py]"], size=12)
+        return sl
+    P = nc["params"]
+    sl = add_blank(f"DoAFormer-Lite — a {P[_LITE] / 1e3:.0f}k-parameter DoAFormer with an ML readout", theme="SubspaceNet",
+                   subtitle="Trained on the same 5000 scenes per domain as SubspaceNet; DoAFormer now trains on 20000. "
+                            "GOSPA° on the bench, lower is better; colour = paired bootstrap against both.")
+    S = THEMES["SubspaceNet"][1]
+    # ---- size and run time ----
+    nets = [_LITE_REFS[0], _LITE_REFS[1], "DoAFormer + ML refine", _LITE]
+    par = lambda k: P.get(k, P["DoAFormer"])                    # the refine adds no weights
+    wb = lambda k: nc["weight_bytes"].get(k, nc["weight_bytes"]["DoAFormer"])
+    sc = list(nc["meta"]["scenes"])
+    ms = lambda dev, key, k, f: " / ".join(f.format(nc[dev][key][k][s]) for s in sc) if dev in nc else "—"
+    cost = [["Parameters"] + [f"{par(k):,}" for k in nets],
+            ["Weights (float32)"] + [f"{wb(k) / 1e3:,.0f} kB" for k in nets]]
+    for dev, lab in (("gpu", "GPU"), ("cpu", f"CPU, {nc['meta']['cpu_threads']} thread")):
+        cost.append([f"{lab}, 1 scene [ms]"] + [ms(dev, "ms_batch1", k, "{:.1f}") for k in nets])
+        cost.append([f"{lab}, {nc['meta']['batch']}/call [ms/scene]"] + [ms(dev, "ms_per_scene_batched", k, "{:.2f}") for k in nets])
+    y = _lite_table(sl, 0.3, 1.3, [2.55, 1.35, 1.35, 1.6, 1.35], ["", "SubspaceNet\n-MUSIC", "DoAFormer", "DoAFormer\n+ ML refine", "DoAFormer\n-Lite"],
+                    cost, head_fill=S, size=8.6, row_h=0.27)
+    _add_text(sl, 0.35, y, 8.2, 0.25, f"Run time: {' / '.join(sc)} scenes, {nc['meta']['column']}; "
+              f"{nc.get('gpu', {}).get('device', '')}.", size=7.6, color=COL_SUB)
+    # ---- bench GOSPA, every cell, with the bootstrap verdict against both references ----
+    gx, gw = 8.75, 4.3
+    word = {(s, c, r): _pair_word(s, c, _LITE, r) for s in scens for c in cols for r in _LITE_REFS}
+    heads = ["Scenario"] + [c.replace("→", "→\n") for c in cols]
+    rows, fills = [], []
+    for s in scens:
+        rows.append([s] + [f"{cells[f'{s}|{c}|{_LITE}'][4]:.2f}" for c in cols])
+        fills.append([None] + [(RGBColor(0xD9, 0xEF, 0xDF) if all(word[(s, c, r)] == "beats" for r in _LITE_REFS) else
+                                RGBColor(0xF8, 0xDD, 0xD3) if any(word[(s, c, r)] == "trails" for r in _LITE_REFS) else None)
+                               for c in cols])
+    _lite_table(sl, gx, 1.3, [1.3] + [(gw - 1.3) / len(cols)] * len(cols), heads, rows, head_fill=S, fills=fills, size=8.6, row_h=0.27)
+    # ---- reading ----
+    txt = [f"{P[_LITE]:,} parameters: DoAFormer shrunk {P['DoAFormer'] / P[_LITE]:.0f}× (SubspaceNet has {P[_LITE_REFS[0]]:,}). "
+           "Each source query also emits its own σ.",
+           "The readout maximizes a β-weighted ML likelihood plus the network's N(μ, σ²) prior. "
+           "It learns no weights; three weights and one window are tuned on validation."]
+    if _LITE_JOURNEY.exists():
+        b1 = _json.loads(_LITE_JOURNEY.read_text(encoding="utf-8"))["meta"]["tune"]["synth"]["final"]["map_beta_single"]
+        txt.append(f"For one source, validation chose β = {b1:g}, which is plain ML.")
+    for r in _LITE_REFS + (_LITE_CLASSICAL,):
+        t = {w: [(s, c) for s in scens for c in cols if _pair_word(s, c, _LITE, r) == w] for w in ("beats", "ties with", "trails")}
+        txt.append(f"Bench, against {r}" + (" (exhaustive joint ML)" if r == _LITE_CLASSICAL else "")
+                   + f": beats {len(t['beats'])}, ties {len(t['ties with'])}, trails {len(t['trails'])} of {len(scens) * len(cols)} cells"
+                   + (" (" + ", ".join(f"{s} {c}" for s, c in t["trails"]) + ")" if t["trails"] else "") + ".")
+    if _LITE_HOLDOUT.exists():
+        H = _json.loads(_LITE_HOLDOUT.read_text(encoding="utf-8"))
+        V, HC = H["verdicts"], H["cells"]
+        btw = lambda r: "/".join(str(len(V[r][w])) for w in ("better", "tie", "worse"))
+        ctl = next(r for r in V if r not in _LITE_REFS + (_LITE_CLASSICAL, "DoAFormer + ML refine"))
+        n_ctl = sum(len(v) for v in V[ctl].values())
+        ex = lambda s: (f"{s} {_E150_C0}: DoAFormer {HC[f'{s}|{_E150_C0}']['DoAFormer']:.2f} → "
+                        f"{HC[f'{s}|{_E150_C0}'][ctl]:.2f}, Lite {HC[f'{s}|{_E150_C0}'][_LITE]:.2f}")
+        uns = [f"{r} {c.replace('|', ' ')}" for r in (_LITE_REFS[0], _LITE_REFS[1], _LITE_CLASSICAL)
+               for c in H.get("unstable", {}).get(r, [])]
+        txt += ["Its form came from a probe on bench scenes, so the bench is not clean for Lite.",
+                "Fresh held-out scenes give the same picture. "
+                f"Beats/ties/trails there: SubspaceNet {btw(_LITE_REFS[0])}, DoAFormer {btw(_LITE_REFS[1])}, "
+                f"ML-2D {btw(_LITE_CLASSICAL)}."
+                + (f" {len(uns)} of those verdicts {'flips' if len(uns) == 1 else 'flip'} with the resampling seed: "
+                   f"{'; '.join(uns)}." if uns else ""),
+                f"Against DoAFormer + the same pair search, Lite wins {len(V[ctl]['better'])} of {n_ctl} pair cells. "
+                f"It trails in {len(V[ctl]['worse'])}.",
+                f"The search gives most of the independent-pair gain ({ex('reuse15')}). "
+                f"On coherent pairs it hurts DoAFormer ({ex('multipath15')})."]
+    for dev, lab in (("gpu", "GPU"), ("cpu", "One CPU thread")):
+        if dev in nc:
+            b = nc[dev]["ms_per_scene_batched"]
+            rg = lambda k: _range_txt([b[k][s] for s in sc], '{:.2f}')
+            txt.append(f"{lab}, {nc['meta']['batch']} scenes per call: {rg(_LITE)} ms per scene. "
+                       f"SubspaceNet {rg(_LITE_REFS[0])}, DoAFormer {rg('DoAFormer')}, DoAFormer + ML refine {rg('DoAFormer + ML refine')} ms.")
+    if "gpu" in nc and _LITE_NET in nc["gpu"]["ms_per_scene_batched"]:
+        nb = lambda dev: _range_txt([nc[dev]["ms_per_scene_batched"][_LITE_NET][s] for s in sc], "{:.2f}")
+        txt.append(f"Lite's network alone takes {nb('gpu')} ms (GPU) and {nb('cpu')} ms (CPU); the readout's search is the rest.")
+    _add_card(sl, 0.3, 4.0, 12.75, SLIDE_H - 4.0 - 0.15, fill=COL_CARD_BG2)
+    _add_text(sl, 0.48, 4.04, 12.4, 0.26, "Reading", size=10.5, bold=True, color=THEMES["Final"][1])
+    bullets(sl, 0.52, 4.3, 12.4, SLIDE_H - 4.3 - 0.2, txt, size=10)
+    return sl
+
+
+def add_lite_journey_slide():
+    """How DoAFormer-Lite's readout was built: one checkpoint, four readouts, measured on a dev set."""
+    if not _LITE_JOURNEY.exists():
+        sl = add_blank("DoAFormer-Lite — building the readout", theme="SubspaceNet")
+        bullets(sl, 0.5, 1.5, 12.3, 1.0, ["[run python deck/lite_journey.py]"], size=12)
+        return sl
+    J = _json.loads(_LITE_JOURNEY.read_text(encoding="utf-8"))
+    meta, C = J["meta"], J["cells"]
+    v1, tn = meta["v1"], meta["tune"]["synth"]
+    fin, sh = tn["final"], tn["pair_shared"]
+    sl = add_blank("DoAFormer-Lite — building the readout, step by step", theme="SubspaceNet",
+                   subtitle=f"One trained network, four readouts. RMS-GOSPA° on a dev set: the bench's recipe, other seeds, "
+                            f"{meta['n_per_cell']} scenes per cell.")
+    cols = list(dict.fromkeys(k.split("|")[1] for k in C))
+    pairs = [s for s in dict.fromkeys(k.split("|")[0] for k in C) if s != "single"]
+    mean = lambda row, c: float(_np_mean([C[f"{s}|{c}"][row]["rms"] for s in pairs]))
+    single = lambda row: C[f"single|{cols[0]}"][row]["rms"]
+    step_txt = {
+        "mu": "The network alone: DoAFormer shrunk, one σ per source (Gaussian NLL on the detached error).",
+        "map_v1": f"MAP of N(μ, σ²) and the ML likelihood, ±{v1['win_deg']:g}° around each estimate, β = {v1['beta']:g}.",
+        "map_v2": f"One source: the whole cone, β = {fin['map_beta_single']:g} (ML). Pairs: within {sh['kappa']:g}σ, β = {sh['beta']:g}.",
+        "final": f"Coherent pairs ill-condition the pair fit: β slides {fin['map_beta_pair_inc']:g} → {fin['map_beta_pair_coh']:g} with |ρ̂|.",
+    }
+    label = {"mu": "1 · network alone", "map_v1": "2 · + MAP readout", "map_v2": "3 · + cone, κσ window", "final": "4 · + coherence-aware β"}
+    rows = [[label[k], step_txt[k], f"{single(k):.2f}"] + [f"{mean(k, c):.2f}" for c in cols] for k in meta["steps"]]
+    rows += [[r, "reference, same scenes", f"{single(r):.2f}"] + [f"{mean(r, c):.2f}" for c in cols] for r in _LITE_REFS]
+    heads = ["Step", "What changed, and why", f"single\n{cols[0]}"] + [f"pairs (mean of {len(pairs)})\n{c}" for c in cols]
+    vals = [[float(v) for v in r[2:]] for r in rows]
+    best = [min(v[j] for v in vals) for j in range(len(vals[0]))]
+    fills = [[None, None] + [(RGBColor(0xD9, 0xEF, 0xDF) if abs(v[j] - best[j]) < 5e-3 else None) for j in range(len(v))] for v in vals]
+    y = _lite_table(sl, 0.3, 1.3, [2.35, 5.6] + [4.8 / (1 + len(cols))] * (1 + len(cols)), heads, rows,
+                    head_fill=THEMES["SubspaceNet"][1], fills=fills, size=8.6, row_h=0.42)
+    d = lambda a, b, c: mean(b, c) - mean(a, c)
+    txt = [f"Step 2 cuts the {cols[0]} pairs by {-d('mu', 'map_v1', cols[0]):.2f}°, but one-source outliers stay beyond its ±{v1['win_deg']:g}° window.",
+           f"Step 3 takes one source to ML ({single('map_v2'):.2f}°). Step 4 helps where the likelihood is mis-specified: "
+           f"{cols[1]} pairs {mean('map_v2', cols[1]):.2f} → {mean('final', cols[1]):.2f}°.",
+           f"No network weight changes between steps. Step 2's β = {v1['beta']:g} and the ±{v1['win_deg']:g}° pair window are hand-set.",
+           "Steps 3 and 4 tune four values on validation.",
+           "But the readout's form came from a probe on 200 bench scenes per cell.",
+           "So fresh held-out scenes re-check Lite; the previous slide gives those verdicts."]
+    ts = meta["tune"].get("datasim")
+    if ts:
+        txt.insert(2, f"The {cols[-1]} column runs the Sim model, tuned on Sim validation. "
+                      f"Its step 3 uses β = {ts['pair_shared']['beta']:g} and κ = {ts['pair_shared']['kappa']:g}. "
+                      f"Step 4 slides β {ts['final']['map_beta_pair_inc']:g} → {ts['final']['map_beta_pair_coh']:g} "
+                      f"with κ = {ts['final']['map_kappa']:g}.")
+    _add_card(sl, 0.3, y + 0.08, 12.75, SLIDE_H - (y + 0.08) - 0.15, fill=COL_CARD_BG2)
+    bullets(sl, 0.52, y + 0.16, 12.4, SLIDE_H - (y + 0.16) - 0.22, txt, size=10.5)
+    return sl
+
+
+def _np_mean(v):
+    return sum(v) / len(v)
+
+
+def add_iaa_algo_slide():
+    sp = lambda pre: [v[1] for k, v in _E150_CELLS.items() if k.startswith(pre) and k.endswith("|IAA")]
+    g1 = [v[4] for k, v in _E150_CELLS.items() if k.startswith("single|") and k.endswith("|IAA")]
+    er_p = _E150.with_name("eval_real.json")
+    er = _json.loads(er_p.read_text(encoding="utf-8")) if er_p.exists() else {}
+    stop = ""
+    if "iters_hist" in er.get("iaa_scale", {}).get("raw", {}):
+        raw, unit = er["iaa_scale"]["raw"], er["iaa_scale"]["unit_rms"]       # JSON keys of iters_hist are strings
+        cap = unit["max_passes"]
+        stop = (f" The test is absolute. On the real recordings IAA stops after one pass on {raw['iters_hist'].get('1', 0)} of {er['n']}, "
+                f"at {raw['rms']:.2f}° RMS. At unit scale it reads {unit['rms']:.2f}°, "
+                f"yet runs all {cap} passes on {unit['iters_hist'].get(str(cap), 0)}: the test is not met there either.")
+    sl = add_blank("IAA — the iterative adaptive approach, as Hof runs it", theme="Overview",
+                   subtitle="cArray.Calc_DOA_IAA with Hof's defaults, ported line for line and checked against MATLAB: one power per grid angle, fitted to the snapshots — no training.")
     T = THEMES["Overview"][1]
     rows = [
-        ("Structured model",
-         r"\hat{R}=\tfrac{1}{T}YY^{H},\qquad R(p)=A\,\mathrm{diag}(p)\,A^{H}+\sigma^{2}I",
-         "With T=8 snapshots the sample covariance R-hat is noisy and ill-conditioned. Instead of denoising it with a learned network (SubspaceNet), impose the physical structure over the recorded per-frequency dictionary A = [a(θ1),…,a(θG)] — the covariance is CONSTRUCTED from the array model, one power p_g per grid angle."),
-        ("Matching criterion (SPICE)",
-         r"\min_{p\geq 0}\;\bigl\Vert R(p)^{-1/2}\bigl(\hat{R}-R(p)\bigr)\hat{R}^{-1/2}\bigr\Vert_{F}^{2}",
-         "Fit the model to the data in the weighted Frobenius metric — the SPICE criterion. Convex in p and asymptotically equivalent to maximum likelihood (CRB-efficient for large T). Solved via its weighted-least-squares relative IAA — a naive UNWEIGHTED fixed point under-resolved at 50% pair MD; the weighting matters."),
-        ("Per-angle WLS estimate (IAA)",
-         r"\hat{s}_g(t)=\frac{a_g^{H}R^{-1}y(t)}{a_g^{H}R^{-1}a_g}",
-         "Given the current model R, each grid angle's signal is estimated by the weighted-least-squares (Capon-like) filter: every candidate direction is evaluated while all OTHER directions act as interference through R⁻¹ — this is what gives IAA its interference suppression at close separations."),
-        ("Power fixed point",
-         r"p_g\;\leftarrow\;\frac{1}{T}\sum_{t=1}^{T}\frac{\bigl|a_g^{H}R^{-1}y(t)\bigr|^{2}}{\bigl(a_g^{H}R^{-1}a_g\bigr)^{2}}",
-         "Alternate powers → covariance → powers, initialized with the periodogram; 15 iterations converge, each one 5×5 solve (MFOCUSS-class runtime). Hyperparameter-FREE, defined down to a single snapshot, coherence-ROBUST: the power parametrization does not care whether sources are correlated (coherent multipath 15% MD vs MVDR's 32% self-cancellation)."),
-        ("Spectrum → DoAs",
-         r"P(\theta_g)=p_g\;\Rightarrow\;\{\hat{\theta}_m\}=\arg\max_{\mathrm{local}}\,P(\theta)",
-         "IAA yields a DENSE spectrum (like MUSIC — no over-sparsification): search the fine grid for ALL source counts, and restrict peak candidates to LOCAL MAXIMA — with fat peaks a plain argmax-and-suppress grabs peak-1's shoulder as 'peak 2' (26→14% pair MD). Soft-argmax refines each peak. Result: real single 2.00°/5% (ties the best classical), reuse 21/15%."),
+        ("Model", r"R(P)=A\,\mathrm{diag}(P)\,A^{H}+\lambda I,\qquad \lambda=0",
+         "One power per angle on Hof's 0.1° grid over ±85°. Hof sets λ = 0, so there is no separate noise power: the angles must also explain the noise."),
+        ("Start", r"P^{(0)}_g=1/G",
+         "initByML is off in Hof's defaults, so every angle starts equal."),
+        ("Per-angle WLS estimate", r"\hat{s}_g(t)=\frac{a_g^{H}R^{-1}y(t)}{a_g^{H}R^{-1}a_g}",
+         "A Capon-weighted least-squares filter: every other direction acts as interference through R⁻¹. " + " ".join(_chol_note())),
+        ("Power update & stop", r"P_g\leftarrow\sum_{t=1}^{T}|\hat{s}_g(t)|^{2},\qquad \mathrm{stop:}\ 10\ \mathrm{passes\ or\ mean}\,|\Delta P|^{2}<10^{-6}",
+         "Hof sums over the snapshots instead of averaging: the same fixed point, scaled by T." + stop),
+        ("Spectrum → DoAs", r"X=10\log_{10}P\ \Rightarrow\ M\ \mathrm{largest\ peaks\ in}\ |\theta|\leq 70^\circ",
+         f"findpeaks with no minimum distance, then Hof's weak-peak filter: a peak below P_min + 0.3·(P_max − P_min) is dropped, which can drop a weak second source. Today: single-source GOSPA {min(g1):.2f}–{max(g1):.2f}°, independent-pair MD {min(sp('reuse'))}–{max(sp('reuse'))}\u202f%."),
     ]
     y = 1.16
     for i, (name, eq, expl) in enumerate(rows):
@@ -5012,13 +6506,19 @@ def add_daf_journey_slide():
 
 def add_real_scale_bug_slide():
     S = THEMES["SubspaceNet"][1]
+    er_p = _E150.with_name("eval_real.json")
+    er = _json.loads(er_p.read_text(encoding="utf-8")) if er_p.exists() else {}
+    today = (" SubspaceNet-MUSIC and SPICE were fixed later, on their own slides; SPICE is no longer scored here. "
+             "Today " + _real_rows_note(er) + " "
+             "The 1.17/1.18 tie used DoAFormer's local-ML polish, and the real-trained row then trained on these same files. "
+             "Unpolished and trained on disjoint files, " + _real_gap_note(er) if er else "")
     return _journey_slide(
         "Real-propagation eval — the sim-to-real gap that wasn't", "SubspaceNet",
         "Scoring every method on the RAW DataSim recordings (400 single-source instances, |az| ≤ 65°, SNR 5.6–84.6 dB, median 28.9) — no synthetic stand-in. Each step: symptom → reasoning → change → measured result.",
         [
             ("① Symptom — the learned methods collapse on real data",
              "Scored on the recordings directly, DoAFormer read 32.71° RMS (median 4.32°, p90 71.65°) synth-trained — and 52.02° (median 31.19°) after RETRAINING on real recordings, i.e. training on the target data made it WORSE. On the SAME 400 instances every classical method sat at 1.17–1.53°: MFOCUSS 1.17, ML/MUSIC 1.18, SubspaceNet-MUSIC 1.45, SPICE 1.53. The obvious reading — a sim-to-real gap our synthetic scenes cannot close — is what motivated the whole real-data training track (retrain_150.py --real).",
-             COL_WARN, 0.98),
+             COL_WARN, 0.88),
             ("② The contradiction that made it a bug, not a limit",
              "A gap in TRAINING DATA cannot explain a model that gets worse when trained on the target data itself. And the split was too clean to be physical: every method that survived is SCALE-INVARIANT (beamscan, MUSIC, MFOCUSS, SPICE all normalize the covariance scale away), and every method that failed carries a learned, scale-SENSITIVE front end. The recordings span physical signal levels — retrain_150 already had to normalize them (~1e-12..1e-5) to train at all. That points at input scaling, not at propagation structure.",
              S, 1.02),
@@ -5027,10 +6527,10 @@ def add_real_scale_bug_slide():
              COL_WARN, 1.18),
             ("④ Fix — divide by the norm itself, and regression-guard it",
              "_unit_fro(): divide by ‖·‖_F, substituting 1 only for an exactly-zero input — unit-Frobenius at EVERY scale, with no constant left to tune (a smaller epsilon would only move the failure threshold). Verified before re-running: on O(1) synthetic data old and new agree to 5.4e-7 (float32 rounding), so no existing synthetic number can move; re-scaling one scene across 1e0…1e-12 leaves the new tokens within 9e-8 of the unit-norm reference while the old path drifts to 0.45; all-zero input stays finite; the gradient stays finite at 1e-10 scale.",
-             S, 1.06),
-            ("⑤ Result — no sim-to-real gap, and the real-data track was never the lever",
-             "DoAFormer synth-trained 32.71 → 1.18° RMS (median 0.65°, p90 71.65 → 1.99°); real-trained 52.02 → 1.17°. Both now TIE the best classical method (MFOCUSS 1.17, ML/MUSIC 1.18) and the gross errors vanish. Every classical row is unchanged to the last digit, confirming the change touched only the learned path. The conclusion INVERTS the premise of step ①: there is no measurable sim-to-real gap on this dataset — synth-trained 1.18 vs real-trained 1.17 is noise. The gap was the measurement, not the model and not the data.",
-             COL_OK, 1.16),
+             S, 0.86),
+            ("⑤ Result — the gap was the measurement, not the data",
+             "DoAFormer synth-trained 32.71 → 1.18° RMS (median 0.65°, p90 71.65 → 1.99°); real-trained 52.02 → 1.17°. Both then TIED the best classical rows of that bench (MFOCUSS 1.17, ML/MUSIC 1.18), and the gross errors vanished. Every classical row was unchanged to the last digit, so the change touched only the learned path. The conclusion INVERTED the premise of step ①: the gap was the measurement, not the model and not the data." + today,
+             COL_OK, 1.46),
         ])
 
 def add_echo_model_slide():
@@ -5055,37 +6555,45 @@ def add_echo_model_slide():
              "Single-source DataSim 3.2–3.7° → 1.56–1.69° at 0 % MD. The refuted claim: the DataSim floor was never the aperture — it was a rank-1 scene that hid the ground truth from every estimator at once. This fix was NECESSARY BUT NOT SUFFICIENT: a second defect then took the same column from 1.56–1.69° down to 1.20–1.27° (see ‘the cap that never capped’). Bookkeeping: the DataSim-trained checkpoints were retrained against the corrected generator here; ρ = 0 remains a MODELLING choice (a fully decorrelated echo), so a real channel sits somewhere on the ladder above.",
              COL_OK, 1.20),
         ])
-def add_refine_footing_slide():
-    R = THEMES["Results"][1]
-    return _journey_slide(
-        "Why every cell read the same number", "Results",
-        "The single-source column showed one value across ten very different algorithms. Three separate causes, found in order, and what finally separated them.",
-        [
-            ("① Symptom — a column that could not tell the methods apart",
-             "Every single-source cell read the same value for ML beamscan, ML-2D, ML-AP, classical MUSIC, MFOCUSS, SPICE, SubspaceNet-MUSIC, DoAFormer and DU-MFOCUSS. A benchmark whose cells agree across methods that share no mathematics is measuring something other than the methods.",
-             COL_WARN, 1.00),
-            ("② Cause 1 — some rows are the same estimator by construction",
-             "At M = 1 the deterministic-ML criterion over ONE angle reduces exactly to the beamscan, so ML-2D and ML-AP must equal ML: measured, identical on 100 % of scenes. DU-MFOCUSS gates its learned sparsity to M ≥ 2, so a single source falls back to plain MFOCUSS: identical on 100 %. Those rows were duplicates, not independent methods. ML-AP and DU-MFOCUSS-guarded have since been dropped from the tables.",
-             R, 1.16),
-            ("③ Cause 2 — a shared post-processor on two rows only",
-             "SPICE and DoAFormer both ended forward() in a LOCAL ML BEAMSCAN over the raw snapshots, which REPLACED whatever they estimated. No other method called it. Because it was the same computation in both, an IAA covariance-fitter and a transformer agreed to within 1e-3 on 91 % of single-source seeds. It remains in the deployed estimator, guarded to isolated sources, but it was never SPICE or DoAFormer being measured there.",
-             COL_WARN, 1.16),
-            ("④ Cause 3 — the SNR range could not discriminate anything",
-             "At SNR U(25,30) dB a single source is noise-limited right at the CRLB, so every consistent estimator lands on the same ML solution. Measured on 400 seeds: only 21–28 % of each method's error was its own, the rest was the shared noise realization they all saw. Two rival explanations were tested and refuted — manifold interpolation (correlation with distance to a 3° node: +0.04) and a harness fault (identical rates collapse to ~0 % on pairs).",
-             COL_WARN, 1.22),
-            ("⑤ Fix — widen the ensemble to U(6,30) dB",
-             "Cross-method spread is 0.07° at 24–30 dB and 17.4° at 6–12 dB. Low SNR is where estimators genuinely diverge, so the range now reaches 6 dB and all six checkpoints were retrained on it. The single-source column now separates: MUSIC 1.82°, DoAFormer 1.97°, ML 2.03°, SPICE 2.39°/10 % MD. SPICE is the only method that misses a lone source, and at 6–12 dB it reads 16.08° against 2.2° for the rest — the next thing to hunt.",
-             COL_OK, 1.22),
-        ])
 
+
+def _map_avg(scen, m):
+    """MAP % of one method in one scenario, averaged over the train->test columns."""
+    v = [c[3] for k, c in _E150_CELLS.items() if k.startswith(f"{scen}|") and k.endswith(f"|{m}")]
+    return sum(v) / len(v)
 
 _DF_TRACE_DIR = Path(r"C:/GitHub/DUNCS/data/simulations/Plots")
+def _within_share(scen, thr=_E150_MAP_BUDGET_DEG, col="Synth-to-Synth"):
+    """{method: share of sources within thr degrees} on one cell, from the live traces."""
+    import numpy as _np
+    tr = _np.load(_E150.with_name("eval_150_traces.npz"))
+    return {m: float(_np.mean(_np.asarray(tr[f"{scen}__{col}__{m}"], float) <= thr))
+            for m in _E150_METHODS if f"{scen}__{col}__{m}" in tr.files}
+
+
+def _within_txt(scen):
+    sh = _within_share(scen)
+    return ", ".join(f"{m} {v:.2f}" for m, v in sorted(sh.items(), key=lambda kv: -kv[1]))
+
+
+def _reach_txt(scen):
+    m = min(_within_share(scen).values())
+    return "1.00" if round(m, 2) >= 1.0 else f"at least {m:.2f}"
+
+
+def _du_mf_single_gap(col="Synth-to-Synth"):
+    """Largest per-seed |error(DU-MFOCUSS) - error(MFOCUSS)| on one source, from the live traces."""
+    import numpy as _np
+    tr = _np.load(_E150.with_name("eval_150_traces.npz"))
+    return float(_np.max(_np.abs(_np.asarray(tr[f"single__{col}__DU-MFOCUSS"], float)
+                                 - _np.asarray(tr[f"single__{col}__MFOCUSS"], float))))
+
+
 _DF_CDF_READ = {
-    "single": "Read one curve as: what share of sources did this method place to within x degrees? "
-              "Seven of the eight curves are nearly identical here. At M\u202f=\u202f1 the ML criterion over one "
-              "angle IS the beamscan. DU gates its learned sparsity to M\u202f\u2265\u202f2, so it reduces to MFOCUSS. "
-              "SPICE is the exception. Its curve flattens at 0.90 and never closes, which is its 10\u202f% miss-rate "
-              "drawn directly. Those sources are not slightly wrong; they are somewhere else entirely.",
+    "single": ("Read one curve as: what share of sources did this method place to within x degrees? "
+               f"At the 10\u00b0 budget line every curve reaches {_reach_txt('single')}. "
+               "At M\u202f=\u202f1 the ML criterion over one angle IS the beamscan, so the three ML rows coincide. "
+               f"DU-MFOCUSS, Hof's MFOCUSS with a learned single-source schedule, differs from it by up to {_du_mf_single_gap():.2f}\u00b0 seed by seed."),
     "reuse15": "Two independent sources 15\u201340\u00b0 apart, the hardest non-coherent case. The curves now separate "
                "clearly, which is the control for the single-source degeneracy. ML beamscan is the flat one: a "
                "1-D scan cannot place two peaks inside one beam, so most of its sources never arrive. Where a "
@@ -5093,14 +6601,12 @@ _DF_CDF_READ = {
     "reuse25": "Wider pairs, so every curve shifts left and up. Compare the curves at the 10\u00b0 line for detection "
                "and at 2\u20133\u00b0 for precision. A method can win one and lose the other. The old RMS\u202f/\u202fMD pair "
                "made you reconstruct that trade by hand. MAP integrates the whole curve instead.",
-    "multipath15": "Coherent pairs at \u03c1\u202f=\u202f0.9, the decisive scenario. DoAFormer is the only curve that reaches "
-                   "1.0 before the budget line: it places essentially every source inside 10\u00b0. The classical "
-                   "subspace and sparse methods stall between 0.5 and 0.6. A merged lobe gives them nothing "
-                   "to resolve. ML beamscan stays near zero until 7\u00b0.",
-    "multipath25": "Still coherent, but wider, so the geometry penalty eases while the coherence penalty stays. "
-                   "DoAFormer again closes before the budget. DU-MFOCUSS sits well left of the MFOCUSS it unfolds. "
-                   "That is the containment property holding after the lp-floor fix. The gap between those two "
-                   "curves is what the three bug fixes bought.",
+    "multipath15": ("Coherent pairs at \u03c1\u202f=\u202f0.9, the decisive scenario. Where each curve crosses the 10\u00b0 "
+                    f"budget line, best first, on {_E150_C0}: {_within_txt('multipath15')}."),
+    "multipath25": ("Still coherent, but wider, so the geometry penalty eases while the coherence penalty stays. "
+                    f"At the 10\u00b0 line on {_E150_C0}: {_within_txt('multipath25')}. "
+                    f"Averaged over the three domains DU-MFOCUSS's MAP is {_map_avg('multipath25', 'DU-MFOCUSS'):.1f}\u202f% "
+                    f"against the fixed MFOCUSS's {_map_avg('multipath25', 'MFOCUSS'):.1f}\u202f%."),
 }
 
 def add_df_cdf_slide(scen, title):
@@ -5175,35 +6681,28 @@ def add_echo_strength_slide():
              "Not tuned to a target number. The REAL DataSim recordings are the anchor: 400 real single-source instances score 1.17–1.18° for ML, MUSIC and MFOCUSS. Synthetic single-source beamscan RMS against this budget, 800 scenes × 3 seeds: 0.30 → 1.61, 0.10 → 1.41, 0.08 → 1.32, 0.06 → 1.18, 0.05 → 1.09, 0.04 → 1.00. A budget of 0.06, which is −12.2 dB, reproduces the measured real-data error.",
              R, 1.18),
             ("⑤ Result — the synthetic channel was about 2× harsher than the real one",
-             "Single-source DataSim fell 1.61° → 1.18° in the sweep, and the 400-seed benchmark confirmed it at 1.20°. EVERY Sim column moved, not just single source, which is what weakening a channel does rather than patching one cell. Synth→Synth was unchanged to the last digit: the control proving nothing else moved. CAVEAT: ρ_refl = 0 is a MODELLING choice, a fully decorrelated echo, so a real channel sits somewhere on the ladder above.",
+             "Single-source DataSim fell 1.61° → 1.18° in the sweep, and the 400-seed benchmark confirmed it at 1.20° (under the old whole-array SNR label). EVERY Sim column moved, not just single source, which is what weakening a channel does rather than patching one cell. Synth→Synth was unchanged to the last digit: the control proving nothing else moved. CAVEAT: ρ_refl = 0 is a MODELLING choice, a fully decorrelated echo, so a real channel sits somewhere on the ladder above.",
              COL_OK, 1.22),
         ])
 
-def add_du_containment_slide():
-    R = THEMES["DUNCS"][1]
-    return _journey_slide(
-        "DU-MFOCUSS lost to the method it unfolds", "DUNCS",
-        "DU-MFOCUSS contains MFOCUSS as a strict special case, so it can never legitimately lose to it. It lost on every coherent-pair cell. Each step: what was ruled out, what was found, what it bought.",
-        [
-            ("① The invariant, and the violation",
-             "DU unfolds MFOCUSS: with a fixed schedule it IS MFOCUSS, so a loss is a bug by construction rather than a tuning gap. Yet MFOCUSS won all six multipath cells — Sim→Sim 5.68°/44 % against DU at 6.36°/50 %. The first test was therefore not a sweep but a containment check: DU at INIT, no checkpoint, against MFOCUSS on the same scenes.",
-             COL_WARN, 1.10),
-            ("② It failed at INIT, which clears training of blame",
-             "DU at init read 74 % MD on multipath-15 where MFOCUSS read 45 %. Training could not be the cause, because the untrained model was already losing. That moved the search from the optimizer to the model, and it is why no time went on learning rates or epochs.",
-             R, 1.02),
-            ("③ Bug 1 — DU never inherited the source-adaptive lp floor",
-             "MFOCUSS took a source-adaptive lp floor in fa00e88: p_min 0.01 for one source, 0.6 for a pair. p → 0 drives the reweighting toward L0, which is right for a lone source and wrong for a sub-Rayleigh pair — the dictionary is nearly collinear there, so committing hard to one atom collapses the pair. DU was source-adaptive in lambda and in the grid, but not in p. Its docstring still claimed ‘untrained DU-MFOCUSS IS MFOCUSS’, which stopped being true the day MFOCUSS changed.",
-             COL_WARN, 1.24),
-            ("④ Bug 2 — the extension tail quietly undid Bug 1",
-             "Applying the floor fixed reuse (init MD 52 → 33 %) but barely moved multipath. The reason: 80 of DU’s 100 iterations run in an extension tail that anneals p toward 0.01 regardless of source count. The learned layers applied the floor; the tail threw it away. The tail target is now source-adaptive too.",
-             COL_WARN, 1.06),
-            ("⑤ Bug 3 — the floor VALUE was MFOCUSS’s, not DU’s",
-             "Swept at init, 120 seeds per cell, RMS_all/MD%. At 0.60: multipath-15 18.9/56, multipath-25 17.0/54. At 0.75: 15.5/35 and 13.6/39. At 0.90: 15.0/41 and 14.8/45. At 1.00 it collapses to 52.8/82. So 0.75, mid-plateau rather than one step from the cliff — 0.80 would have been. Two other suspects were measured and REFUTED: the MCP de-bias term (identical results) and the coarse pair grid (identical results).",
-             R, 1.24),
-            ("⑥ Result — the invariant holds again",
-             "Multipath-15 Sim→Sim 6.36°/50 % → 4.32°/22 %; multipath-25 6.24°/51 % → 4.41°/27 %. DU now beats MFOCUSS on BOTH metrics in all six pair cells, and in 13 of 15 overall. The two it does not win are single-source cells differing by 0.01° at 0 % MD, below the run-to-run noise. NOTE the training loss ROSE (best-val 21.9 → 42.2): the floor constrains the model, and the loss is not the thing to optimize here.",
-             COL_OK, 1.20),
-        ])
+def _map_range(scen, m="ML (beamscan)"):
+    v = [c[3] for k, c in _E150_CELLS.items() if k.startswith(f"{scen}|") and k.endswith(f"|{m}")]
+    return f"{min(v):.1f}\u2013{max(v):.1f}\u202f%"
+
+
+def _rmsdet_range(m="ML (beamscan)"):
+    v = [c[0] for k, c in _E150_CELLS.items() if k.startswith("multipath") and k.endswith(f"|{m}") and c[0] == c[0]]
+    return f"{min(v):.1f}\u2013{max(v):.1f}\u00b0"
+
+
+def _pre_margin():
+    """(min, max, cells won, cells) of RMS_all(MUSIC) - RMS_all(MFOCUSS) on the coherent cells of the
+    pre-SNR-fix run, the run the MAP slide's worked example comes from."""
+    pre = _json.loads(_E150_SNRPRE.read_text(encoding="utf-8"))["cells"]
+    d = [pre[k][2] - pre[k.replace("MUSIC (classical)", "MFOCUSS")][2]
+         for k in pre if k.startswith("multipath") and k.endswith("|MUSIC (classical)")]
+    return min(d), max(d), sum(x > 0 for x in d), len(d)
+
 
 def add_map_metric_slide():
     """Why RMSE + MD can be gamed, and the one number that cannot."""
@@ -5213,9 +6712,9 @@ def add_map_metric_slide():
     _add_card(sl, 0.35, 1.12, 12.65, 1.42, fill=COL_CARD_BG2)
     _add_text(sl, 0.5, 1.18, 12.3, 0.26, "The problem, in one measured example", size=10.5, bold=True, color=COL_WARN)
     bullets(sl, 0.55, 1.46, 12.3, 1.0, [
-        "On coherent pairs MUSIC beat MFOCUSS on the headline RMS in 4 of 6 cells.",
-        "But MUSIC missed 49\u201354\u202f% of sources where MFOCUSS missed 38\u201347\u202f%.",
-        "Scored over ALL sources, MFOCUSS wins every one of those cells, by 5 to 9 degrees.",
+        "In an earlier run, on coherent pairs at 25\u00b0, MUSIC beat MFOCUSS on the headline RMS: 4.41\u00b0 against 4.53\u00b0.",
+        "But MUSIC missed 54\u202f% of those sources where MFOCUSS missed 24\u202f%.",
+        f"Scored over ALL sources, MFOCUSS won {_pre_margin()[2]} of {_pre_margin()[3]} coherent cells of that run, by {_pre_margin()[0]:.1f} to {_pre_margin()[1]:.1f} degrees.",
         "The ranking was an artifact of which sources each method chose to be judged on.",
     ], size=8.6)
 
@@ -5243,8 +6742,8 @@ def add_map_metric_slide():
         "Every source counts, so missing one cannot help you.",
         "Bounded in [0, 1], so one hopeless scene cannot dominate.",
         "Accuracy and detection fold into a single number.",
-        "Measured: ML beamscan reads 2.9\u20133.5\u202f% at 15\u00b0 and 0.1\u20130.2\u202f% at 25\u00b0, on coherent pairs.",
-        "Its RMS of 8.1\u20139.1\u00b0 never conveyed that it had simply failed.",
+        f"Measured: ML beamscan reads {_map_range('multipath15')} MAP at 15\u00b0 and {_map_range('multipath25')} at 25\u00b0, on coherent pairs.",
+        f"Its detected-only RMS of {_rmsdet_range()} never conveyed that it had simply failed.",
     ], size=8.4)
     return sl
 
@@ -5284,17 +6783,21 @@ def add_gospa_slide():
         "p = 2, so localization keeps its RMS character.",
         "\u03b1 = 2, the only setting that decomposes.",
         "Units are degrees, so the number stays readable.",
-        "Every performance table in this deck now reads MAP % / GOSPA°.",
-        "The old RMS° / MD % tables are duplicated verbatim at the END of the deck, marked hidden.",
-        "Same 400 scenes, same per-source errors; only the aggregation differs. Unhide them to compare.",
+        *(["Every performance table in this deck now reads MAP % / GOSPA°.",
+           "The old RMS° / MD % tables are duplicated verbatim at the END of the deck, marked hidden.",
+           "Same 400 scenes, same per-source errors; only the aggregation differs. Unhide them to compare."]
+          if os.environ.get("COMPACT_HM") else
+          ["The Compact_Heatmap deck's tables read MAP % / GOSPA°. This deck keeps its original RMS° / MD % tables."]),
     ], size=8.4)
 
     _add_card(sl, 0.35, 5.62, 12.65, 1.6, fill=COL_CARD_BG2)
     _add_text(sl, 0.5, 5.68, 12.3, 0.26, "One limitation, stated plainly", size=10.5, bold=True, color=COL_WARN)
+    short = _short_list_methods()
     bullets(sl, 0.55, 5.96, 12.3, 1.18, [
-        "Every method here is HANDED the true source count, so the number of estimates always equals the number of truths.",
-        "A miss therefore forces a false alarm: the two terms are equal by construction and FA carries no independent information.",
-        "GOSPA only separates them once the model order is ESTIMATED rather than supplied. Until then, read the FA column as a restatement of MD.",
+        "Every method here is HANDED the true source count M. A method that returns M estimates pays every miss with a false alarm.",
+        (f"{' and '.join(short)} report only the peaks their spectra hold, as cArray's findpeaks does, so their missing source is a miss alone (c\u1d56/2)."
+         if short else "In this run every method returned M estimates."),
+        "So FA restates MD except on those short lists. It separates fully once the model order is ESTIMATED rather than supplied.",
     ], size=8.6)
     return sl
 
@@ -5329,7 +6832,7 @@ def add_gospa_deriv_slide():
     c, p = _E150_GOSPA_C_DEG, _E150_GOSPA_P
     N = _json.loads(_E150.read_text(encoding="utf-8"))["meta"]["N"]
     sl = add_blank("GOSPA \u2014 derivation: from the definition to the table cell", theme="Results",
-                   subtitle=f"Settings: c = {c:.0f}\u00b0, p = {p}, \u03b1 = 2. Scene: M truths \u03b8, M estimates \u03b8\u0302, M handed to every method.")
+                   subtitle=f"Settings: c = {c:.0f}\u00b0, p = {p}, \u03b1 = 2. Scene: M truths \u03b8, up to M estimates \u03b8\u0302, M handed to every method.")
     R = THEMES["Results"][1]
     _deriv_rows(sl, [
         ("1 \u00b7 Definition",
@@ -5338,24 +6841,24 @@ def add_gospa_deriv_slide():
           "Each kept pair pays its distance to the power p.",
           "An unpaired truth is a miss. An unpaired estimate is a false alarm. Each costs c\u1d56/2."]),
         ("2 \u00b7 The count is given",
-         r"|X|=|Y|=M,\qquad e_{m}^{\sigma}=\left|\theta_{m}-\hat{\theta}_{\sigma(m)}\right|,\qquad \mathrm{keep}:\ \left(e_{m}^{\sigma}\right)^{p}\quad\mathrm{or}\quad\mathrm{drop}:\ \frac{c^{p}}{2}+\frac{c^{p}}{2}=c^{p}",
-         ["Every method is handed M, so estimates and truths have equal counts.",
-          "Fix a permutation \u03c3 that pairs each truth with one estimate.",
-          "Dropping a pair costs one miss plus one false alarm: c\u1d56 in total."]),
+         r"|X|=M,\;|Y|\leq M,\qquad e_{m}^{\sigma}=\left|\theta_{m}-\hat{\theta}_{\sigma(m)}\right|,\qquad \mathrm{keep}:\ \left(e_{m}^{\sigma}\right)^{p}\quad\mathrm{or}\quad\mathrm{drop}:\ \frac{c^{p}}{2}+\frac{c^{p}}{2}=c^{p}",
+         ["Every method is handed M. Most return M estimates; ML and MUSIC return only real peaks.",
+          "Fix an assignment \u03c3 that pairs each estimate with one truth.",
+          "Dropping a pair costs one miss plus one false alarm: c\u1d56. A truth with no estimate costs c\u1d56/2."]),
         ("3 \u00b7 Collapse per pair",
-         r"\mathrm{GOSPA}^{p}=\min_{\sigma\in S_{M}}\sum_{m=1}^{M}\min\left(e_{m}^{\sigma},\,c\right)^{p}",
-         ["Each pair independently takes the cheaper of keep and drop.",
-          "So GOSPA caps every error at c, then sums the p-th powers.",
+         r"\mathrm{GOSPA}^{p}=\min_{\sigma}\sum_{m\in\sigma}\min\left(e_{m}^{\sigma},\,c\right)^{p}+\frac{c^{p}}{2}\left(M-|Y|\right)",
+         ["Each assigned pair independently takes the cheaper of keep and drop.",
+          "So GOSPA caps every error at c, and adds c\u1d56/2 per truth left without an estimate.",
           "The minimum over \u03c3 is part of the definition, on the CAPPED errors."]),
         ("4 \u00b7 Decomposition",
-         r"\mathrm{GOSPA}^{p}=\sum_{m:\,e_{m}<c}e_{m}^{p}+\frac{c^{p}}{2}\,n_{\mathrm{MD}}+\frac{c^{p}}{2}\,n_{\mathrm{FA}},\qquad n_{\mathrm{MD}}=n_{\mathrm{FA}}=\#\left\{m:\,e_{m}\geq c\right\}",
+         r"\mathrm{GOSPA}^{p}=\sum_{m:\,e_{m}<c}e_{m}^{p}+\frac{c^{p}}{2}\,n_{\mathrm{MD}}+\frac{c^{p}}{2}\,n_{\mathrm{FA}},\qquad n_{\mathrm{FA}}=\#\left\{m:\,e_{m}\geq c\right\},\;\;n_{\mathrm{MD}}=n_{\mathrm{FA}}+\left(M-|Y|\right)",
          ["Localization, misses and false alarms stay separately readable.",
-          "With M handed over, every miss forces a false alarm.",
-          "So FA restates MD until the model order is estimated."]),
+          "A dropped pair is a miss AND a false alarm; a truth with no estimate is a miss only.",
+          "So FA restates MD except on short lists, until the model order is estimated."]),
         (f"5 \u00b7 Table cell, p = {p}",
-         r"\mathrm{GOSPA}_{\mathrm{cell}}=\sqrt{\frac{1}{N}\sum_{n=1}^{N}\mathrm{GOSPA}_{n}^{2}}=\sqrt{M}\cdot\sqrt{\frac{1}{NM}\sum_{n,m}\min\left(e_{n,m},\,c\right)^{2}}",
+         r"\mathrm{GOSPA}_{\mathrm{cell}}=\sqrt{\frac{1}{N}\sum_{n=1}^{N}\mathrm{GOSPA}_{n}^{2}}=\sqrt{M}\cdot\sqrt{\frac{1}{NM}\sum_{n,m}\min\left(e_{n,m},\,c\right)^{2}}\quad\left(|Y|=M\right)",
          [f"Each cell is the RMS of per-scene GOSPA over N = {N} scenes.",
-          "That equals \u221aM times the capped per-source RMSE.",
+          "With M estimates, that equals \u221aM times the capped per-source RMSE.",
           "So a pair's CRLB reference is b\u221aM, not b."]),
     ], R)
     return sl
@@ -5367,13 +6870,16 @@ def add_map_deriv_slide():
     data = _json.loads(_E150.read_text(encoding="utf-8"))
     cells, cols = data["cells"], data["columns"]
     # Check the step-5 inequality on every table cell (rounding slack: MAP 0.1 %, GOSPA 0.01 deg).
-    slack, ok, tot = 0.1, 0, 0
+    slack, ok, tot, short = 0.1, 0, 0, []
     for scen, M in _E150_SOURCES.items():
         for col in cols:
             for m in _E150_METHODS:
                 v = cells[f"{scen}|{col}|{m}"]
                 tot += 1
-                ok += v[3] >= 100.0 * (1.0 - v[4] / (E * M ** 0.5)) - slack
+                hold = v[3] >= 100.0 * (1.0 - v[4] / (E * M ** 0.5)) - slack
+                ok += hold
+                if not hold and m not in short:
+                    short.append(m)
     # Worked example: the best-GOSPA method on the first column of the coherent 15-deg pairs.
     ex_scen, ex_col = "multipath15", cols[0]
     ex_m = min(_E150_METHODS, key=lambda m: cells[f"{ex_scen}|{ex_col}|{m}"][4])
@@ -5402,11 +6908,19 @@ def add_map_deriv_slide():
           "CRLB reference: MAP\u2605 = 100 \u00b7 max(0, 1 \u2212 b/E)."]),
         (f"5 \u00b7 Link to GOSPA (c = E = {c:.0f}\u00b0)",
          r"\frac{1}{K}\sum_{k}\min(e_{k},E)\leq\sqrt{\frac{1}{K}\sum_{k}\min(e_{k},E)^{2}}\quad\Rightarrow\quad\mathrm{MAP}\geq1-\frac{\mathrm{GOSPA}_{\mathrm{cell}}}{E\sqrt{M}}",
-         ["Same capped errors: MAP takes their mean, GOSPA takes their RMS.",
-          f"Mean \u2264 RMS, so the bound holds in {ok} of {tot} table cells.",
-          f"Example, {ex_m}, multipath \u226515\u00b0, {ex_col}: GOSPA {ex[4]:.2f}\u00b0 gives MAP \u2265 {ex_bound:.0f}. The table reads {ex[3]:.0f}."]),
+         ["Same capped errors when every source gets an estimate: MAP takes their mean, GOSPA their RMS.",
+          f"Mean \u2264 RMS, so the bound holds in {ok} of {tot} table cells."
+          + (f" The {tot - ok} others are all {' / '.join(short)}: {'it returns' if len(short) == 1 else 'they return'} fewer estimates than sources. "
+             f"GOSPA charges a missing estimate c\u1d56/2, while the bound needs c\u1d56." if short else ""),
+          f"Example, {ex_m}, multipath \u226515\u00b0, {ex_col}: GOSPA {ex[4]:.2f}\u00b0 gives MAP \u2265 {ex_bound:.1f}. The table reads {ex[3]:.1f}."]),
     ], R)
     return sl
+
+
+def _short_list_methods():
+    """Table methods that returned fewer than M estimates somewhere in the live run (eval meta)."""
+    cm = _json.loads(_E150.read_text(encoding="utf-8"))["meta"].get("count_mismatch", {})
+    return sorted({k.split("|")[2] for k, v in cm.items() if v and k.split("|")[2] in _E150_METHODS})
 
 
 def add_md_deriv_slide():
@@ -5422,7 +6936,8 @@ def add_md_deriv_slide():
          r"e_{m}=\left|\theta_{m}-\hat{\theta}_{\sigma^{\star}(m)}\right|,\qquad \sigma^{\star}=\arg\min_{\sigma}\sum_{m}\min\left(\left|\theta_{m}-\hat{\theta}_{\sigma(m)}\right|,\,c\right)^{p}",
          ["The same capped-cost matching as GOSPA step 3, solved by Hungarian assignment.",
           "A truth left with no estimate gets e = 180\u00b0, so it is always missed.",
-          f"Measured: {n_mis} such truths in this run, since every method returns M estimates."]),
+          (f"Measured: {n_mis:,} scene-methods returned fewer than M estimates ({' and '.join(_short_list_methods())}); "
+           "their missing truths are misses." if n_mis else "Measured: every method returned M estimates in this run.")]),
         ("2 \u00b7 Detection threshold",
          r"\tau=\min\left(c,\;\frac{1}{2}\min_{i\neq j}\left|\theta_{i}-\theta_{j}\right|\right)\;\;(M\geq2),\qquad \tau=c\;\;(M=1)",
          ["Half the separation, so one estimate can never be credited to both truths.",
@@ -5431,7 +6946,7 @@ def add_md_deriv_slide():
         ("3 \u00b7 Detected or missed",
          r"d_{m}=\mathbf{1}\left[e_{m}\leq\tau\right],\qquad n_{\mathrm{MD}}=\sum_{m=1}^{M}\left(1-d_{m}\right)",
          ["A source is detected when its matched estimate lies within \u03c4.",
-          "With M handed to every method, each miss is also one false alarm."]),
+          "A method that returns M estimates pays each miss with one false alarm; a short list misses without one."]),
         ("4 \u00b7 Table cell",
          r"\mathrm{MD}=\frac{100}{NM}\sum_{n=1}^{N}\sum_{m=1}^{M}\left(1-d_{n,m}\right)\,\%,\qquad \mathrm{RMS}_{\mathrm{det}}=\sqrt{\frac{\sum_{n,m}d_{n,m}\,e_{n,m}^{2}}{\sum_{n,m}d_{n,m}}}",
          [f"Pooled over all N\u00b7M sources, N = {meta['N']} scenes. Not a per-scene average.",
@@ -5448,7 +6963,7 @@ def add_md_deriv_slide():
 def add_match_gap_slide(truths=(0.0, 15.0), ests=(14.5, 60.0), single_tol=0.01):
     """GOSPA step 3 needs the CAPPED-cost matching; the scorer used the RAW one. Found, fixed,
     re-measured. The worked example is computed here in plain Python from the two matching rules;
-    the impact table compares the same 400-scene run scored both ways (_E150_RAW vs _E150)."""
+    the impact table compares the same 400-scene run scored both ways (_E150_RAW vs _E150_PRE)."""
     from itertools import permutations
     c, p, E = _E150_GOSPA_C_DEG, _E150_GOSPA_P, _E150_MAP_BUDGET_DEG
 
@@ -5506,24 +7021,30 @@ def add_match_gap_slide(truths=(0.0, 15.0), ests=(14.5, 60.0), single_tol=0.01):
 
     # ---- Measured impact: the same scenes, scored both ways ----
     before = _json.loads(_E150_RAW.read_text(encoding="utf-8"))["cells"]
-    after_d = _json.loads(_E150.read_text(encoding="utf-8"))
+    after_d = _json.loads(_E150_PRE.read_text(encoding="utf-8"))
     after, cols = after_d["cells"], after_d["columns"]
     pair_cells = [(s_, c_) for s_, M_ in _E150_SOURCES.items() if M_ > 1 for c_ in cols]
     # Matching cannot touch a single source, so any single-source move is run-to-run GPU noise in
     # the learned/iterative readouts. Measured: 2 of 400 scenes in one cell, 0.06 deg each.
     # Compared at the table's own 0.01 resolution, so float residue (2.35 - 2.34) cannot trip it.
-    single_d = max(abs(a_ - b_) for c_ in cols for m in _E150_METHODS
-                   for a_, b_ in zip(after[f"single|{c_}|{m}"], before[f"single|{c_}|{m}"]) if a_ is not None)
+    hist = lambda m: _PRE_HOF_NAME.get(m, m)                     # both stored runs predate the Hof port
+    shown = [m for m in _E150_METHODS if all(f"single|{c_}|{hist(m)}" in t for t in (after, before) for c_ in cols)]
+    single_d = max(abs(a_ - b_) for c_ in cols for m in shown
+                   for a_, b_ in zip(after[f"single|{c_}|{hist(m)}"], before[f"single|{c_}|{hist(m)}"]) if a_ is not None)
     n_mis = sum(after_d["meta"].get("count_mismatch", {}).values())
     scored = {k.split("|")[2] for k in after if not k.endswith("|CRLB")}      # every scored method
     n_scenes = after_d["meta"]["N"] * len(cols) * len(_E150_SOURCES) * len(scored)
+    live = _json.loads(_E150.read_text(encoding="utf-8"))                     # today's run, for the count
+    live_mis = sum(live["meta"].get("count_mismatch", {}).values())
+    live_scenes = live["meta"]["N"] * len(live["columns"]) * len(_E150_SOURCES) * len(
+        {k.split("|")[2] for k in live["cells"] if not k.endswith("|CRLB")})
 
     def mean_slot(cells, m, i):
-        return sum(cells[f"{s_}|{c_}|{m}"][i] for s_, c_ in pair_cells) / len(pair_cells)
+        return sum(cells[f"{s_}|{c_}|{hist(m)}"][i] for s_, c_ in pair_cells) / len(pair_cells)
 
     y += 0.1
     tw = 7.55
-    _add_text(sl, 0.55, y, tw, 0.3, f"Measured impact — mean over the {len(pair_cells)} pair cells, before → now",
+    _add_text(sl, 0.55, y, tw, 0.3, f"Measured impact — mean over the {len(pair_cells)} pair cells, raw → capped (pre-fix run)",
               size=11, bold=True, color=R)
     y += 0.32
     th = ["method", "MD %", "GOSPA°", "MAP %"]
@@ -5534,9 +7055,9 @@ def add_match_gap_slide(truths=(0.0, 15.0), ests=(14.5, 60.0), single_tol=0.01):
         _add_text(sl, cx + 0.04, y, tws[j] - 0.14, 0.27, h, size=9, bold=True, color=COL_TITLE_FG,
                   align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
     y += 0.29
-    for m in _E150_METHODS:
+    for m in shown:
         vals = [m] + [f"{mean_slot(before, m, i):{f}} → {mean_slot(after, m, i):{f}}"
-                      for i, f in ((1, ".0f"), (4, ".2f"), (3, ".0f"))]
+                      for i, f in ((1, ".1f"), (4, ".2f"), (3, ".1f"))]
         for j, v in enumerate(vals):
             cx = 0.4 + sum(tws[:j])
             _add_card(sl, cx, y, tws[j] - 0.06, 0.25, fill=COL_CARD_BG)
@@ -5545,8 +7066,8 @@ def add_match_gap_slide(truths=(0.0, 15.0), ests=(14.5, 60.0), single_tol=0.01):
         y += 0.265
 
     # the single largest MD shift among the shown rows, so the headline is read off the data
-    md_d, md_m, md_s, md_c = min((after[f"{s_}|{c_}|{m}"][1] - before[f"{s_}|{c_}|{m}"][1], m, s_, c_)
-                                 for s_, c_ in pair_cells for m in _E150_METHODS)
+    md_d, md_m, md_s, md_c = min((after[f"{s_}|{c_}|{hist(m)}"][1] - before[f"{s_}|{c_}|{hist(m)}"][1], hist(m), s_, c_)
+                                 for s_, c_ in pair_cells for m in shown)
     ry = 4.04
     _add_card(sl, 8.2, ry, 4.7, 2.98, fill=COL_CARD_BG)
     _add_text(sl, 8.35, ry + 0.06, 4.4, 0.3, "What changed", size=11, bold=True, color=R)
@@ -5555,12 +7076,220 @@ def add_match_gap_slide(truths=(0.0, 15.0), ests=(14.5, 60.0), single_tol=0.01):
         "GOSPA is scored from the two sets, with its cardinality term.",
         f"Largest MD shift: {md_m}, {md_s}, {md_c}: "
         f"{before[f'{md_s}|{md_c}|{md_m}'][1]} → {after[f'{md_s}|{md_c}|{md_m}'][1]} %.",
-        f"Methods returning ≠ M estimates: {n_mis} of {n_scenes:,} scored scene-methods.",
+        f"Methods returning ≠ M estimates: {n_mis} of {n_scenes:,} in that run. "
+        f"Today {live_mis:,} of {live_scenes:,}: {' and '.join(_short_list_methods())} may return fewer.",
         (f"Single-source rows unchanged, up to {single_d:.2f}° of run-to-run GPU noise." if round(single_d, 2) <= single_tol else
          "Single-source rows changed — investigate before trusting the tables."),
         "Every table, CDF and the GUI data now use the fixed matching.",
     ], size=9.6, gap=0.03)
     return sl
+
+
+def _mini_table(sl, x0, y, ws, heads, rows, *, head_fill, row_h=0.3, size=9.0, left_cols=(0,)):
+    """Small header + rows table of cards. rows: list of (values, colour-of-first-cell or None)."""
+    for j, h in enumerate(heads):
+        cx = x0 + sum(ws[:j])
+        _add_card(sl, cx, y, ws[j] - 0.06, row_h, fill=head_fill)
+        _add_text(sl, cx + 0.04, y, ws[j] - 0.12, row_h, h, size=size, bold=True, color=COL_TITLE_FG,
+                  align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+    y += row_h + 0.03
+    for vals, col in rows:
+        for j, v in enumerate(vals):
+            cx = x0 + sum(ws[:j])
+            _add_card(sl, cx, y, ws[j] - 0.06, row_h, fill=COL_CARD_BG)
+            _add_text(sl, cx + 0.06, y, ws[j] - 0.14, row_h, v, size=size, bold=(j == 0),
+                      color=(col if (j == 0 and col is not None) else COL_TEXT),
+                      align=(PP_ALIGN.LEFT if j in left_cols else PP_ALIGN.CENTER),
+                      anchor=MSO_ANCHOR.MIDDLE)
+        y += row_h + 0.03
+    return y
+
+
+_COUNT150 = _E150.with_name("count_150.json")      # written by deck/eval_count.py
+
+
+def add_count_head_slide():
+    """Built-in source-count estimators: why a learned head, and how often each counts right."""
+    sl = add_blank("Source count — built into SubspaceNet and DoAFormer", theme="Results",
+                   subtitle="Call forward(x, None) and the model estimates M itself. "
+                            "Share of scenes counted right, on the same 400 scenes per cell as the tables.")
+    R = THEMES["Results"][1]
+    if not _COUNT150.exists():
+        _add_text(sl, 0.5, 3.0, 12.3, 0.5, "[count_150.json not built — run deck/eval_count.py]",
+                  size=12, italic=True, color=COL_WARN)
+        return sl
+    d = _json.loads(_COUNT150.read_text(encoding="utf-8"))
+    cells, cols = d["cells"], d["meta"]["columns"]
+    lab = {"single": "Single", "reuse15": "Reuse ≥15°", "reuse25": "Reuse ≥25°",
+           "multipath15": "Multipath ≥15°", "multipath25": "Multipath ≥25°"}
+    rows = []
+    for scen in d["meta"]["scenarios"]:
+        for c in cols:
+            v = cells[f"{scen}|{c}"]
+            best = max(v["SubspaceNet-MUSIC"], v["DoAFormer"])
+            rows.append(([f"{lab.get(scen, scen)} · {c}"] + [f"{v[m]:.0f} %" for m in d["meta"]["methods"]],
+                         COL_OK if best >= 90 else None))
+    _mini_table(sl, 0.4, 1.12, [3.3, 1.75, 1.55, 1.6],
+                ["scenario · train→test", "SubspaceNet head", "DoAFormer head", "MDL (sample cov.)"],
+                rows, head_fill=R, row_h=0.305, size=8.4, left_cols=(0,))
+    mdl = [cells[k]["MDL (raw cov)"] for k in cells]
+    ssn = [cells[k]["SubspaceNet-MUSIC"] for k in cells]
+    dfm = [cells[k]["DoAFormer"] for k in cells]
+    _add_card(sl, 8.75, 1.12, 4.2, 5.9, fill=COL_CARD_BG2)
+    _add_text(sl, 8.9, 1.18, 3.9, 0.28, "What was missing, what was added", size=10.5, bold=True, color=R)
+    bullets(sl, 8.95, 1.52, 3.9, 5.4, [
+        "SubspaceNet had NO count estimator. Its MUSIC readout needed M.",
+        f"Classical MDL counts only {min(mdl):.0f}–{max(mdl):.0f} % right here.",
+        "Five sensors and eight snapshots are too few for it.",
+        "Coherent multipath hides the second eigenvalue entirely.",
+        "Added: a small classifier on the normalized sample covariance.",
+        "Its input skips the CNN, so DoA outputs are unchanged.",
+        f"SubspaceNet head: {min(ssn):.0f}–{max(ssn):.0f} % right per cell.",
+        "DoAFormer already had a trained count head.",
+        "But it decoded every query whatever the head said.",
+        f"Now its head picks the queries: {min(dfm):.0f}–{max(dfm):.0f} % right.",
+        "Mixed batches: each scene runs with its own count.",
+    ], size=8.8, gap=0.04)
+    return sl
+
+
+_E150_SNRPRE = _E150.with_name("eval_150_pre_snrfix.json")   # the last run on the whole-array SNR label
+_SNRCONV = _E150.with_name("snr_convention.json")             # written by deck/snr_convention_check.py
+
+
+def _single_crlb_gap_pct(col=_E150_C0):
+    """Largest single-source RMS (all sources) above the cell's CRLB RMS, in % -- how far from the bound."""
+    crlb = _E150_CELLS[f"single|{col}|CRLB"][0]
+    return max(100.0 * (_E150_CELLS[f"single|{col}|{m}"][2] / crlb - 1.0) for m in _E150_METHODS)
+
+
+def add_datasim_gap_slide():
+    """Single source read ~2.3 deg against the MATLAB simulation's ~1 deg: an SNR-label bug, found and fixed."""
+    R = THEMES["Results"][1]
+    if not (_E150_SNRPRE.exists() and _SNRCONV.exists()):
+        sl = add_blank("Single source — 2.3° was a 7 dB SNR-label bug", theme="Results")
+        _add_text(sl, 0.5, 3.0, 12.3, 0.5, "[run deck/snr_convention_check.py — snr_convention.json missing]",
+                  size=12, color=COL_WARN)
+        return sl
+    pre = _json.loads(_E150_SNRPRE.read_text(encoding="utf-8"))["cells"]
+    # "after" is the last run on that day's algorithms; the live table has since moved to Hof's ports
+    aft = _json.loads(_E150_PREHOF.read_text(encoding="utf-8"))["cells"] if _E150_PREHOF.exists() else _E150_CELLS
+    sc = _json.loads(_SNRCONV.read_text(encoding="utf-8"))
+    b, hof, ml = sc["datasim_offset_by_band"], sc["hof_prediction_db"], sc["ml_rms_same_az_snr"]
+    c0, c2 = "Synth→Synth", "Sim→Sim"
+    allrms = lambda cells, m, col: cells[f"single|{col}|{m}"][2]          # RMS over ALL sources
+    move = lambda m, col: f"{allrms(pre, m, col):.2f}° → {allrms(aft, m, col):.2f}°"
+    then_lo, then_hi = _single_over_crlb(c0, aft, _PRE_HOF_NAME)
+    now_lo, now_hi = _single_over_crlb(c0)
+    band = lambda k: f"{b[k]['median_db']:+.1f} dB ({k} dB)" if k in b else "—"
+    return _journey_slide(
+        "Single source — 2.3° was a 7 dB SNR-label bug", "Results",
+        "Our scenes read the SNR label as whole-array SNR. The MATLAB simulation reads it per element. "
+        "Same label, about 7 dB less signal here.",
+        [
+            ("① Symptom — twice the simulation's error",
+             f"Single source, RMS over all sources: ML {allrms(pre, 'ML (beamscan)', c0):.2f}° on {c0}, "
+             f"{allrms(pre, 'ML (beamscan)', c2):.2f}° on {c2}. The MATLAB simulation gives about 1°. "
+             f"MFOCUSS, the baseline, read {allrms(pre, 'MFOCUSS', c0):.2f}\u00b0 and DU-MFOCUSS {allrms(pre, 'DU-MFOCUSS', c0):.2f}\u00b0 there.",
+             COL_WARN, 0.62),
+            ("② First check — wrongly ruled out",
+             f"SNR measured minus label, pooled over all labels: {sc['datasim_offset_pooled_db']:+.1f}\u202fdB, so the definition looked shared. "
+             f"But {100 * sc['datasim_share_ge30']:.0f}\u202f% of DataSim sits at 30\u202fdB or more, where its measured SNR saturates. That pooled median hid the offset. "
+             "The eigen SNR estimator added a second error: an absolute noise floor read the recordings 6\u20137\u202fdB low.",
+             COL_WARN, 0.72),
+            ("③ Measure per label band, against GT",
+             f"Real DataSim, array SNR minus label: {band('0-12')}, {band('12-20')}, {band('20-30')}, {band('30-60')}. "
+             "Our old generator: 0 dB by construction. So below 20 dB, DataSim carried about 7 dB more signal per label.",
+             R, 0.62),
+            ("④ Cause — one label, two meanings",
+             "Hof cArray scales each steering vector to |a₃| = 1 (bNormSteeringGainByRef, element 3). "
+             "Its label is therefore the per-element SNR. Ours had ‖a‖² = 1, so the label was whole-array SNR. "
+             f"Gap: 10·log₁₀(‖a‖²/|a₃|²) = {hof['min']:+.1f} to {hof['max']:+.1f} dB, median {hof['median']:+.1f}. "
+             "That is about √5 = 2.2× in angle error.",
+             COL_WARN, 0.8),
+            ("⑤ Fix — the label now means Hof's",
+             "make_scene sets the noise from the main source's power at element 3. "
+             f"Measured now: {sc['ours_offset_db']['median']:+.1f} dB, against Hof's {hof['median']:+.1f} dB. "
+             "The random draws are unchanged, so every seed keeps its scene. Every learned model was retrained.",
+             R, 0.72),
+            ("⑥ Result",
+             f"{c0}, before → after, on that day's algorithms: ML {move('ML (beamscan)', c0)}, MFOCUSS {move('MFOCUSS', c0)}, "
+             f"DU-MFOCUSS {move('DU-MFOCUSS', c0)}. {c2}: MFOCUSS {move('MFOCUSS', c2)}. "
+             f"ML at real DataSim's own azimuths and labels: real {ml['real_all']:.2f}°, our Sim scenes {ml['ours_all']:.2f}° "
+             f"({ml['n_all']} instances; labels ≤ 30 dB: {ml['real_le30']:.2f}° vs {ml['ours_le30']:.2f}°). "
+             f"Then every {c0} single-source row sat {then_lo:.0f}\u2013{then_hi:.0f}\u202f% above its RMS CRLB. "
+             f"Today, on Hof's ports, the rows sit {now_lo:.0f}\u2013{now_hi:.0f}\u202f% above it (see ‘MFOCUSS was not Hof's MFOCUSS’).",
+             COL_OK, 0.98),
+        ])
+
+_PEAKFB = _E150.with_name("peak_fallback_pre_hof.json")  # peak_fallback_check.py, run before the Hof port (its "new" is now Hof's readout)
+_SEEDVER = _E150.with_name("seed_verify.json")          # written by deck/gui/seed_server.py --verify
+_SSNSCALE = _E150.with_name("ssn_scale.json")         # written by deck/subspacenet_scale_check.py
+
+
+def add_seed_inspector_finds_slide():
+    """What rerunning single seeds and plotting their spectra exposed, and what was fixed."""
+    R = THEMES["Results"][1]
+    pf = _json.loads(_PEAKFB.read_text(encoding="utf-8")) if _PEAKFB.exists() else None
+    sv = _json.loads(_SEEDVER.read_text(encoding="utf-8")) if _SEEDVER.exists() else None
+    if sv:
+        step = 10.0 ** -sv["readout_decimals"]          # the seed runner's rounding: a gap below half of it is not measured
+        gap = (f"Every difference is within the readout's {step:g}° rounding." if sv["max_abs_diff_deg"] <= step / 2
+               else f"Largest difference {sv['max_abs_diff_deg']:g}°.")
+        insp = (f"Checked against the stored run {sv['traces']}: {sv['cells']} cells × {sv['seeds_per_cell']} seeds, "
+                f"{sv['methods']} methods. {gap} {sv['mismatches']} mismatches at the {sv['tol_deg']:g}° pass tolerance"
+                + (f", all in {next(iter(sv['mismatches_by_method']))}." if len(sv.get("mismatches_by_method", {})) == 1 else "."))
+    else:
+        insp = "[run python deck/gui/seed_server.py --verify]"
+    if pf:
+        short = [v["ML new"]["short_pct"] for v in pf.values()]
+        old = [v["ML old"]["gospa"] for v in pf.values()]
+        new = [v["ML new"]["gospa"] for v in pf.values()]
+        dmd = [v["ML new"]["md"] - v["ML old"]["md"] for v in pf.values()]
+        mus = [v["MUSIC old"]["gospa"] - v["MUSIC new"]["gospa"] for v in pf.values()]
+        rao = [v["ML old"].get("rms_all", float("nan")) for v in pf.values()]
+        ran = [v["ML new"].get("rms_all", float("nan")) for v in pf.values()]
+        phantom = (f"With fewer peaks than sources, both padded with the next grid cells of ONE peak. "
+                   f"ML did so on {min(short):.0f}–{max(short):.0f} % of pair scenes. "
+                   "Now each reports only real peaks, as cArray's findpeaks does. "
+                   f"ML pair GOSPA {min(old):.2f}–{max(old):.2f}° → {min(new):.2f}–{max(new):.2f}°, "
+                   f"misses within {max(abs(v) for v in dmd):.1f} pp. MUSIC GOSPA drops {min(mus):.2f}–{max(mus):.2f}°. "
+                   f"RMS over all sources rises {min(rao):.1f}–{max(rao):.1f}° → {min(ran):.1f}–{max(ran):.1f}°: a source with no estimate counts at the 90° cap, as for any method.")
+    else:
+        phantom = "[run python deck/peak_fallback_check.py]"
+    ss = _json.loads(_SSNSCALE.read_text(encoding="utf-8")) if _SSNSCALE.exists() else None
+    if ss:
+        amp = ss["amp_per_element"]
+        ssn = (f"Recordings sit at {amp['p5']:.1e}\u2013{amp['p95']:.1e} per element (median {amp['p50']:.1e}), "
+               "so they reached its CNN as near-zeros. It now scales each input to unit RMS, as DoAFormer already did. "
+               f"Ablation on the retrained checkpoint, normalization off → on, {ss['n']} real recordings: RMS {ss['rms_without_deg']:.2f}\u00b0 \u2192 {ss['rms_with_deg']:.2f}\u00b0.")
+    else:
+        ssn = "[run python deck/subspacenet_scale_check.py]"
+    scale_txt = ("The SNR estimator clamped noise at an absolute 1e-12 and read the recordings 6\u20137\u202fdB low; it is now scale-free. "
+                 "SPICE floored its powers at an absolute 1e-14; it now normalizes its input too. "
+                 "SubspaceNet's CNN took unnormalized snapshots. " + ssn)
+    return _journey_slide(
+        "Found while building the seed inspector", "Results",
+        "Rerunning single seeds and plotting every spectrum exposed these defects. The fixes are in the evaluation code, not in the plots.",
+        [
+            ("① The inspector — any seed, every spectrum",
+             "The bench reruns one seed through eval_150's own code. It plots each method's readout spectrum with its estimates. "
+             + insp, R, 0.72),
+            ("② ML and MUSIC reported a phantom second source", phantom, COL_WARN, 1.08),
+            ("③ The hover named the wrong seed",
+             "With the SNR band narrowed, the readout numbered points by position, not by realization. "
+             "It now names the realization, and a click opens it in the inspector.", COL_WARN, 0.56),
+            ("④ The bench could check against another run",
+             "The GUI export always read eval_150.json, whatever traces it was given. "
+             "It now reads the table of the same run and shows that run's name.", COL_WARN, 0.56),
+            ("⑤ Three more absolute floors on physical-level data", scale_txt, COL_WARN, 1.08),
+            ("⑥ Seen in the spectra, still open",
+             "ML-AP can stop off the joint ML optimum (see its slide); it is not in the tables. "
+             "The inspector then showed MFOCUSS as a wide beam: see ‘MFOCUSS was not Hof's MFOCUSS’.", COL_SUB, 0.56),
+        ])
+
+
+_NB_CHANGE_DEG = 0.00024          # measured mean |DoA change| from the exact envelope delay at 10 kHz
 
 
 def add_narrowband_slide():
@@ -5608,66 +7337,84 @@ def add_narrowband_slide():
     bullets(sl, 0.55, y + 0.52, 12.3, SLIDE_H - (y + 0.52) - 0.18, [
         "At 10 kHz the change is 0.00024\u00b0, which is one eightieth of the estimator\u2019s own grid step.",
         "494 of 500 scenes return a bit-identical answer; the 6 that move shift by exactly one grid cell.",
-        "For scale, the CRLB here is 1.06\u20131.78\u00b0. The effect is some 7000\u00d7 smaller.",
+        f"For scale, the single-source CRLB here is {_E150_CELLS[f'single|{_E150_C0}|CRLB'][2]:.2f}\u2013{_E150_CELLS[f'single|{_E150_C0}|CRLB'][0]:.2f}\u00b0 (median\u2013RMS). "
+        f"The effect is some {_E150_CELLS[f'single|{_E150_C0}|CRLB'][2] / _NB_CHANGE_DEG:,.0f}\u00d7 smaller.",
         "It is kept because it is the correct model, not because it moves a number. It only bites above roughly 1 MHz.",
         "So the narrowband assumption is NOT a source of DF bias on this system. A real-data bias has to come from elsewhere, such as the recorded-manifold calibration or the GT heading convention.",
     ], size=8.4)
     return sl
+_SNREST = _E150.with_name("snr_estimator.json")       # written by deck/snr_estimator_check.py
+_SNR_USABLE_DB = 3.0                                     # |bias| up to this reads as "usable"
+_SNR_COLLAPSE_DB = 10.0                                  # beyond this, "collapsed"
+
+
 def add_snr_feature_slide():
     """Telling the learned model how noisy the scene is -- estimated, validated, and capped."""
     sl = add_blank("Giving the model the SNR \u2014 estimated, not handed over", theme="DUNCS",
-                   subtitle="The learned models train across SNR U(6,30)\u202fdB but were never told which end of it they were in. The true SNR does not exist at deployment, so it is estimated from the snapshots.")
+                   subtitle="DU-MFOCUSS trains across SNR U(6,30)\u202fdB but was never told which end of it a scene came from. The true SNR does not exist at deployment, so it is estimated from the snapshots.")
     D = THEMES["DUNCS"][1]
 
     _add_text(sl, 0.5, 1.12, 12.3, 0.28, "The estimator: split the eigenvalues into signal and noise", size=11, bold=True, color=D)
     _eq(sl, r"\hat{\sigma}^{2}=\frac{1}{N-M}\sum_{i=1}^{N-M}\lambda_i,"
             r"\qquad \hat{P}_s=\frac{1}{M}\sum_{i=N-M+1}^{N}\lambda_i-\hat{\sigma}^{2},"
-            r"\qquad \widehat{\mathrm{SNR}}=10\log_{10}\frac{\hat{P}_s}{\hat{\sigma}^{2}}",
+            r"\qquad \widehat{\mathrm{SNR}}=10\log_{10}\frac{\hat{P}_s}{N\,\hat{\sigma}^{2}}",
         0.35, 1.46, h=0.56, center_w=12.65)
     _add_text(sl, 0.5, 2.14, 12.3, 0.44,
               "The noise floor is the MEAN of the noise-subspace eigenvalues, not the single smallest one. "
               "At T\u202f=\u202f8 snapshots the smallest eigenvalue is biased low by 81\u202f%, the tail mean by 14\u202f% \u2014 the same measurement that came out of the SPICE investigation.",
               size=9, color=COL_SUB)
 
-    _add_text(sl, 0.5, 2.68, 12.3, 0.28, "Validated against the simulator\u2019s own SNR field, 4139 real DataSim instances", size=11, bold=True, color=D)
-    rows = [("5\u201310 dB", "461", "+1.66", "1.35", "usable"),
-            ("10\u201320 dB", "724", "+1.85", "1.23", "usable"),
-            ("20\u201330 dB", "906", "+1.95", "1.28", "usable"),
-            ("30\u201345 dB", "833", "\u22121.52", "4.70", "degrading"),
-            ("45\u201390 dB", "1211", "\u221216.86", "8.60", "collapsed")]
-    x0, ws, y = 2.2, [2.3, 1.5, 1.9, 1.7, 2.3], 3.02
-    for j, h in enumerate(["true SNR band", "n", "bias [dB]", "std [dB]", "verdict"]):
+    est = _json.loads(_SNREST.read_text(encoding="utf-8")) if _SNREST.exists() else None
+    if est is None:
+        _add_text(sl, 0.5, 2.68, 12.3, 0.4, "[run python deck/snr_estimator_check.py]", size=11, color=COL_WARN)
+        return sl
+    real, ours = est["datasim"], est["ours"]
+    _add_text(sl, 0.5, 2.68, 12.3, 0.28,
+              f"Validated against the SNR labels: {est['n_real']} real DataSim instances, and our generator where the label is exact",
+              size=11, bold=True, color=D)
+
+    def verdict(v):
+        return ("usable" if abs(v["bias_db"]) <= _SNR_USABLE_DB else
+                "degrading" if abs(v["bias_db"]) <= _SNR_COLLAPSE_DB else "collapsed")
+    signed = lambda v: f"{v:+.2f}".replace("-", "\u2212")
+    rows = [(band.replace("-", "\u2013") + " dB", str(v["n"]), signed(v["bias_db"]), f"{v['std_db']:.2f}",
+             signed(ours[band]["bias_db"]) if band in ours else "\u2014", verdict(v))
+            for band, v in real.items()]
+    x0, ws, y = 1.3, [2.0, 1.2, 2.2, 1.9, 2.4, 1.9], 3.02
+    for j, h in enumerate(["label band", "n", "DataSim bias [dB]", "DataSim std [dB]", "our generator bias [dB]", "verdict"]):
         cx = x0 + sum(ws[:j])
         _add_card(sl, cx, y, ws[j] - 0.08, 0.4, fill=THEMES["Results"][1])
         _add_text(sl, cx + 0.05, y, ws[j] - 0.18, 0.4, h, size=9.5, bold=True, color=COL_TITLE_FG,
                   align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
     y += 0.44
-    for band, n, bias, std, verdict in rows:
+    for row in rows:
         cx = x0
-        good = verdict == "usable"
-        for j, v in enumerate([band, n, bias, std, verdict]):
+        good = row[-1] == "usable"
+        for j, v in enumerate(row):
             _add_card(sl, cx, y, ws[j] - 0.08, 0.42, fill=(COL_CARD_BG if good else COL_CARD_BG2))
             _add_text(sl, cx + 0.05, y, ws[j] - 0.18, 0.42, v, size=9.5,
-                      bold=(j == 4), color=(COL_OK if good else COL_WARN) if j == 4 else COL_TEXT,
+                      bold=(j == len(row) - 1), color=(COL_OK if good else COL_WARN) if j == len(row) - 1 else COL_TEXT,
                       align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
             cx += ws[j]
         y += 0.46
+    low = [v["bias_db"] for band, v in real.items() if int(band.split("-")[1]) <= 30]
 
     _add_card(sl, 0.35, y + 0.16, 6.2, SLIDE_H - (y + 0.16) - 0.12, fill=COL_CARD_BG2)
     _add_text(sl, 0.5, y + 0.22, 5.9, 0.26, "Why it collapses above 30\u202fdB", size=10.5, bold=True, color=COL_WARN)
     bullets(sl, 0.55, y + 0.52, 5.9, SLIDE_H - (y + 0.52) - 0.18, [
-        "Real instances carry MULTIPATH.",
-        "The echoes sit in the same noise subspace this averages over.",
-        "At high SNR they dominate it.",
-        "So it reports signal-to-ECHO, not signal-to-noise, and saturates.",
-        "That is physics, not a coding error \u2014 which is why the fix is a cap, not a patch.",
+        "Above 30\u202fdB the recordings saturate: a GT-projection measurement does too.",
+        "So the limit is in the data, not in this estimator.",
+        "Some impairment fills the noise subspace there. Multipath is the likely one.",
+        "1\u00b0 phase noise alone would saturate much later, so it is not the cause.",
+        "That is why the fix is a cap, not a patch.",
     ], size=8.4)
 
     _add_card(sl, 6.78, y + 0.16, 6.22, SLIDE_H - (y + 0.16) - 0.12, fill=COL_CARD_BG2)
     _add_text(sl, 6.93, y + 0.22, 5.9, 0.26, "What was done about it", size=10.5, bold=True, color=THEMES["Final"][1])
     bullets(sl, 6.98, y + 0.52, 5.9, SLIDE_H - (y + 0.52) - 0.18, [
         "Capped at 30\u202fdB, so a saturated reading cannot pose as a confident high-SNR value.",
-        "Below 30\u202fdB the bias is a steady +1.7 to +2.0\u202fdB, which a learned feature absorbs.",
+        f"Up to 30\u202fdB it reads real labels within {math.ceil(10 * max(abs(v) for v in low)) / 10:.1f}\u202fdB, which a learned feature absorbs.",
+        "Fixed 2026-10-15: an absolute noise floor read the recordings 6\u20137\u202fdB low. It is now scale-free and per element.",
         "Where a true SNR is recorded, as in the DataSim database, use that instead of estimating.",
         "Fed to DU-MFOCUSS as a third hypernetwork input, scaled (SNR\u221218)/12 to land near [\u22121, 1].",
         "The layer stays ZERO-initialized, so containment with MFOCUSS is untouched.",
@@ -5818,8 +7565,8 @@ def add_model_tradeoffs_slide():
     hdr = ["Model", "Real 1src / reuse15", "Sim reuse15", "Needs", "Strength", "Weakness / bound"]
     rows = [
         ("MFOCUSS", "2.5/5 · 3.2/11", "3.3/5", "nothing (classical)", "zero-setup baseline; full-az; robust", "accuracy floor ~2.5° real; 100 iterations"),
-        ("SPICE (IAA)", "2.0/5 · 3.2/21", "3.7/20", "nothing (covariance matching)", "NO hyperparameters at all; snapshot-efficient; coherence-robust (multipath 15% vs MVDR 32%)", "pair resolution weaker than sparse methods (dense spectrum)"),
-        ("DU-MFOCUSS", "2.5/5 · 3.5/14", "3.5/9", "synthetic training only", "≥MFOCUSS by construction; 5× fewer iterations (K=20)", "same manifold floor as MFOCUSS without cal"),
+        ("SPICE (IAA)", "2.0/5 · 3.2/21", "3.7/20", "nothing (covariance matching)", "NO hyperparameters at all; snapshot-efficient", "pair resolution weaker than sparse methods (dense spectrum)"),
+        ("DU-MFOCUSS", "2.5/5 · 3.5/14", "3.5/9", "synthetic training only", f"≥MFOCUSS by construction; {_du_size()[0]} layers + {_du_size()[1]} extension iterations", "same manifold floor as MFOCUSS without cal"),
         ("MUSIC", "2.5/5 · 3.0/12", "2.6/9", "CNN training (synthetic)", "best classical-readout close pairs (synth 1.4°)", "grid search cost; front-cone grid"),
         ("MVDR", "2.4/5 · 3.7/22", "3.9/34", "CNN training (synthetic)", "best synth single RMS (0.4°)", "CAPON BOUND on close pairs (loading/FBA/SIC all verified ineffective)"),
         ("RootMUSIC", "2.3/6 · 3.3/22", "2.9/6", "none on real (raw readout)", "search-free rooting; solid everywhere", "ideal-supervised variant fails real pairs (use raw)"),
@@ -5882,7 +7629,7 @@ def add_improved_results_slide():
         ("MUSIC", "1.9/5", "2.5/12", "2.4/7", "unit-mag per-freq dictionary + GT-bias fix: best classical-readout close-pair method; CRB-efficient on synthetic", [0, 1, 2]),
         ("MVDR", "2.1/5", "3.4/22", "2.9/15", "single-source tool: pairs = Capon self-cancellation bound (loading/FBA/SIC/ESB all refuted; use MUSIC readout)", [0, 2]),
         ("MFOCUSS", "1.9/5", "3.0/11", "2.8/11", "DU's structural wins backported (source-adaptive grid, ±180°, λ 0.02) + GT-bias fix: reuse 37→11%", [0, 1, 2]),
-        ("SPICE (IAA)", "2.0/5", "3.2/20", "3.0/14", "NEW covariance-matching baseline: no NN, no training, NO hyperparameters; coherence-robust (multipath 15% vs MVDR 32%)", [0]),
+        ("SPICE (IAA)", "2.0/5", "3.2/20", "3.0/14", "NEW covariance-matching baseline: no NN, no training, NO hyperparameters", [0]),
         ("DoAFormer", "2.9/0", "3.3/2", "3.3/2", "(-FT) fine-tune + pretrain replay, held-out eval — best detection; linear input-cal REFUTED (gap is nonlinear)", [0, 1, 2]),
         ("DU-MFOCUSS", "1.8/0", "2.8/3", "2.2/5", "(-cal) reduce-to-MFOCUSS init + full-az grid + λ×0.02 + dict-cal + GT-bias fix — best accuracy", [0, 1, 2]),
         ("ESPRIT", "3.1/1", "3.5/12", "3.2/8", "BUG FIX: raw cov @ native d/λ (was 48/65/62% MD); best single MD + best real triples (17%)", [0, 1, 2]),
@@ -6203,12 +7950,12 @@ def main():
         # ===== Algorithms & derivations (LaTeX — first) =====
         ("Sparse DoA recovery — the MFOCUSS problem", add_opt_problem_slide),
         ("Classical MFOCUSS — baseline algorithm", add_admm_slide),
-        ("SPICE / IAA — covariance matching (no NN)", add_spice_algo_slide),
+        ("IAA — the iterative adaptive approach (Hof)", add_iaa_algo_slide),
         ("DU-MFOCUSS — derivation I: FOCUSS & IRLS", add_dumfocuss_deriv1_slide),
         ("DU-MFOCUSS — derivation II: MMV & unfolding", add_dumfocuss_deriv2_slide),
         ("From MFOCUSS to DU-MFOCUSS — deep unfolding", add_unfold_slide),
         ("DU-MFOCUSS in plain words — NN or classical ML?", add_dumfocuss_nature_slide),
-        ("DU-MFOCUSS — training: learning λ_k, p_k & m_k (MCP) per iteration", add_dumfocuss_training_slide),
+        ("DU-MFOCUSS — training: λ_k, p_k per layer by CMA-ES", add_dumfocuss_training_slide),
         ("DU-MFOCUSS — concept", add_dumfocuss_concept_slide),
         ("DU-MFOCUSS — block diagram & references", add_dumfocuss_blockref_slide),
         ("DU-MFOCUSS — implementation", add_dumfocuss_impl_slide),
@@ -6246,6 +7993,20 @@ def main():
         ("MAP — derivation, precision curve to plain mean", add_map_deriv_slide),
         ("MD — derivation, matched errors to miss-rate", add_md_deriv_slide),
         ("GOSPA & MAP — where the scorer departs from step 3", add_match_gap_slide),
+        ("MFOCUSS was not Hof's MFOCUSS", add_hof_port_slide),
+        ("MATLAB reference check — the bench now draws Hof's scenes", add_ref_check_slide),
+        ("Full-performance check — Hof's DOA wrapper vs the bench", add_fullperf_slide),
+        ("IAA on one source — the algorithm, not a bug", add_iaa_evidence_slide),
+        ("DoAFormer on one source — validation scored the wrong output", add_doaformer_fix_slide),
+        ("MFOCUSS on pairs — λ by source count", add_mf_lambda_slide),
+        ("Told two sources, they returned one — count-aware ML refinement", add_count_refine_slide),
+        ("MFOCUSS vs MUSIC on multipath — pair λ below Hof's buckets", add_mf_pair_lambda_slide),
+        ("DU-MFOCUSS holds MFOCUSS again — factors on MFOCUSS's own λ, p", add_du_anchor_slide),
+        ("Training order — single and pair batches, interleaved", add_batch_order_slide),
+        ("ML refine (refine_deg) — DoAFormer", add_refine_slide),
+        ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
+        ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
+        ("Source count — built into SubspaceNet and DoAFormer", add_count_head_slide),
         ("Narrowband — what dropping s(t−τ) costs", add_narrowband_slide),
         ("Giving the model the SNR — estimated, not handed over", add_snr_feature_slide),
         ("Single-source performance — synthetic · real · Data-from-Sim", add_single_comparison_slide),
@@ -6265,14 +8026,13 @@ def main():
         ("Run flow — ④ model forward (per batch)", add_ssrun_forward_slide),
         ("Run flow — ⑤ evaluation", add_ssrun_eval_slide),
         ("MFOCUSS — detailed block flow", add_mfocuss_flow_slide),
-        ("SPICE — detailed block flow", add_spice_flow_slide),
+        ("IAA — detailed block flow", add_iaa_flow_slide),
         ("DU-MFOCUSS — detailed block flow", add_dumfocuss_flow_slide),
         ("SubspaceNet — detailed block flow", add_subspacenet_flow_slide),
         ("DoAFormer — detailed block flow", add_doaformer_flow_slide),
         ("NN training — loss curves", add_loss_curves_slide),
         ("Flat loss curves — diagnosis & fix", add_flatloss_fix_slide),
         ("NN training — FINAL loss curves", add_final_loss_slide),
-        ("DU-MFOCUSS — angle-dependent sparsity", add_du_lever_slide),
         ("SubspaceNet-MUSIC — readout window: A/B and reversal", add_music_window_slide),
         ("SubspaceNet — full code hierarchy", add_subspacenet_hierarchy_slide),
         ("Training process in detail", add_training_detail_slide),
@@ -6299,8 +8059,8 @@ def main():
         ("DoAFormer journey — sim-to-real fine-tune", add_daf_journey_slide),
         ("Real-data eval — the sim-to-real gap that wasn't", add_real_scale_bug_slide),
         ("Specular echoes — the DataSim floor that wasn't physics", add_echo_model_slide),
-        ("Why every cell read the same number", add_refine_footing_slide),
-        ("DU-MFOCUSS lost to the method it unfolds", add_du_containment_slide),
+        ("Single source — 2.3° was a 7 dB SNR-label bug", add_datasim_gap_slide),
+        ("Found while building the seed inspector", add_seed_inspector_finds_slide),
         ("DataSim multipath strength — the cap that never capped", add_echo_strength_slide),
         ("DF error CDF — single source", lambda s="single": add_df_cdf_slide(s, "DF error CDF — single source")),
         ("DF error CDF — reuse ≥15°", lambda s="reuse15": add_df_cdf_slide(s, "DF error CDF — reuse ≥15°")),
@@ -6344,16 +8104,15 @@ def main():
             "DU-MFOCUSS — derivation I: FOCUSS & IRLS", "DU-MFOCUSS — derivation II: MMV & unfolding",
             "From MFOCUSS to DU-MFOCUSS — deep unfolding",
             "DU-MFOCUSS in plain words — NN or classical ML?",
-            "DU-MFOCUSS — training: learning λ_k, p_k & m_k (MCP) per iteration",
+            "DU-MFOCUSS — training: λ_k, p_k per layer by CMA-ES",
             "SubspaceNet — learned subspace model",
-            "MFOCUSS — detailed block flow", "SPICE — detailed block flow", "DU-MFOCUSS — detailed block flow",
+            "MFOCUSS — detailed block flow", "IAA — detailed block flow", "DU-MFOCUSS — detailed block flow",
             "SubspaceNet — detailed block flow",
             "DoAFormer — detailed block flow",
             "NN training — loss curves",
             "Flat loss curves — diagnosis & fix",
             "NN training — FINAL loss curves",
-            "DU-MFOCUSS — angle-dependent sparsity",
-            "SubspaceNet-MUSIC — readout window: A/B and reversal",
+                        "SubspaceNet-MUSIC — readout window: A/B and reversal",
             "Differentiable MUSIC — gradient flow",
             "Array calibration — recorded vs ideal ULA & the Root-MUSIC fix",
             "All models — end-to-end flow",
@@ -6378,6 +8137,9 @@ def main():
             "Improved real-data results (matched levers)",
             "Per-model improvements",
             "Final results at a glance",
+            "DoAFormer-Lite — a small DoAFormer with an ML readout",   # the Conclusions name it
+            "MATLAB reference check — the bench now draws Hof's scenes",
+            "Training order — single and pair batches, interleaved",
             "Three major improvements", "Conclusions", "Appendix · Repo map",
         }
         builders = [b for b in builders if b[0] in keep]
@@ -6400,12 +8162,12 @@ def main():
             # 3 — algorithms with full derivation
             ("Sparse DoA recovery — the MFOCUSS problem", add_opt_problem_slide),
             ("Classical MFOCUSS — baseline algorithm", add_admm_slide),
-        ("SPICE / IAA — covariance matching (no NN)", add_spice_algo_slide),
+        ("IAA — the iterative adaptive approach (Hof)", add_iaa_algo_slide),
             ("DU-MFOCUSS — derivation I: FOCUSS & IRLS", add_dumfocuss_deriv1_slide),
             ("DU-MFOCUSS — derivation II: MMV & unfolding", add_dumfocuss_deriv2_slide),
             ("From MFOCUSS to DU-MFOCUSS — deep unfolding", add_unfold_slide),
             ("DU-MFOCUSS in plain words — NN or classical ML?", add_dumfocuss_nature_slide),
-            ("DU-MFOCUSS — training: learning λ_k, p_k & m_k (MCP) per iteration", add_dumfocuss_training_slide),
+            ("DU-MFOCUSS — training: λ_k, p_k per layer by CMA-ES", add_dumfocuss_training_slide),
             ("SubspaceNet — learned subspace model", add_subspacenet_slide),
             ("Deterministic ML — derivation I", add_ml2d_deriv1_slide),
             ("Deterministic ML — derivation II", add_ml2d_deriv2_slide),
@@ -6418,14 +8180,13 @@ def main():
             ("DoAFormer — derivation II: set prediction & loss", add_doaformer_deriv2_slide),
             ("DoAFormer — concept", add_transformer_concept_slide),
             ("MFOCUSS — detailed block flow", add_mfocuss_flow_slide),
-            ("SPICE — detailed block flow", add_spice_flow_slide),
+            ("IAA — detailed block flow", add_iaa_flow_slide),
             ("DU-MFOCUSS — detailed block flow", add_dumfocuss_flow_slide),
             ("SubspaceNet — detailed block flow", add_subspacenet_flow_slide),
             ("DoAFormer — detailed block flow", add_doaformer_flow_slide),
             ("NN training — loss curves", add_loss_curves_slide),
             ("Flat loss curves — diagnosis & fix", add_flatloss_fix_slide),
             ("NN training — FINAL loss curves", add_final_loss_slide),
-            ("DU-MFOCUSS — angle-dependent sparsity", add_du_lever_slide),
             ("SubspaceNet-MUSIC — readout window: A/B and reversal", add_music_window_slide),
             ("Objectives & the Cramér–Rao bound", add_loss_slide),
             # 4 — performance comparison (the 3 cases)
@@ -6437,6 +8198,20 @@ def main():
             ("MAP — derivation, precision curve to plain mean", add_map_deriv_slide),
             ("MD — derivation, matched errors to miss-rate", add_md_deriv_slide),
             ("GOSPA & MAP — where the scorer departs from step 3", add_match_gap_slide),
+            ("MFOCUSS was not Hof's MFOCUSS", add_hof_port_slide),
+            ("MATLAB reference check — the bench now draws Hof's scenes", add_ref_check_slide),
+            ("Full-performance check — Hof's DOA wrapper vs the bench", add_fullperf_slide),
+            ("IAA on one source — the algorithm, not a bug", add_iaa_evidence_slide),
+            ("DoAFormer on one source — validation scored the wrong output", add_doaformer_fix_slide),
+            ("MFOCUSS on pairs — λ by source count", add_mf_lambda_slide),
+            ("Told two sources, they returned one — count-aware ML refinement", add_count_refine_slide),
+            ("MFOCUSS vs MUSIC on multipath — pair λ below Hof's buckets", add_mf_pair_lambda_slide),
+            ("DU-MFOCUSS holds MFOCUSS again — factors on MFOCUSS's own λ, p", add_du_anchor_slide),
+            ("Training order — single and pair batches, interleaved", add_batch_order_slide),
+            ("ML refine (refine_deg) — DoAFormer", add_refine_slide),
+            ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
+            ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
+            ("Source count — built into SubspaceNet and DoAFormer", add_count_head_slide),
             ("Narrowband — what dropping s(t−τ) costs", add_narrowband_slide),
             ("Giving the model the SNR — estimated, not handed over", add_snr_feature_slide),
             ("Single-source performance — synthetic · real · Data-from-Sim", add_single_comparison_slide),
@@ -6467,8 +8242,8 @@ def main():
         ("DoAFormer journey — sim-to-real fine-tune", add_daf_journey_slide),
         ("Real-data eval — the sim-to-real gap that wasn't", add_real_scale_bug_slide),
         ("Specular echoes — the DataSim floor that wasn't physics", add_echo_model_slide),
-        ("Why every cell read the same number", add_refine_footing_slide),
-        ("DU-MFOCUSS lost to the method it unfolds", add_du_containment_slide),
+        ("Single source — 2.3° was a 7 dB SNR-label bug", add_datasim_gap_slide),
+        ("Found while building the seed inspector", add_seed_inspector_finds_slide),
         ("DataSim multipath strength — the cap that never capped", add_echo_strength_slide),
         ("DF error CDF — single source", lambda s="single": add_df_cdf_slide(s, "DF error CDF — single source")),
         ("DF error CDF — reuse ≥15°", lambda s="reuse15": add_df_cdf_slide(s, "DF error CDF — reuse ≥15°")),
@@ -6511,14 +8286,13 @@ def main():
             ("Sparse DoA recovery — the MFOCUSS problem", add_opt_problem_slide),
             ("Classical MFOCUSS — baseline algorithm", add_admm_slide),
             ("MFOCUSS — detailed block flow", add_mfocuss_flow_slide),
-            ("SPICE / IAA — covariance matching (no NN)", add_spice_algo_slide),
-            ("SPICE — detailed block flow", add_spice_flow_slide),
+            ("IAA — the iterative adaptive approach (Hof)", add_iaa_algo_slide),
+            ("IAA — detailed block flow", add_iaa_flow_slide),
             ("DU-MFOCUSS — derivation I: FOCUSS & IRLS", add_dumfocuss_deriv1_slide),
             ("DU-MFOCUSS — derivation II: MMV & unfolding", add_dumfocuss_deriv2_slide),
             ("From MFOCUSS to DU-MFOCUSS — deep unfolding", add_unfold_slide),
             ("DU-MFOCUSS — detailed block flow", add_dumfocuss_flow_slide),
-            ("DU-MFOCUSS — training: learning λ_k, p_k & m_k (MCP)", add_dumfocuss_training_slide),
-            ("DU-MFOCUSS — angle-dependent sparsity", add_du_lever_slide),
+            ("DU-MFOCUSS — training: λ_k, p_k per layer by CMA-ES", add_dumfocuss_training_slide),
             ("SubspaceNet — learned subspace model", add_subspacenet_slide),
             ("SubspaceNet — detailed block flow", add_subspacenet_flow_slide),
             ("Deterministic ML — derivation I", add_ml2d_deriv1_slide),
@@ -6539,12 +8313,45 @@ def main():
             ("MAP — derivation, precision curve to plain mean", add_map_deriv_slide),
             ("MD — derivation, matched errors to miss-rate", add_md_deriv_slide),
             ("GOSPA & MAP — where the scorer departs from step 3", add_match_gap_slide),
+            ("MFOCUSS was not Hof's MFOCUSS", add_hof_port_slide),
+            ("MATLAB reference check — the bench now draws Hof's scenes", add_ref_check_slide),
+            ("Full-performance check — Hof's DOA wrapper vs the bench", add_fullperf_slide),
+            ("IAA on one source — the algorithm, not a bug", add_iaa_evidence_slide),
+            ("DoAFormer on one source — validation scored the wrong output", add_doaformer_fix_slide),
+            ("MFOCUSS on pairs — λ by source count", add_mf_lambda_slide),
+            ("Told two sources, they returned one — count-aware ML refinement", add_count_refine_slide),
+            ("MFOCUSS vs MUSIC on multipath — pair λ below Hof's buckets", add_mf_pair_lambda_slide),
+            ("DU-MFOCUSS holds MFOCUSS again — factors on MFOCUSS's own λ, p", add_du_anchor_slide),
+            ("Training order — single and pair batches, interleaved", add_batch_order_slide),
+            ("ML refine (refine_deg) — DoAFormer", add_refine_slide),
+            ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
+            ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
+            ("Source count — built into SubspaceNet and DoAFormer", add_count_head_slide),
             ("Narrowband — what dropping s(t−τ) costs", add_narrowband_slide),
             ("Giving the model the SNR — estimated, not handed over", add_snr_feature_slide),
             ("Specular echoes — the DataSim floor that wasn't physics", add_echo_model_slide),
-            ("Why every cell read the same number", add_refine_footing_slide),
-            ("DU-MFOCUSS lost to the method it unfolds", add_du_containment_slide),
+            ("Single source — 2.3° was a 7 dB SNR-label bug", add_datasim_gap_slide),
+            ("Found while building the seed inspector", add_seed_inspector_finds_slide),
             ("DataSim multipath strength — the cap that never capped", add_echo_strength_slide),
+            ("GOSPA and the CRLB — two calculations", add_gospa_crlb_slide),
+            ("GOSPA — Single-source", add_e150_single_gospa),
+            ("GOSPA — Reuse ≥15°", add_e150_reuse15_gospa),
+            ("GOSPA — Reuse ≥25°", add_e150_reuse25_gospa),
+            ("GOSPA — Multipath ≥15° (coherent)", add_e150_multipath15_gospa),
+            ("GOSPA — Multipath ≥25° (coherent)", add_e150_multipath25_gospa),
+            ("MAP — Single-source", add_e150_single_map),
+            ("MAP — Reuse ≥15°", add_e150_reuse15_map),
+            ("MAP — Reuse ≥25°", add_e150_reuse25_map),
+            ("MAP — Multipath ≥15° (coherent)", add_e150_multipath15_map),
+            ("MAP — Multipath ≥25° (coherent)", add_e150_multipath25_map),
+            ("DOA (correct) — single r1", lambda: add_doa_correct_slide("doa_correct_single_r1.png", "DOA power spectra (correct algorithms) — single-source · realization 1", "ML beamscan + classical MUSIC + MFOCUSS + IAA + SubspaceNet-MUSIC + DU-MFOCUSS power spectra; DoAFormer = angle markers; GT = green dashed. Rendered by the cArray Plot_DOA; every marker is the estimate the tables score.", "single")),
+            ("DOA (correct) — single r2", lambda: add_doa_correct_slide("doa_correct_single_r2.png", "DOA power spectra (correct algorithms) — single-source · realization 2", "ML beamscan + classical MUSIC + MFOCUSS + IAA + SubspaceNet-MUSIC + DU-MFOCUSS power spectra; DoAFormer = angle markers; GT = green dashed.", "single")),
+            ("DOA (correct) — reuse15 r1", lambda: add_doa_correct_slide("doa_correct_reuse15_r1.png", "DOA power spectra (correct algorithms) — reuse ≥15° (non-coherent) · realization 1", "Two INDEPENDENT sources 15–40° apart (sub-Rayleigh at 150 MHz). Same overlay; MFOCUSS and DU-MFOCUSS now plot as spikes.", "reuse15")),
+            ("DOA (correct) — reuse15 r2", lambda: add_doa_correct_slide("doa_correct_reuse15_r2.png", "DOA power spectra (correct algorithms) — reuse ≥15° (non-coherent) · realization 2", "Two non-coherent sources at least 15° apart (sub-Rayleigh). Same overlay; watch the two-peak resolution.", "reuse15")),
+            ("DOA (correct) — multipath15 r1", lambda: add_doa_correct_slide("doa_correct_multipath15_r1.png", "DOA power spectra (correct algorithms) — multipath ≥15° (ρ=0.9) · realization 1", "Two PARTIALLY COHERENT sources (ρ=0.9) 15–40° apart — the hard case. Watch which methods resolve two peaks vs merge into one lobe.", "multipath15")),
+            ("DOA (correct) — multipath15 r2", lambda: add_doa_correct_slide("doa_correct_multipath15_r2.png", "DOA power spectra (correct algorithms) — multipath ≥15° (ρ=0.9) · realization 2", "Two PARTIALLY COHERENT sources (ρ=0.9) 15–40° apart. Watch which methods resolve vs merge.", "multipath15")),
+            ("Why multipath fails — 3 worked examples", add_mp_why_slide),
+            # The per-source DF-error plots follow the tables and the worked spectra (the order chosen in DOAI_Status).
             ("DF error CDF — single source", lambda s="single": add_df_cdf_slide(s, "DF error CDF — single source")),
             ("DF error CDF — reuse ≥15°", lambda s="reuse15": add_df_cdf_slide(s, "DF error CDF — reuse ≥15°")),
             ("DF error CDF — reuse ≥25°", lambda s="reuse25": add_df_cdf_slide(s, "DF error CDF — reuse ≥25°")),
@@ -6560,24 +8367,6 @@ def main():
             ("DF error vs SNR — reuse ≥25°", lambda s="reuse25", k="snr": add_df_axis_slide(s, k, "DF error vs SNR — reuse ≥25°")),
             ("DF error vs SNR — multipath ≥15°", lambda s="multipath15", k="snr": add_df_axis_slide(s, k, "DF error vs SNR — multipath ≥15°")),
             ("DF error vs SNR — multipath ≥25°", lambda s="multipath25", k="snr": add_df_axis_slide(s, k, "DF error vs SNR — multipath ≥25°")),
-            ("GOSPA and the CRLB — two calculations", add_gospa_crlb_slide),
-            ("GOSPA — Single-source", add_e150_single_gospa),
-            ("GOSPA — Reuse ≥15°", add_e150_reuse15_gospa),
-            ("GOSPA — Reuse ≥25°", add_e150_reuse25_gospa),
-            ("GOSPA — Multipath ≥15° (coherent)", add_e150_multipath15_gospa),
-            ("GOSPA — Multipath ≥25° (coherent)", add_e150_multipath25_gospa),
-            ("MAP — Single-source", add_e150_single_map),
-            ("MAP — Reuse ≥15°", add_e150_reuse15_map),
-            ("MAP — Reuse ≥25°", add_e150_reuse25_map),
-            ("MAP — Multipath ≥15° (coherent)", add_e150_multipath15_map),
-            ("MAP — Multipath ≥25° (coherent)", add_e150_multipath25_map),
-            ("DOA (correct) — single r1", lambda: add_doa_correct_slide("doa_correct_single_r1.png", "DOA power spectra (correct algorithms) — single-source · realization 1", "ML beamscan + classical MUSIC + MFOCUSS + SPICE + SubspaceNet-MUSIC + retrained DU-MFOCUSS power spectra; DoAFormer = angle markers; GT = green dashed. Rendered by the cArray Plot_DOA; every marker is the method own forward() readout.", "single")),
-            ("DOA (correct) — single r2", lambda: add_doa_correct_slide("doa_correct_single_r2.png", "DOA power spectra (correct algorithms) — single-source · realization 2", "ML beamscan + MFOCUSS + SPICE + SubspaceNet-MUSIC + retrained DU-MFOCUSS power spectra; DoAFormer = angle markers; GT = green dashed.", "single")),
-            ("DOA (correct) — reuse15 r1", lambda: add_doa_correct_slide("doa_correct_reuse15_r1.png", "DOA power spectra (correct algorithms) — reuse ≥15° (non-coherent) · realization 1", "Two INDEPENDENT sources 15–40° apart (sub-Rayleigh at 150 MHz). Same overlay; MFOCUSS and DU-MFOCUSS now plot as spikes.", "reuse15")),
-            ("DOA (correct) — reuse15 r2", lambda: add_doa_correct_slide("doa_correct_reuse15_r2.png", "DOA power spectra (correct algorithms) — reuse ≥15° (non-coherent) · realization 2", "Two non-coherent sources 15° apart (sub-Rayleigh). Same overlay; watch the two-peak resolution.", "reuse15")),
-            ("DOA (correct) — multipath15 r1", lambda: add_doa_correct_slide("doa_correct_multipath15_r1.png", "DOA power spectra (correct algorithms) — multipath ≥15° (ρ=0.9) · realization 1", "Two PARTIALLY COHERENT sources (ρ=0.9) 15–40° apart — the hard case. Watch which methods resolve two peaks vs merge into one lobe.", "multipath15")),
-            ("DOA (correct) — multipath15 r2", lambda: add_doa_correct_slide("doa_correct_multipath15_r2.png", "DOA power spectra (correct algorithms) — multipath ≥15° (ρ=0.9) · realization 2", "Two PARTIALLY COHERENT sources (ρ=0.9) 15–40° apart. Watch which methods resolve vs merge.", "multipath15")),
-            ("Why multipath fails — 3 worked examples", add_mp_why_slide),
             ("Multipath bug hunt — journey", add_mp_bughunt_slide),
             ("Two coherences — MUSIC vs MFOCUSS", add_two_coherences_slide),
             ("Three bugs found & fixed", add_three_bugs_slide),

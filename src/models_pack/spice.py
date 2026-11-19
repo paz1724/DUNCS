@@ -46,6 +46,7 @@ class SPICE(ParentModel):
                                                # refining locally takes single-source 2.03 -> 0.44 deg
                                                # (CRLB 0.39). See parent_model.local_ml_refine.
                  spectrum_norm_eps: float = 1e-30,
+                 single_step_deg: float = 2.0,  # IAA dictionary spacing for ONE source (see forward)
                  pick_temp: float = 0.05,
                  pick_min_cols: int = 1,
                  eval_chunk: int = 256,
@@ -108,6 +109,11 @@ class SPICE(ParentModel):
         Af = np.asarray(system_model.steering_vec(grid_rad_f))   # (N, G) fine (M=1)
         self.register_buffer("grid_fine", torch.as_tensor(grid_rad_f, dtype=torch.float64))
         self.register_buffer("A_fine", torch.as_tensor(Af, dtype=torch.complex128))
+        # Single-source IAA dictionary, single_step_deg apart (see forward, step 1).
+        grid_rad_s = np.deg2rad(np.linspace(lo, hi, int(round(abs(hi - lo) / single_step_deg)) + 1))
+        As = np.asarray(system_model.steering_vec(grid_rad_s))
+        self.register_buffer("grid_single", torch.as_tensor(grid_rad_s, dtype=torch.float64))
+        self.register_buffer("A_single", torch.as_tensor(As, dtype=torch.complex128))
         self._A_use = None
         self._grid_use = None
 
@@ -239,14 +245,24 @@ class SPICE(ParentModel):
         return peaks.sum(dim=1).clamp(min=1).float()
 
     def forward(self, x: torch.Tensor, sources_num: int = None, phase: str = "test"):
-        # ---- 1. Grid choice ----
-        # IAA is a DENSE spectral estimator (like MUSIC/Capon, no over-sparsification), so it
-        # searches the FINE grid for ALL source counts — the coarse-pair-grid trick exists for
-        # FOCUSS-type methods whose fine-grid recovery drops the weaker source; IAA's doesn't
-        # (coarse pairs measured 26-28% MD vs fine-grid pairs far lower).
+        # ---- 0. Scale-free input ----
+        # p_floor clamps per-angle POWERS at an absolute 1e-14, which binds on recordings at physical
+        # levels (~1e-6..1e-3 per element): it moved SPICE pair estimates by up to 1.4 deg there.
+        # Scale each sample to unit RMS first, substituting 1 only for an exactly-zero input.
+        rms = x.abs().pow(2).mean(dim=(-2, -1), keepdim=True).sqrt()
+        x = x / torch.where(rms > 0, rms, torch.ones_like(rms))
+        # ---- 1. Grid choice (source-adaptive) ----
+        # ONE source: a COARSE dictionary (single_step_deg). On the fine 0.16 deg grid IAA has ~300
+        # atoms per ~50 deg beamwidth, and every atom near the source claims nearly the whole source
+        # power: the model covariance came out ~500x the sample covariance's scale, spread over a
+        # wide arc. That fixed point drifts 12-16 deg off a lone source at moderate SNR -- on IDEAL
+        # data (exact manifold, white noise) it missed 22 % at 15-20 dB where the beamscan missed 0 %.
+        # Measured, 400 scenes, U(6,30) dB: MD 9.5 -> 0.2 %, GOSPA 3.83 -> 2.05 deg (beamscan 2.03).
+        # Accuracy is unaffected: the local-ML polish below still runs on the fine grid.
+        # PAIRS keep the fine dictionary: coarse ones cost coherent multipath-15 MD 41 -> 60-68 %.
         src = int(sources_num) if sources_num is not None else self.M
-        self._A_use = self.A_fine
-        self._grid_use = self.grid_fine
+        self._A_use = self.A_single if src <= 1 else self.A_fine
+        self._grid_use = self.grid_single if src <= 1 else self.grid_fine
 
         # ---- 2. Recover the spectrum (chunked: the B x N x G solves are memory-bound) ----
         spectrum = torch.cat([self._spectrum(x[i:i + self.eval_chunk])
@@ -262,6 +278,7 @@ class SPICE(ParentModel):
             edge = (self._grid_use.abs() > np.deg2rad(self.peak_lim_deg)).unsqueeze(0)
             spectrum = spectrum.masked_fill(edge, 0.0)
         # ---- 4. Read out the angles ----
+        self.last_spectrum, self.last_grid = spectrum, self._grid_use   # the readout spectrum, for inspection
         doa = self._pick(spectrum, src)
 
         # ---- 5. Local ML polish ----

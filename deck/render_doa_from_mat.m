@@ -10,7 +10,7 @@ function [] = render_doa_from_mat()
 %  Renders each with the real Plot_DOA and saves a PNG.
 
 set(0, 'DefaultFigureVisible', 'off');
-indir = 'C:\Users\Daniel\AppData\Local\Temp\claude\c--GitHub-DUNCS\64e8dd82-9435-48e6-a804-bb899502d269\scratchpad\doa_png4';
+indir = 'C:\GitHub\DUNCS\data\simulations\doa_mat';   % written by deck/doa_plots_correct.py
 cases = {'single', 'reuse15', 'multipath15'};
 for ci = 1:numel(cases)
     for r = 1:2
