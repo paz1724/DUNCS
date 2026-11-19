@@ -218,14 +218,6 @@
         </div>
         <p class="hint" id="thrHint">Off: every error counts in the RMS.</p>
       </div>
-      <div class="field" id="refField">
-        <h2>ML refine window, refine_deg [deg]</h2>
-        <div class="rangerow">
-          <input type="range" id="refDeg" min="0" max="30" value="12" step="1">
-          <span class="val" id="refVal">12</span>
-        </div>
-        <p class="hint" id="refHint">&mdash;</p>
-      </div>
       <div class="field">
         <h2>Algorithms</h2>
         <div class="mlist" id="mlist"></div>
@@ -307,6 +299,17 @@
 <script>
 const PALETTE = ["#0F6E5C","#B4531A","#3D5A98","#8A2E5D","#4E7A29","#9E2B2B",
                  "#2E7D8C","#7A5C15","#6D4C9F","#A8452E","#356B4A","#5C6B78"];
+// Each method's colour, by NAME, so adding or removing a row repaints no other row. These are the colours
+// the rows had by list position before "DoAFormer + ML refine" was removed (2026-11-19), except the four that
+// position had wrapped onto another row's colour (DoAFormer-Lite and the DU rows). Those were picked as far
+// from every other colour as possible: OKLab distance x100 >= 7.2 under normal, protan, deutan and tritan
+// vision, and >= 3:1 contrast on the light surface. A method not listed takes PALETTE by its position.
+const METHOD_COLOR = {
+  "ML (beamscan)": "#0F6E5C", "ML-2D (joint)": "#B4531A", "ML-AP (alt. proj.)": "#3D5A98",
+  "MUSIC (classical)": "#8A2E5D", "MUSIC (Hof raw)": "#4E7A29", "MFOCUSS": "#9E2B2B",
+  "MFOCUSS (Hof raw)": "#2E7D8C", "IAA": "#7A5C15", "IAA (Hof raw)": "#6D4C9F",
+  "SubspaceNet-MUSIC": "#A8452E", "DoAFormer": "#356B4A", "DoAFormer-Lite": "#643E0F",
+  "DU-MFOCUSS": "#8970CE", "DU-MFOCUSS (raw)": "#4E328A", "DU-MFOCUSS-guarded": "#A27964"};
 const MARKER_MAX = 150;     // above this many seeds the per-seed markers merge into a
                             // solid band, so the line is drawn without them. The seeds
                             // are all still plotted -- nothing is truncated.
@@ -340,10 +343,6 @@ let DATA = null, SEL = new Set(), COLOR = {}, HOVER = null, SERIES = [];
 let KEEP = [];              // original seed index of each charted point (the SNR band filters seeds)
 let SEEDRES = null;         // last seed-runner result
 let SPEC_HOVER = null;      // hovered angle on the spectrum chart [deg]
-let REFINE = null;          // refine_deg the "+ ML refine" rows show now [deg]; stored at DATA.meta.refine_deg
-let REF_STORED = {};        // those rows as stored, by "scen|col|row", restored when the window returns there
-const REF_CACHE = {};       // rows the seed runner recomputed at another window, by "scen|col|deg"
-let REF_SEQ = 0;            // the latest applyRefine call; a slower reply for an earlier one is dropped
 let SPEC_VIEW = null;       // zoomed axes {x0, x1, y0, y1} [deg, dB]; null = the full (home) view
 let SPEC_DRAG = null;       // zoom box being dragged {x0, y0, x1, y1} [canvas px]
 let MODE = "seed";          // "seed" = one point per realization, "cdf" = empirical CDF
@@ -486,9 +485,8 @@ function runChecks(ctx) {
   // With ONE source the joint (ML-2D) and alternating (ML-AP) searches have a single angle to
   // search, so both reduce exactly to the beamscan. Identical estimates there are the maths, not a
   // defect, so those pairs are reported as expected instead of failing the check.
-  const names = SERIES.map(s => s.m), dup = [], near = [], expected = [], twins = [];
+  const names = SERIES.map(s => s.m), dup = [], near = [], expected = [];
   const oneSource = names.length > 0 && cell[names[0]].every(r => r.length === 1);
-  const isTwin = m => !!((DATA.meta.refined || {})[m]);
   // Count-refined rows climb the joint-ML criterion from their Hof row's peaks, so two of them, or one
   // and a joint-ML search, land on the same optimum whenever their seeds share its basin; and a refined
   // row keeps its Hof row's estimate where that already sits on the optimum.
@@ -506,8 +504,6 @@ function runChecks(ctx) {
         if (f >= 0.50) expected.push([names[i], names[j], f]);
       } else if (isClimb(names[i], names[j])) {
         if (f >= 0.50) climbs.push([names[i], names[j], f]);
-      } else if (isTwin(names[i]) || isTwin(names[j])) {
-        if (f >= 0.50) twins.push([names[i], names[j], f]);   // a refined row copies ML or its base by design
       } else if (f >= 0.90) dup.push([names[i], names[j], f]);
       else if (f >= 0.50) near.push([names[i], names[j], f]);
     }
@@ -515,7 +511,6 @@ function runChecks(ctx) {
   const fmt = l => l.slice(0, 4).map(d => `<code>${d[0]} = ${d[1]} (${(d[2] * 100).toFixed(0)}%)</code>`).join(", ")
                  + (l.length > 4 ? `, +${l.length - 4} more` : "");
   const expNote = (expected.length ? ` Expected, not counted: ${fmt(expected)}. With one source, the joint and alternating ML searches reduce to the beamscan, and classical MUSIC maximizes |u₁ᴴa|², the beamscan of the dominant eigenvector. The rows that end in the count-aware ML refinement climb to the beamscan maximum, on its 0.2° grid.` : "")
-    + (twins.length ? ` Also expected: ${fmt(twins)}. A + ML refine row takes the beamscan maximum where the refinement acts (lone sources), and keeps its base method's estimate where it does not (another estimate within ${DATA.meta.refine_min_sep_deg}°, or refine_deg 0).` : "")
     + (climbs.length ? ` Also expected: ${fmt(climbs)}. MUSIC, MFOCUSS, IAA and DU-MFOCUSS end in the count-aware ML refinement: from seeds in the same lobe it reaches the same joint-ML optimum (with one source, the beamscan maximum), and it keeps a Hof estimate already on it. DU-MFOCUSS-guarded picks one of two refined rows.` : "");
   out.push(dup.length ? {
     lvl: "bad", name: "Duplicate estimators",
@@ -523,7 +518,7 @@ function runChecks(ctx) {
   } : near.length ? {
     lvl: "warn", name: "Duplicate estimators",
     body: `${near.length} pair${near.length > 1 ? "s agree" : " agrees"} on 50–90% of source-realizations — partly, not wholly, the same estimator: ` + fmt(near) + "." + expNote
-  } : { lvl: "ok", name: "Duplicate estimators", body: `No ${expected.length || twins.length || climbs.length ? "other " : ""}two selected algorithms agree on ≥50% of source-realizations — each cell reflects an independent estimate.` + expNote });
+  } : { lvl: "ok", name: "Duplicate estimators", body: `No ${expected.length || climbs.length ? "other " : ""}two selected algorithms agree on ≥50% of source-realizations — each cell reflects an independent estimate.` + expNote });
 
   // 2. crowd tracking
   const deployed = SERIES.filter(s => !DEPLOYED_OUT.includes(s.m));
@@ -896,8 +891,7 @@ async function runSeed() {
   $("btnSeed").disabled = true;
   try {
     const api = await seedApi();
-    const r = await fetch(`${api}/api/seed?scen=${encodeURIComponent(sc)}&col=${encodeURIComponent(col)}&i=${k - 1}`
-                          + (REFINE != null ? `&refine=${REFINE}` : ""));
+    const r = await fetch(`${api}/api/seed?scen=${encodeURIComponent(sc)}&col=${encodeURIComponent(col)}&i=${k - 1}`);
     const j = await r.json();
     if (!r.ok) { const e = new Error(j.error || r.status); e.fromRunner = true; throw e; }
     SEEDRES = j;
@@ -986,7 +980,6 @@ function renderSeed() {
     + (Object.keys(DATA.meta.count_refined || {}).length ? `${Object.keys(DATA.meta.count_refined).join(", ")} draw their own method's spectrum (MFOCUSS's is a few sparse atoms), `
        + `but their markers are the estimates after the count-aware ML refinement, so <b>|est − peak|</b> is how far the refinement moved them. ` : "")
     + `For a pair, ML-2D and ML-AP have no 1-D spectrum. They show the inverse of the smallest residual power over the partner angle, which peaks at the jointly chosen pair. `
-    + (refRows().length ? `A <b>+ ML refine</b> row shows the beamscan its moved estimate was read from (refine_deg = ${r.refine_deg ?? REFINE}°); at 0 it is its base method. ` : "")
     + `<b>Error stored</b> is this page's own per-seed value from the evaluation run. ✓ means the rerun reproduced it to ${MATCH_TOL}°, `
     + `and the estimates too when the run stored them. The status line also checks that the rerun drew the stored seed's truth and SNR.`;
   drawSpec();
@@ -1155,59 +1148,8 @@ function showSpecReadout(evt) {
   ro.style.top = "18px";
 }
 
-/* ---------- ML refine window ---------- */
-// The "+ ML refine" rows move their base method's estimate to the beamscan peak within ±refine_deg.
-// The run stores them at DATA.meta.refine_deg; at 0 they ARE the base method; any other window is
-// recomputed by the seed runner from the stored estimates, so the whole cell follows the slider.
-const refRows = () => Object.entries((DATA.meta && DATA.meta.refined) || {});
+// Stored sorted estimates of one row in one cell (None-padded), or null when the run kept none.
 const estOf = (sc, col, m) => ((((DATA.est || {})[sc] || {})[col] || {})[m]) || null;
-function setRefRow(sc, col, row, v) {
-  DATA.errors[sc][col][row] = v.errors;
-  if (DATA.est && v.est) ((DATA.est[sc] = DATA.est[sc] || {})[col] = DATA.est[sc][col] || {})[row] = v.est;
-  if (v.table) DATA.table[sc][col][row] = v.table;
-  else delete DATA.table[sc][col][row];       // no published value at this window
-}
-
-async function applyRefine() {
-  const sc = $("selScen").value, col = $("selCol").value, deg = REFINE, stored = DATA.meta.refine_deg;
-  const rows = refRows(), seq = ++REF_SEQ;
-  if (!rows.length) { refresh(); return; }
-  const sep = DATA.meta.refine_min_sep_deg;
-  let how;
-  if (deg === stored) {
-    rows.forEach(([row]) => setRefRow(sc, col, row, REF_STORED[`${sc}|${col}|${row}`]));
-    how = `as stored by the run (±${stored}°)`;
-  } else if (deg === 0) {
-    rows.forEach(([row, base]) => setRefRow(sc, col, row, { errors: DATA.errors[sc][col][base],
-      est: estOf(sc, col, base), table: DATA.table[sc][col][base] }));
-    how = "0 = each method's own output";
-  } else {
-    const key = `${sc}|${col}|${deg}`;
-    try {
-      if (!REF_CACHE[key]) {
-        $("refHint").textContent = `Recomputing ${sc} · ${col} at ±${deg}° …`;
-        const r = await fetch(`${await seedApi()}/api/refine?scen=${encodeURIComponent(sc)}&col=${encodeURIComponent(col)}&deg=${deg}`);
-        const j = await r.json();
-        if (!r.ok) throw new Error(j.error || r.status);
-        REF_CACHE[key] = j;
-      }
-      if (seq !== REF_SEQ) return;          // the slider or the cell moved on while this was fetched
-      rows.forEach(([row]) => setRefRow(sc, col, row, { errors: REF_CACHE[key].errors[row], est: REF_CACHE[key].est[row], table: null }));
-      how = `recomputed by the seed runner for this cell; no published value at ±${deg}°`;
-    } catch (err) {                       // back to the stored window, and say why
-      if (seq !== REF_SEQ) return;
-      REFINE = stored; $("refDeg").value = stored; $("refVal").textContent = stored;
-      await applyRefine();
-      $("refHint").innerHTML = `Windows other than 0 and ${stored}° need the seed runner (<code>python deck/gui/open_gui.py</code>): `
-        + `<code>${err && err.message ? err.message : err}</code>. Showing the stored ±${stored}°.`;
-      return;
-    }
-  }
-  $("refHint").innerHTML = `${rows.map(([r]) => `<b>${r}</b>`).join(" and ")}: the estimate moves to the beamscan maximum within ±${deg}°, `
-    + `unless another estimate lies within ${sep}°. Now: ${how}.`;
-  refresh();
-  if (SEEDRES && SEEDRES.scen === sc && SEEDRES.col === col && SEEDRES.refine_deg !== deg) runSeed();
-}
 
 /* ---------- wiring ---------- */
 function refresh() {
@@ -1255,7 +1197,7 @@ async function boot() {
       <p>Could not read <code>doa_verify_data.json</code>. Regenerate it with <code>python deck/eval_150.py 150 --tag _diag</code> then <code>python deck/export_gui_data.py</code>.</p></div></div>`;
     return;
   }
-  DATA.meta.methods.forEach((m, i) => COLOR[m] = PALETTE[i % PALETTE.length]);
+  DATA.meta.methods.forEach((m, i) => COLOR[m] = METHOD_COLOR[m] || PALETTE[i % PALETTE.length]);
   SEL = new Set(DATA.meta.methods.filter(m => !DEPLOYED_OUT.includes(m)));   // the rest: tick to show
   $("rigCarrier").textContent = (DATA.meta.carrier_mhz || "—") + " MHz";
   $("rigReal").textContent = DATA.meta.realizations;
@@ -1278,18 +1220,7 @@ async function boot() {
   // the browser may restore the slider after a reload, so label it from its actual value
   $("thrVal").textContent = (+$("thrDeg").value).toFixed(1);
   methodList();
-  if (refRows().length) {                // keep the stored refined rows, so any other window can be undone
-    REFINE = DATA.meta.refine_deg;
-    for (const sc of DATA.meta.scenarios) for (const col of DATA.meta.columns) for (const [row] of refRows())
-      REF_STORED[`${sc}|${col}|${row}`] = { errors: DATA.errors[sc][col][row], est: estOf(sc, col, row),
-                                            table: DATA.table[sc][col][row] };
-    $("refDeg").value = REFINE; $("refVal").textContent = REFINE;
-    $("refDeg").addEventListener("input", e => { $("refVal").textContent = e.target.value; });
-    $("refDeg").addEventListener("change", e => { REFINE = +e.target.value; applyRefine(); });
-  } else {
-    $("refField").hidden = true;         // a run without refined rows
-  }
-  ["selScen", "selCol"].forEach(id => $(id).addEventListener("change", applyRefine));
+  ["selScen", "selCol"].forEach(id => $(id).addEventListener("change", refresh));
   $("rngN").addEventListener("input", e => { $("rngVal").textContent = e.target.value; refresh(); });
   const syncSnr = src => {
     let lo = +$("snrLo").value, hi = +$("snrHi").value;
@@ -1356,7 +1287,7 @@ async function boot() {
   $("zoomIn").addEventListener("click", () => zoomSpec(1 / ZOOM_FACTOR));
   $("zoomOut").addEventListener("click", () => zoomSpec(ZOOM_FACTOR));
   $("zoomHome").addEventListener("click", () => { SPEC_VIEW = null; drawSpec(); });
-  applyRefine();                         // sets the refined rows for the shown cell, then refreshes
+  refresh();
 }
 boot();
 </script>

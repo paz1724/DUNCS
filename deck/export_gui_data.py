@@ -24,7 +24,7 @@ COL_TABLE = {"Synth-to-Synth": "Synth\u2192Synth", "Synth-to-Sim": "Synth\u2192S
 # Each "(Hof raw)" / "(raw)" row sits under the row that ends in the count-aware ML refinement of it.
 METHODS = ["ML (beamscan)", "ML-2D (joint)", "ML-AP (alt. proj.)", "MUSIC (classical)", "MUSIC (Hof raw)",
            "MFOCUSS", "MFOCUSS (Hof raw)", "IAA", "IAA (Hof raw)", "IAA + ML refine", "SubspaceNet-MUSIC", "DoAFormer",
-           "DoAFormer + ML refine", "DoAFormer-Lite", "DU-MFOCUSS", "DU-MFOCUSS (raw)",
+           "DoAFormer-Lite", "DU-MFOCUSS", "DU-MFOCUSS (raw)",
            "DU-MFOCUSS-guarded"]   # a row the run lacks is skipped
 
 
@@ -77,10 +77,6 @@ def main():
                    "detect_cap_deg": inspect.signature(detection_threshold).parameters["cap_deg"].default,
                    "gospa_c_deg": GOSPA_C_DEG,
                    "run": TABLE.stem,    # the seed runner's reruns are checked against THIS run
-                   # the "+ ML refine" rows: the window they were stored at, and the method each refines
-                   "refine_deg": table["meta"].get("refine_deg"),
-                   "refine_min_sep_deg": table["meta"].get("refine_min_sep_deg"),
-                   "refined": table["meta"].get("refined", {}),
                    # rows that END in the count-aware ML refinement -> the Hof output each refines
                    "count_refined": table["meta"].get("count_refined", {}),
                    "note": table["meta"].get("note", "")}

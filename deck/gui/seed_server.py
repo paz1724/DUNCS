@@ -368,31 +368,6 @@ def run_seed(scen, col, i, refine_deg=E.REFINE_DEG):
     return out
 
 
-_TRACES = {}
-def refine_cell(scen, col, refine_deg, traces=TRACES):
-    """The "+ ML refine" rows of a whole cell at another window, as the GUI stores rows: per-seed errors
-    (clipped to 90) and sorted estimates (None-padded). They refine the methods' STORED estimates on the
-    rebuilt scenes, as `eval_150.py --add-refine` does, so nothing else is rerun."""
-    if scen not in E.SCEN or col not in COLS:
-        raise ValueError(f"unknown cell {scen}|{col}")
-    key = (str(traces), Path(traces).stat().st_mtime)      # a rerun of eval_150 replaces the file: reload it
-    if key not in _TRACES:
-        _TRACES.clear()
-        _TRACES[key] = np.load(traces)
-    d = _TRACES[key]
-    t0, M = time.time(), E.SCEN[scen][0]
-    gts, xs = zip(*[(gt, x) for gt, x, _ in E.cell_scenes(scen, COLS[col][0])])
-    errs, ests = {r: [] for r in E.REFINED}, {r: [] for r in E.REFINED}
-    for row, base in E.REFINED.items():
-        raw = [v[np.isfinite(v)] for v in np.asarray(d[f"{scen}__{col}____est__{base}"], float)]
-        for gt, e in zip(gts, E.ml_refine_many(xs, raw, refine_deg)):
-            e = np.sort(e)
-            errs[row].append([round(float(v), 3) for v in np.clip(score_scene(e, gt)[3], 0, 90)])
-            ests[row].append([round(float(v), 3) for v in e[:M]] + [None] * (M - len(e[:M])))
-    return {"scen": scen, "col": col, "refine_deg": refine_deg, "errors": errs, "est": ests,
-            "elapsed_s": round(time.time() - t0, 2)}
-
-
 def verify(cells, n_seeds, traces=TRACES):
     """Rerun the first n_seeds of each cell and compare every error with the stored trace."""
     d = np.load(traces)
@@ -463,9 +438,6 @@ class Handler(BaseHTTPRequestHandler):
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 self._send(200, json.dumps(run_seed(q["scen"], q["col"], int(q["i"]),
                                                     float(q.get("refine", E.REFINE_DEG)))))
-            elif u.path == "/api/refine":
-                q = {k: v[0] for k, v in parse_qs(u.query).items()}
-                self._send(200, json.dumps(refine_cell(q["scen"], q["col"], float(q["deg"]))))
             elif u.path in ("/", "/index.html"):
                 self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             else:

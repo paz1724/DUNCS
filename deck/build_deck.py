@@ -4424,18 +4424,14 @@ def add_e150_table_slide(scen, title, subtitle, metric="gospa"):
     cells = data["cells"]; cols = data["columns"]; ncol = len(cols)
     sl = add_blank(title, theme="Results", subtitle=subtitle)
     def cv(m, c): return cells.get(f"{scen}|{c}|{m}")
-    # Every row is the method's own output (refine_deg = 0), and the classical rows are Hof's code. The
-    # two methods that once ended in the local-ML polish get an italic twin beneath them at the run's
-    # refine_deg: shown beside the own output, never coloured or ranked (the reading uses _E150_METHODS).
-    # MUSIC, MFOCUSS, IAA and DU-MFOCUSS end in the count-aware ML refinement (eval_150.COUNT_REFINED);
-    # each one's own output, before it, is the italic twin beneath it, also never coloured or ranked.
+    # The classical rows are Hof's code. MUSIC, MFOCUSS, IAA and DU-MFOCUSS end in the count-aware ML
+    # refinement (eval_150.COUNT_REFINED); each one's own output, before it, is the italic twin beneath it,
+    # never coloured or ranked (the reading uses _E150_METHODS). "DoAFormer + ML refine" is not shown
+    # (2026-11-19): it equals ML on one source and DoAFormer on every pair.
     meta = data["meta"]
-    twin = {b: r for r, b in meta.get("refined", {}).items()}
     raw = meta.get("count_refined", {})                         # refined row -> its own (raw) output
-    twin_lab = f"↳ + ML refine (±{meta.get('refine_deg', 0):g}°)"
     raw_lab = "↳ before the ML refinement"
-    rows = [t for m in _E150_METHODS for t in [(m, None)] + ([(twin[m], twin_lab)] if m in twin else [])
-            + ([(raw[m], raw_lab)] if m in raw else [])]
+    rows = [t for m in _E150_METHODS for t in [(m, None)] + ([(raw[m], raw_lab)] if m in raw else [])]
     SINGLE = metric != "rms_md"
     spec = _E150_METRIC.get(metric)
 
@@ -6165,80 +6161,6 @@ def add_batch_order_slide():
         ])
 
 
-def add_refine_slide():
-    """refine_deg 0 vs the run's refine_deg for the two methods that once ended in the local-ML polish."""
-    import numpy as _np
-    data = _json.loads(_E150.read_text(encoding="utf-8"))
-    meta, cells, cols = data["meta"], data["cells"], data["columns"]
-    ref = meta.get("refined", {})
-    sl = add_blank("ML refine — refine_deg 0 vs " + f"{meta.get('refine_deg', 0):g}°", theme="Results",
-                   subtitle=f"{' and '.join(ref.values())}: its own output (refine_deg = 0) beside the local-ML refinement. Cell = GOSPA° on "
-                            f"{_E150_C0}, lower is better.")
-    if not ref:
-        bullets(sl, 0.5, 1.5, 12.3, 1.0, ["[run python deck/eval_150.py 400 --add-refine]"], size=12)
-        return sl
-    deg, sep = meta["refine_deg"], meta["refine_min_sep_deg"]
-    pairs = list(ref.items())                                   # (refined row, its base method)
-    g = lambda s, c, m: cells[f"{s}|{c}|{m}"][4]
-    heads = ["Scenario"] + [h for r, b in pairs for h in (f"{b}\n(refine_deg 0)", f"{b}\n(±{deg:g}°)")] + ["ML (beamscan)\nreference"]
-    x0, y, w0 = 0.3, 1.35, 2.35
-    w = (12.75 - w0) / (len(heads) - 1)
-    cx = x0
-    for j, h in enumerate(heads):
-        ww = w0 if j == 0 else w
-        _add_card(sl, cx, y, ww - 0.06, 0.5, fill=THEMES["Results"][1])
-        _add_text(sl, cx + 0.03, y, ww - 0.12, 0.5, h, size=9.4, bold=True, color=COL_TITLE_FG,
-                  align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
-        cx += ww
-    y += 0.54
-    for s in data["scenarios"]:
-        vals = [v for r, b in pairs for v in (g(s, _E150_C0, b), g(s, _E150_C0, r))] + [g(s, _E150_C0, "ML (beamscan)")]
-        cx = x0
-        _add_card(sl, cx, y, w0 - 0.06, 0.32, fill=COL_CARD_BG)
-        _add_text(sl, cx + 0.08, y, w0 - 0.2, 0.32, s, size=9.4, bold=True, color=COL_TEXT, anchor=MSO_ANCHOR.MIDDLE)
-        cx += w0
-        for j, v in enumerate(vals):
-            _add_card(sl, cx, y, w - 0.06, 0.32, fill=(COL_CARD_BG2 if j % 2 else COL_CARD_BG))
-            _add_text(sl, cx + 0.03, y, w - 0.12, 0.32, f"{v:.2f}", size=9.6, italic=bool(j % 2) and j < len(vals) - 1,
-                      color=COL_TEXT, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
-            cx += w
-        y += 0.36
-
-    # ---- the reading, computed from the run's cells and stored estimates ----
-    tr = _np.load(_E150.with_name("eval_150_traces.npz"))
-    ck = lambda c: c.replace("→", "-to-")                  # npz member names carry no arrow
-    est = lambda s, c, m: tr[f"{s}__{ck(c)}____est__{m}"]
-    moved = lambda s, c, r, b: _np.any(_np.abs(_np.nan_to_num(est(s, c, r), nan=1e9) - _np.nan_to_num(est(s, c, b), nan=1e9)) > 1e-9, axis=1)
-    by_col = lambda m, s="single": " / ".join(f"{g(s, c, m):.2f}" for c in cols)
-    txt = [f"refine_deg = {deg:g}° moves an estimate to the normalized-beamscan maximum within ±{deg:g}°, refined between grid points. "
-           f"It acts only where no other estimate lies within {sep:g}°. The plain rows are refine_deg = 0."]
-    words = [f"{r} {_pair_word('single', _E150_C0, r, 'ML (beamscan)')} ML" for r, b in pairs]
-    txt.append(f"Single source, GOSPA on {' / '.join(cols)}. "
-               + " ".join(f"{b}: {by_col(b)} → {by_col(r)}°." for r, b in pairs)
-               + f" ML: {by_col('ML (beamscan)')}°. On {_E150_C0}, " + " and ".join(words) + " (paired bootstrap).")
-    for r, b in pairs:
-        far = _np.mean(_np.abs(est("single", _E150_C0, b)[:, 0] - est("single", _E150_C0, "ML (beamscan)")[:, 0]) > deg)
-        if far > 0:
-            txt.append(f"{r} misses ML where {b} lands over {deg:g}° from ML's peak: {100 * far:.0f} % of {_E150_C0} scenes.")
-    for r, b in pairs:
-        pc = [(s, c) for s in _E150_PAIRS for c in cols]
-        frac = [float(_np.mean(moved(s, c, r, b))) for s, c in pc]
-        if max(frac) == 0:
-            txt.append(f"Pairs: {b} is unchanged in all {len(pc)} pair cells. Its two estimates lie within {sep:g}°, so the guard keeps them.")
-        else:
-            one = _np.concatenate([_np.sum(_np.isfinite(est(s, c, b)), axis=1)[moved(s, c, r, b)] < 2 for s, c in pc])
-            d = [g(s, c, r) - g(s, c, b) for s, c in pc]
-            txt.append(f"Pairs: {b} moves on {_range_txt([100 * f for f in frac], '{:.0f}')} % of seeds. "
-                       + ("Each time it had reported one angle, so no partner guarded it. " if one.all() else
-                          f"On {100 * one.mean():.0f} % of those it had reported one angle, so no partner guarded it. ")
-                       + f"GOSPA changes by {_range_txt(d, '{:+.2f}')}°.")
-    txt.append(f"The tables show it as an italic row under {' and '.join(ref.values())}. The verification GUI's refine_deg slider sets any window.")
-    _add_card(sl, 0.3, y + 0.1, 12.75, SLIDE_H - (y + 0.1) - 0.15, fill=COL_CARD_BG2)
-    _add_text(sl, 0.48, y + 0.16, 12.4, 0.28, "Reading", size=10.5, bold=True, color=THEMES["Final"][1])
-    bullets(sl, 0.52, y + 0.46, 12.4, SLIDE_H - (y + 0.46) - 0.22, txt, size=11)
-    return sl
-
-
 _NET_COST = _E150.with_name("net_cost.json")             # written by deck/net_cost.py
 _LITE_JOURNEY = _E150.with_name("lite_journey.json")     # written by deck/lite_journey.py
 _LITE_HOLDOUT = _E150.with_name("lite_holdout.json")     # written by deck/lite_holdout.py
@@ -6284,9 +6206,9 @@ def add_lite_slide():
                             "GOSPA° on the bench, lower is better; colour = paired bootstrap against both.")
     S = THEMES["SubspaceNet"][1]
     # ---- size and run time ----
-    nets = [_LITE_REFS[0], _LITE_REFS[1], "DoAFormer + ML refine", _LITE]
-    par = lambda k: P.get(k, P["DoAFormer"])                    # the refine adds no weights
-    wb = lambda k: nc["weight_bytes"].get(k, nc["weight_bytes"]["DoAFormer"])
+    nets = [_LITE_REFS[0], _LITE_REFS[1], _LITE]
+    par = lambda k: P[k]
+    wb = lambda k: nc["weight_bytes"][k]
     sc = list(nc["meta"]["scenes"])
     ms = lambda dev, key, k, f: " / ".join(f.format(nc[dev][key][k][s]) for s in sc) if dev in nc else "—"
     cost = [["Parameters"] + [f"{par(k):,}" for k in nets],
@@ -6294,7 +6216,7 @@ def add_lite_slide():
     for dev, lab in (("gpu", "GPU"), ("cpu", f"CPU, {nc['meta']['cpu_threads']} thread")):
         cost.append([f"{lab}, 1 scene [ms]"] + [ms(dev, "ms_batch1", k, "{:.1f}") for k in nets])
         cost.append([f"{lab}, {nc['meta']['batch']}/call [ms/scene]"] + [ms(dev, "ms_per_scene_batched", k, "{:.2f}") for k in nets])
-    y = _lite_table(sl, 0.3, 1.3, [2.55, 1.35, 1.35, 1.6, 1.35], ["", "SubspaceNet\n-MUSIC", "DoAFormer", "DoAFormer\n+ ML refine", "DoAFormer\n-Lite"],
+    y = _lite_table(sl, 0.3, 1.3, [2.55, 1.75, 1.75, 1.75], ["", "SubspaceNet\n-MUSIC", "DoAFormer", "DoAFormer\n-Lite"],
                     cost, head_fill=S, size=8.6, row_h=0.27)
     _add_text(sl, 0.35, y, 8.2, 0.25, f"Run time: {' / '.join(sc)} scenes, {nc['meta']['column']}; "
               f"{nc.get('gpu', {}).get('device', '')}.", size=7.6, color=COL_SUB)
@@ -6347,7 +6269,7 @@ def add_lite_slide():
             b = nc[dev]["ms_per_scene_batched"]
             rg = lambda k: _range_txt([b[k][s] for s in sc], '{:.2f}')
             txt.append(f"{lab}, {nc['meta']['batch']} scenes per call: {rg(_LITE)} ms per scene. "
-                       f"SubspaceNet {rg(_LITE_REFS[0])}, DoAFormer {rg('DoAFormer')}, DoAFormer + ML refine {rg('DoAFormer + ML refine')} ms.")
+                       f"SubspaceNet {rg(_LITE_REFS[0])}, DoAFormer {rg('DoAFormer')} ms.")
     if "gpu" in nc and _LITE_NET in nc["gpu"]["ms_per_scene_batched"]:
         nb = lambda dev: _range_txt([nc[dev]["ms_per_scene_batched"][_LITE_NET][s] for s in sc], "{:.2f}")
         txt.append(f"Lite's network alone takes {nb('gpu')} ms (GPU) and {nb('cpu')} ms (CPU); the readout's search is the rest.")
@@ -8003,7 +7925,6 @@ def main():
         ("MFOCUSS vs MUSIC on multipath — pair λ below Hof's buckets", add_mf_pair_lambda_slide),
         ("DU-MFOCUSS holds MFOCUSS again — factors on MFOCUSS's own λ, p", add_du_anchor_slide),
         ("Training order — single and pair batches, interleaved", add_batch_order_slide),
-        ("ML refine (refine_deg) — DoAFormer", add_refine_slide),
         ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
         ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
         ("Source count — built into SubspaceNet and DoAFormer", add_count_head_slide),
@@ -8208,7 +8129,6 @@ def main():
             ("MFOCUSS vs MUSIC on multipath — pair λ below Hof's buckets", add_mf_pair_lambda_slide),
             ("DU-MFOCUSS holds MFOCUSS again — factors on MFOCUSS's own λ, p", add_du_anchor_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
-            ("ML refine (refine_deg) — DoAFormer", add_refine_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
             ("Source count — built into SubspaceNet and DoAFormer", add_count_head_slide),
@@ -8323,7 +8243,6 @@ def main():
             ("MFOCUSS vs MUSIC on multipath — pair λ below Hof's buckets", add_mf_pair_lambda_slide),
             ("DU-MFOCUSS holds MFOCUSS again — factors on MFOCUSS's own λ, p", add_du_anchor_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
-            ("ML refine (refine_deg) — DoAFormer", add_refine_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
             ("Source count — built into SubspaceNet and DoAFormer", add_count_head_slide),
