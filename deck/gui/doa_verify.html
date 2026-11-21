@@ -1,4 +1,5 @@
 <title>DoA Verification Bench</title>
+<link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
@@ -89,7 +90,7 @@
   .console { display: grid; grid-template-columns: 252px minmax(0,1fr); gap: 18px; align-items: start; }
   @media (max-width: 900px) { .console { grid-template-columns: 1fr; } }
 
-  .rail { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; box-shadow: var(--shadow); position: sticky; top: 20px; }
+  .rail { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; box-shadow: var(--shadow); position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow-y: auto; }
   @media (max-width: 900px) { .rail { position: static; } }
   .rail h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .09em; color: var(--muted); font-weight: 600; margin-bottom: 8px; }
   .field { margin-bottom: 16px; }
@@ -97,11 +98,11 @@
   select:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   button.run { background: var(--accent); color: var(--surface); border-color: var(--accent); font-weight: 600; cursor: pointer; padding: 9px; }
   button.run:hover { filter: brightness(1.08); }
-  .mlist { display: flex; flex-direction: column; gap: 2px; max-height: 268px; overflow-y: auto; border: 1px solid var(--line-soft); border-radius: 4px; padding: 6px; }
+  .mlist { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line-soft); border-radius: 4px; padding: 6px; }
   .mrow { display: flex; align-items: center; gap: 7px; font-size: 12.5px; padding: 2px 3px; border-radius: 3px; cursor: pointer; }
   .mrow:hover { background: var(--surface-2); }
   .swatch { width: 11px; height: 11px; border-radius: 2px; flex: none; }
-  .mrow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mrow span { overflow-wrap: anywhere; }
   .mini { display: flex; gap: 6px; margin-top: 7px; }
   .mini button { font-size: 11.5px; padding: 5px 6px; cursor: pointer; }
   .rangerow { display: flex; align-items: center; gap: 9px; }
@@ -124,11 +125,13 @@
   .check.ok  .stripe { background: var(--ok); }
   .check.warn .stripe { background: var(--warn); }
   .check.bad  .stripe { background: var(--bad); }
+  .check.na   .stripe { background: var(--muted); }
   .check h3 { font-size: 12.5px; margin-bottom: 3px; display: flex; align-items: center; gap: 7px; }
   .pill { font-family: "IBM Plex Mono", monospace; font-size: 10px; font-weight: 600; letter-spacing: .06em; padding: 1px 5px; border-radius: 3px; }
   .check.ok  .pill { background: var(--ok-bg);  color: var(--ok); }
   .check.warn .pill { background: var(--warn-bg); color: var(--warn); }
   .check.bad  .pill { background: var(--bad-bg); color: var(--bad); }
+  .check.na   .pill { background: var(--surface-2); color: var(--muted); }
   .check p { margin: 0; font-size: 12px; color: var(--ink-2); }
   .check code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; color: var(--ink); }
 
@@ -221,6 +224,7 @@
       <div class="field">
         <h2>Algorithms</h2>
         <div class="mlist" id="mlist"></div>
+        <p class="hint">(Hof raw) and (raw): the method's own output, without the ML refinement.</p>
         <div class="mini">
           <button id="btnAll" type="button">All</button>
           <button id="btnNone" type="button">None</button>
@@ -304,18 +308,21 @@ const PALETTE = ["#0F6E5C","#B4531A","#3D5A98","#8A2E5D","#4E7A29","#9E2B2B",
 // position had wrapped onto another row's colour (DoAFormer-Lite and the DU rows). Those were picked as far
 // from every other colour as possible: OKLab distance x100 >= 7.2 under normal, protan, deutan and tritan
 // vision, and >= 3:1 contrast on the light surface. A method not listed takes PALETTE by its position.
+// 2026-11-21: DoAFormer (was #356B4A, 2.0 from ML) and SubspaceNet-MUSIC (was #A8452E, 0.4 from MUSIC (Hof raw)
+// under colour-blind vision) re-picked by the same rule: now at least 10.1 and 8.6 from every other colour.
 const METHOD_COLOR = {
   "ML (beamscan)": "#0F6E5C", "ML-2D (joint)": "#B4531A", "ML-AP (alt. proj.)": "#3D5A98",
   "MUSIC + ML refine": "#8A2E5D", "MUSIC (Hof raw)": "#4E7A29", "MFOCUSS + ML refine": "#9E2B2B",
   "MFOCUSS (Hof raw)": "#2E7D8C", "IAA + ML refine": "#7A5C15", "IAA (Hof raw)": "#6D4C9F",
-  "SubspaceNet-MUSIC": "#A8452E", "DoAFormer": "#356B4A", "DoAFormer-Lite": "#643E0F",
+  "SubspaceNet-MUSIC": "#CC8317", "DoAFormer": "#51A0AD", "DoAFormer-Lite": "#643E0F",
   "DU-MFOCUSS + ML refine": "#8970CE", "DU-MFOCUSS (raw)": "#4E328A", "DU-MFOCUSS-guarded": "#A27964"};
 const MARKER_MAX = 150;     // above this many seeds the per-seed markers merge into a
                             // solid band, so the line is drawn without them. The seeds
                             // are all still plotted -- nothing is truncated.
-const DEPLOYED_OUT = ["ML-AP (alt. proj.)", "DU-MFOCUSS-guarded",    // off by default: duplicates of a row above, and
-                      "MUSIC (Hof raw)", "MFOCUSS (Hof raw)", "IAA (Hof raw)",    // each method's own output
-                      "DU-MFOCUSS (raw)"];   // before the count-aware ML refinement the deployed rows end in
+const DUPLICATE_ROWS = ["ML-AP (alt. proj.)", "DU-MFOCUSS-guarded"];   // off on load: duplicates of a row above
+const RAW_ROWS = ["MUSIC (Hof raw)", "MFOCUSS (Hof raw)", "IAA (Hof raw)",   // each method's own output, before the
+                  "DU-MFOCUSS (raw)"];   // count-aware ML refinement its + ML refine row ends in: on on load, beside it
+const DEPLOYED_OUT = [...DUPLICATE_ROWS, ...RAW_ROWS];   // the Deployed button: the rows the bench deploys
 const JOINT_ML = ["ML-2D (joint)", "ML-AP (alt. proj.)",   // the joint-ML searches a count-refined row climbs,
                   "DU-MFOCUSS-guarded"];                    // and the guard that picks between two refined rows
 const ML_FAMILY = ["ML (beamscan)", "ML-2D (joint)", "ML-AP (alt. proj.)",    // one estimator at M = 1
@@ -327,11 +334,21 @@ const PLOT_PAD_L = 140;           // left plot margin [canvas px]: room for the 
                                   // axis title. At 92 the title ran over the tick values.
 const SEED_PORT = 8765;           // deck/gui/seed_server.py
 let SEED_API = null;              // resolved on first use by seedApi()
-const SCENE_TOL = 6e-3;           // stored azimuths and SNRs are rounded to 0.01
-const MATCH_TOL = 2e-3;           // rerun vs stored error [deg]; the export rounds errors to 1e-3 deg
+const SCENE_TOL = 1e-5;           // stored azimuths and SNRs are exported to 1e-6 (deck/export_gui_data.py)
+const MATCH_TOL = 2e-3;           // rerun vs stored error [deg]: float noise between runs (~1e-5) passes, a pick
+                                  // that moved one grid step (>= 0.0625 deg) does not
 const TABLE_RULE_TOL = 0.02;      // under the tables' rule, recomputed RMS / GOSPA vs published [relative]:
-                                  // the export rounds errors to 1e-3 deg and azimuths to 0.01 deg
+                                  // the published table rounds them to 0.01 deg
 const TABLE_RULE_MD_PTS = 1.0;    // and MD % [points]: the table rounds MD to whole percent
+const DUP_FAIL = 0.90;            // two rows equal on this share of source-realizations: the same estimator
+const DUP_NEAR = 0.50;            // ... on this share: partly the same
+const COMMON_MODE_MIN_SEEDS = 10; // fewer seeds where every deployed row detected a source: too few to correlate
+const LABEL_PLATE = { alpha: 0.85, pad: 6, lineHeight: 1.2 };   // a chart-line label sits on a plate of the surface
+                                  // colour, so the curves under it stay readable around it
+const GT_LABEL_STEP = 34;         // spectrum: a true-angle label that would overlap its neighbour moves up this far [px]
+const COMMON_MODE_MIN_SHARE = 0.5;   // a row detecting a source on less than this share of the seeds in view is left
+                                  // out of the crowd (ML on coherent pairs): relative, so a short run drops no row
+                                  // for one bad seed
 const SPEC_DB_MIN = -40;          // spectrum y floor [dB], the seed runner's clip level
 const SPEC_DB_TOP = 4;            // headroom above 0 dB for the estimate markers
 const SPEC_TICKS_X = 6;           // aim for about this many angle ticks: 30° steps over the full ±90°
@@ -447,7 +464,7 @@ function build() {
   for (const m in raw) cell[m] = keep ? keep.map(i => raw[m][i]) : raw[m].slice(0, n);
   const kept = keep ? keep.length : Math.min(n, (raw[Object.keys(raw)[0]] || []).length);
   KEEP = keep || Array.from({ length: kept }, (_, i) => i);
-  $("snrCount").textContent = `${kept} of ${DATA.meta.realizations} seeds in band`;
+  $("snrCount").textContent = `${kept} of ${Math.min(n, DATA.meta.realizations)} seeds in band`;   // of the first N
   const thr = THR(), thrs = seedThr(sc, col, thr), gc = DATA.meta.gospa_c_deg;
   SERIES = [...SEL].filter(m => cell[m]).map(m => {
     const per = perReal(cell[m], thrs);
@@ -464,22 +481,28 @@ function build() {
     // RMS is per SOURCE in both modes, as the table's RMS (all) and RMS (detected) are. With the
     // threshold off it was the RMS of per-SCENE means, a different statistic on pair cells.
     // GOSPA is the RMS of the per-scene GOSPA, as the table's is; it does not depend on the threshold.
+    // rmsAll (every source, whatever the threshold) is what the CRLB check holds against the bound
     return { m, per, perAll: thr == null ? per : perReal(cell[m], null), run: runMean(per),
-             rms: thr == null ? rms(flat) : rms(det),
-             md: thr == null ? null : 100 * (flat.length - det.length) / (flat.length || 1),
+             rms: thr == null ? rms(flat) : rms(det), rmsAll: rms(flat),
+             md: thr == null || !flat.length ? null : 100 * (flat.length - det.length) / flat.length,
              gospa: gos ? rms(gos) : NaN,
              color: m === BASELINE ? css("--ink") : COLOR[m] };
   });
   $("thrDeg").disabled = thr === "table";
   $("thrHint").textContent = thr == null ? "Off: every error counts in the RMS, a missed source at up to 90°."
     : `Errors above ${thrText(thr)} are missed detections: out of the RMS, into MD %.`;
-  return { sc, col, n, cell };
+  return { sc, col, n, cell, kept, lo, hi };
 }
 
 /* ---------- checks ---------- */
 function runChecks(ctx) {
-  const { sc, col, n, cell } = ctx, out = [];
+  const { sc, col, n, cell, kept, lo, hi } = ctx, out = [];
   const crlb = DATA.crlb[sc][col];
+  // Nothing to judge: "All checks pass" here would describe no data
+  if (!kept || !SERIES.length)
+    return [{ lvl: "na", name: "No data", body: !kept
+      ? `No seed among the first ${n} has its SNR in the ${lo}–${hi} dB band: widen the band or use more realizations.`
+      : "No algorithm is ticked: tick one, or press All or Deployed." }];
 
   // 1. duplicate estimators
   // With ONE source the joint (ML-2D) and alternating (ML-AP) searches have a single angle to
@@ -501,40 +524,54 @@ function runChecks(ctx) {
     for (let j = i + 1; j < names.length; j++) {
       const f = identical(cell[names[i]], cell[names[j]], cell[names[i]].length);
       if (oneSource && inFamily(names[i]) && inFamily(names[j])) {
-        if (f >= 0.50) expected.push([names[i], names[j], f]);
+        if (f >= DUP_NEAR) expected.push([names[i], names[j], f]);
       } else if (isClimb(names[i], names[j])) {
-        if (f >= 0.50) climbs.push([names[i], names[j], f]);
-      } else if (f >= 0.90) dup.push([names[i], names[j], f]);
-      else if (f >= 0.50) near.push([names[i], names[j], f]);
+        if (f >= DUP_NEAR) climbs.push([names[i], names[j], f]);
+      } else if (f >= DUP_FAIL) dup.push([names[i], names[j], f]);
+      else if (f >= DUP_NEAR) near.push([names[i], names[j], f]);
     }
   dup.sort((a, b) => b[2] - a[2]); near.sort((a, b) => b[2] - a[2]);
   const fmt = l => l.slice(0, 4).map(d => `<code>${d[0]} = ${d[1]} (${(d[2] * 100).toFixed(0)}%)</code>`).join(", ")
                  + (l.length > 4 ? `, +${l.length - 4} more` : "");
-  const expNote = (expected.length ? ` Expected, not counted: ${fmt(expected)}. With one source, the joint and alternating ML searches reduce to the beamscan, and classical MUSIC maximizes |u₁ᴴa|², the beamscan of the dominant eigenvector. The rows that end in the count-aware ML refinement (the + ML refine rows) climb to the beamscan maximum, on ML's own 0.1° grid.` : "")
-    + (climbs.length ? ` Also expected: ${fmt(climbs)}. The + ML refine rows end in the count-aware ML refinement: from seeds in the same lobe it reaches the same joint-ML optimum (with one source, the beamscan maximum), and it keeps a Hof estimate already on it. DU-MFOCUSS-guarded picks one of two refined rows.` : "");
+  const expNote = (expected.length ? ` Expected, not counted: ${fmt(expected)}. With one source, the joint and alternating ML searches reduce to the beamscan, and classical MUSIC maximizes |u₁ᴴa|², the beamscan of the dominant eigenvector. The rows that end in the count-aware ML refinement (the + ML refine rows) climb to the top of their beamscan lobe on ML's own 0.1° grid: the maximum, unless a notch in the steering splits that top.` : "")
+    + (climbs.length ? ` Also expected: ${fmt(climbs)}. The + ML refine rows end in the count-aware ML refinement: from seeds in the same lobe it reaches the same joint-ML optimum (with one source, the top of the beamscan lobe), and it keeps a Hof estimate already on it. ML-2D and ML-AP search that same joint-ML criterion, so they agree wherever ML-AP converges. DU-MFOCUSS-guarded picks one of two refined rows.` : "");
+  const pct = v => `${(v * 100).toFixed(0)}%`;
   out.push(dup.length ? {
     lvl: "bad", name: "Duplicate estimators",
-    body: `${dup.length} pair${dup.length > 1 ? "s" : ""} return the same estimate on ≥90% of source-realizations, so their table cells <em>cannot</em> differ: ` + fmt(dup) + "." + expNote
+    body: `${dup.length} pair${dup.length > 1 ? "s" : ""} return the same error on ≥${pct(DUP_FAIL)} of source-realizations, so their table cells <em>cannot</em> differ: ` + fmt(dup) + "." + expNote
   } : near.length ? {
     lvl: "warn", name: "Duplicate estimators",
-    body: `${near.length} pair${near.length > 1 ? "s agree" : " agrees"} on 50–90% of source-realizations — partly, not wholly, the same estimator: ` + fmt(near) + "." + expNote
-  } : { lvl: "ok", name: "Duplicate estimators", body: `No ${expected.length || climbs.length ? "other " : ""}two selected algorithms agree on ≥50% of source-realizations — each cell reflects an independent estimate.` + expNote });
+    body: `${near.length} pair${near.length > 1 ? "s return" : " returns"} the same error on ${pct(DUP_NEAR)}–${pct(DUP_FAIL)} of source-realizations — partly, not wholly, the same estimator: ` + fmt(near) + "." + expNote
+  } : { lvl: "ok", name: "Duplicate estimators", body: `No ${expected.length || climbs.length ? "other " : ""}two selected algorithms return the same error on ≥${pct(DUP_NEAR)} of source-realizations — each cell reflects its own estimates.` + expNote });
 
-  // 2. crowd tracking
-  const deployed = SERIES.filter(s => !DEPLOYED_OUT.includes(s.m));
+  // 2. crowd tracking, over DISTINCT deployed rows: copies of one estimator (the ML family on one source)
+  // would otherwise vote as several and make any crowd look common-mode
+  const distinct = [];
+  for (const s of SERIES.filter(s => !DEPLOYED_OUT.includes(s.m)))
+    if (!distinct.some(u => identical(cell[u.m], cell[s.m], cell[s.m].length) >= DUP_FAIL)) distinct.push(s);
+  // a row that detects a source on too few seeds (ML on coherent pairs) says nothing about tracking the crowd:
+  // left out, it no longer blocks the check for every other row
+  const sparse = distinct.filter(s => s.per.filter(isFinite).length < COMMON_MODE_MIN_SHARE * kept).map(s => s.m);
+  const deployed = distinct.filter(s => !sparse.includes(s.m));
+  const leftOut = sparse.length ? ` Left out, detecting a source on less than ${(COMMON_MODE_MIN_SHARE * 100).toFixed(0)}% of the seeds: <code>${sparse.join(", ")}</code>.` : "";
   if (deployed.length > 2) {
     const L = Math.min(...deployed.map(s => s.per.length));
     const idx = [];                       // seeds every deployed method detected something on
     for (let i = 0; i < L; i++) if (deployed.every(s => isFinite(s.per[i]))) idx.push(i);
-    const crowd = idx.map(i => deployed.reduce((t, s) => t + s.per[i], 0) / deployed.length);
-    const tracked = deployed.map(s => [s.m, corr(idx.map(i => s.per[i]), crowd)]).filter(x => x[1] >= 0.995);
-    out.push(tracked.length >= deployed.length - 1 ? {
-      lvl: "warn", name: "Common-mode error",
-      body: `${tracked.length} of ${deployed.length} algorithms correlate ≥0.995 with the all-method mean. The error is being driven by the <em>scene</em>, not the estimator — pooled cells will look alike however different the methods are.`
-    } : {
-      lvl: "ok", name: "Common-mode error",
-      body: `${tracked.length} of ${deployed.length} algorithms track the crowd at r ≥ 0.995; the rest carry their own error signature.`
-    });
+    if (idx.length < COMMON_MODE_MIN_SEEDS) {
+      out.push({ lvl: "na", name: "Common-mode error",
+        body: `Only ${idx.length} seed${idx.length === 1 ? "" : "s"} where all ${deployed.length} distinct deployed algorithms detected a source: too few to correlate.` + leftOut });
+    } else {
+      const crowd = idx.map(i => deployed.reduce((t, s) => t + s.per[i], 0) / deployed.length);
+      const tracked = deployed.map(s => [s.m, corr(idx.map(i => s.per[i]), crowd)]).filter(x => x[1] >= 0.995);
+      out.push(tracked.length >= deployed.length - 1 ? {
+        lvl: "warn", name: "Common-mode error",
+        body: `${tracked.length} of ${deployed.length} distinct algorithms correlate ≥0.995 with the all-method mean. The error is being driven by the <em>scene</em>, not the estimator — pooled cells will look alike however different the methods are.` + leftOut
+      } : {
+        lvl: "ok", name: "Common-mode error",
+        body: `${tracked.length} of ${deployed.length} distinct algorithms track the crowd at r ≥ 0.995; the rest carry their own error signature.` + leftOut
+      });
+    }
   }
 
   // 3. convergence of the running mean
@@ -544,16 +581,23 @@ function runChecks(ctx) {
   }).filter(x => x[1] > 0.05).sort((a, b) => b[1] - a[1]);
   out.push(notConv.length ? {
     lvl: "warn", name: "Convergence",
-    body: `${notConv.length} curve${notConv.length > 1 ? "s move" : " moves"} more than 5% over the last quarter of the run (worst <code>${notConv[0][0]} ${(notConv[0][1] * 100).toFixed(0)}%</code>). Differences of that size between neighbouring methods are not yet real — add realizations.`
-  } : { lvl: "ok", name: "Convergence", body: `Every running mean moves under 5% across the final quarter, so the ordering at ${n} realizations is stable.` });
+    body: `${notConv.length} curve${notConv.length > 1 ? "s move" : " moves"} more than 5% over the last quarter of the run (worst <code>${notConv[0][0]} ${(notConv[0][1] * 100).toFixed(1)}%</code>). Differences of that size between neighbouring methods are not yet real — add realizations.`
+  } : { lvl: "ok", name: "Convergence", body: `Every running mean moves under 5% across the final quarter, so the ordering at ${kept} realizations is stable.` });
 
-  // 4. below the bound
+  // 4. below the bound. The bound is the cell's RMS over ALL of its seeds, and it bounds every error, so it is held
+  // against the RMS over all sources (not the detected ones only) and only when every seed is in view
   if (crlb) {
-    const under = SERIES.filter(s => s.rms < crlb).map(s => s.m);
-    out.push(under.length ? {
-      lvl: "warn", name: "Below the CRLB",
-      body: `<code>${under.join(", ")}</code> sit under the ${crlb.toFixed(2)}° bound. Not a violation — the CRB constrains <em>unbiased</em> estimators and a trained one is biased toward its prior — but these cannot be read as unbiased accuracy alongside the classical rows.`
-    } : { lvl: "ok", name: "Below the CRLB", body: `All selected algorithms sit above the ${crlb.toFixed(2)}° bound for this cell.` });
+    const nTab = DATA.meta.table_realizations;
+    if (kept !== nTab) {
+      out.push({ lvl: "na", name: "Below the CRLB",
+        body: `The ${crlb.toFixed(2)}° bound is the RMS over all ${nTab} seeds of this cell; with ${kept} in view there is no bound for the same seeds. Use all realizations and the full SNR band to compare.` });
+    } else {
+      const under = SERIES.filter(s => s.rmsAll < crlb).map(s => s.m);
+      out.push(under.length ? {
+        lvl: "warn", name: "Below the CRLB",
+        body: `<code>${under.join(", ")}</code> ${under.length > 1 ? "sit" : "sits"} under the ${crlb.toFixed(2)}° bound, by the RMS over all sources and seeds. The CRB bounds <em>unbiased</em> estimators, so ${under.length > 1 ? "these rows are" : "this row is"} biased: a trained one toward its prior, any estimator by its search cone and grid. Such an RMS is not unbiased accuracy.`
+      } : { lvl: "ok", name: "Below the CRLB", body: `All selected algorithms sit above the ${crlb.toFixed(2)}° bound, by the RMS over all sources and seeds.` });
+    }
   }
 
   // 5. agreement with the published table. With a threshold on, the recomputed RMS is
@@ -575,7 +619,7 @@ function runChecks(ctx) {
       lvl: "bad", name: "Agreement with published table",
       body: `Under the tables' own rule ${bad.length} statistic${bad.length > 1 ? "s differ" : " differs"} from the published value: <code>${bad.slice(0, 4).join("; ")}</code>${bad.length > 4 ? `, +${bad.length - 4} more` : ""}.`
     } : { lvl: "ok", name: "Agreement with published table",
-          body: `Same rule as the tables, so the same numbers: every RMS (detected), MD and GOSPA matches its published value (RMS and GOSPA within ${(TABLE_RULE_TOL * 100).toFixed(0)}%, MD within ${TABLE_RULE_MD_PTS} point).` });
+          body: `Same rule and the same ${kept} seeds as the tables, so the same numbers: every RMS (detected), MD and GOSPA matches its published value (RMS and GOSPA within ${(TABLE_RULE_TOL * 100).toFixed(0)}%, MD within ${TABLE_RULE_MD_PTS} point).` });
     return out;
   }
   const diffs = [];
@@ -589,10 +633,10 @@ function runChecks(ctx) {
   out.push(diffs.length ? {
     lvl: "warn", name: "Agreement with published table",
     body: `${diffs.length} cell${diffs.length > 1 ? "s differ" : " differs"} from the published value by >25% (worst <code>${diffs[0][0]}: ${diffs[0][1].toFixed(2)} vs ${diffs[0][2].toFixed(2)}</code>). ` +
-      (thr == null ? `Expected where this run uses ${DATA.meta.realizations} realizations against the table's ${DATA.meta.table_realizations}, and where the table's headline RMS counts only detected sources while this averages all of them.`
-       : thr === "table" ? `Expected while the realization slider or the SNR band leaves out part of the table's ${DATA.meta.table_realizations} realizations.`
-                   : `Compared with the table's DETECTED RMS. The table detects within half the source separation (≤ ${DATA.meta.detect_cap_deg}°), not this ${thr.toFixed(1)}° threshold, so they differ when the two cut-offs do.`)
-  } : { lvl: "ok", name: "Agreement with published table", body: "Every recomputed statistic lands within 25% of its published counterpart." });
+      (thr == null ? `Expected where this view uses ${kept} realizations against the table's ${DATA.meta.table_realizations}, and where the table's headline RMS counts only detected sources while this averages all of them.`
+       : thr === "table" ? `Expected while the realization slider or the SNR band leaves out part of the table's ${DATA.meta.table_realizations} realizations (${kept} in view).`
+                   : `Compared with the table's DETECTED RMS, over the ${kept} seeds in view. The table detects within half the source separation (≤ ${DATA.meta.detect_cap_deg}°), not this ${thr.toFixed(1)}° threshold, so they differ when the two cut-offs do.`)
+  } : { lvl: "ok", name: "Agreement with published table", body: `Every statistic recomputed over the ${kept} seeds in view lands within 25% of its published counterpart.` });
 
   return out;
 }
@@ -602,16 +646,29 @@ function renderChecks(list) {
     <div class="check ${c.lvl}">
       <div class="stripe"></div>
       <div>
-        <h3>${c.name} <span class="pill">${c.lvl === "ok" ? "PASS" : c.lvl === "warn" ? "CHECK" : "FAIL"}</span></h3>
+        <h3>${c.name} <span class="pill">${c.lvl === "ok" ? "PASS" : c.lvl === "warn" ? "CHECK" : c.lvl === "na" ? "N/A" : "FAIL"}</span></h3>
         <p>${c.body}</p>
       </div>
     </div>`).join("");
   const bad = list.filter(c => c.lvl === "bad").length, warn = list.filter(c => c.lvl === "warn").length;
-  $("checkSummary").textContent = bad ? `${bad} failing, ${warn} to check`
-    : warn ? `${warn} to check, none failing` : "All checks pass";
+  const na = list.filter(c => c.lvl === "na").length;            // not judged: no data, or no like-for-like basis
+  $("checkSummary").textContent = na === list.length ? "Nothing to check"
+    : (bad ? `${bad} failing, ${warn} to check` : warn ? `${warn} to check, none failing` : "All checks pass")
+      + (na ? `, ${na} not judged` : "");
 }
 
 /* ---------- chart ---------- */
+// Text on a plate of the surface colour, placed by the context's current textAlign / textBaseline and ink
+function platedText(g, text, x, y) {
+  const w = g.measureText(text).width, h = parseFloat(g.font) * LABEL_PLATE.lineHeight, p = LABEL_PLATE.pad;
+  const x0 = g.textAlign === "right" ? x - w : g.textAlign === "center" ? x - w / 2 : x;
+  const y0 = g.textBaseline === "bottom" ? y - h : g.textBaseline === "middle" ? y - h / 2 : y;
+  const ink = g.fillStyle;
+  g.save(); g.globalAlpha = LABEL_PLATE.alpha; g.fillStyle = css("--surface");
+  g.fillRect(x0 - p, y0 - p / 2, w + 2 * p, h + p); g.restore();
+  g.fillStyle = ink; g.fillText(text, x, y);
+}
+
 function drawChart() {
   const cv = $("chart"), g = cv.getContext("2d");
   const W = cv.width, H = cv.height;
@@ -636,15 +693,15 @@ function drawChart() {
   const X = i => pl + (pr - pl) * (i / Math.max(n - 1, 1));
   const Y = v => pb - (pb - pt) * (v / ymax);
 
-  // grid + y ticks — every label names a value the chart reaches
-  const steps = 5;
+  // grid + y ticks — every label names a value the chart reaches, on round values (not fifths of the span)
+  const steps = 5, ystep = niceStep(ymax, steps), ydec = tickDecimals(ystep);
   g.font = `${11 * 2}px "IBM Plex Mono", monospace`; g.textBaseline = "middle";
-  for (let k = 0; k <= steps; k++) {
-    const v = ymax * k / steps, y = Y(v);
+  for (let k = 0; k * ystep <= ymax + 1e-9; k++) {
+    const v = k * ystep, y = Y(v);
     g.strokeStyle = k === 0 ? line : soft; g.lineWidth = k === 0 ? 2 : 1.5;
     g.beginPath(); g.moveTo(pl, y); g.lineTo(pr, y); g.stroke();
     g.fillStyle = muted; g.textAlign = "right";
-    g.fillText(v.toFixed(2), pl - 12, y);
+    g.fillText(v.toFixed(ydec), pl - 12, y);
   }
   // x ticks
   g.textAlign = "center"; g.textBaseline = "top";
@@ -689,9 +746,9 @@ function drawChart() {
     if (tl.v <= ymax) {
       g.strokeStyle = css("--bad"); g.lineWidth = 2; g.setLineDash([10, 6]);
       g.beginPath(); g.moveTo(pl, Y(tl.v)); g.lineTo(pr, Y(tl.v)); g.stroke(); g.setLineDash([]);
-      g.textBaseline = "bottom"; g.fillText(tl.label, pr - 8, Y(tl.v) - 4);
+      g.textBaseline = "bottom"; platedText(g, tl.label, pr - 8, Y(tl.v) - 4);
     } else {
-      g.textBaseline = "top"; g.fillText(`${tl.label} (above the axis)`, pr - 8, pt + 4);
+      g.textBaseline = "top"; platedText(g, `${tl.label} (above the axis)`, pr - 8, pt + 4);
     }
   }
 
@@ -743,17 +800,35 @@ function drawCdf(g, W, H, pl, pr, pt, pb, muted, line, soft) {
     g.fillStyle = muted; g.fillText(f.toFixed(2), pl - 12, y);
   }
   g.textAlign = "center"; g.textBaseline = "top";
-  for (let k = 0; k <= 5; k++) {
-    const v = xmax * k / 5, x = X(v);
+  const xstep = niceStep(xmax, 5), xdec = tickDecimals(xstep);   // round tick values, not fifths of the span
+  for (let k = 0; k * xstep <= xmax + 1e-9; k++) {
+    const v = k * xstep, x = X(v);
     g.strokeStyle = soft; g.lineWidth = 1.5;
     g.beginPath(); g.moveTo(x, pt); g.lineTo(x, pb); g.stroke();
-    g.fillStyle = muted; g.fillText(v.toFixed(2), x, pb + 12);
+    g.fillStyle = muted; g.fillText(v.toFixed(xdec), x, pb + 12);
   }
   g.fillStyle = muted; g.font = `${12 * 2}px "IBM Plex Sans", sans-serif`;
   g.fillText("|DF error|  [deg]", (pl + pr) / 2, pb + 40);
   g.save(); g.translate(26, (pt + pb) / 2); g.rotate(-Math.PI / 2);
   g.textAlign = "center"; g.textBaseline = "top";
   g.fillText("fraction of realizations at or below", 0, 0); g.restore();
+
+  // The reference lines and their labels go UNDER the curves: wherever a label sits, no curve is hidden by it
+  g.strokeStyle = css("--accent"); g.lineWidth = 2; g.setLineDash([7, 7]);
+  g.beginPath(); g.moveTo(pl, Y(0.5)); g.lineTo(pr, Y(0.5)); g.stroke(); g.setLineDash([]);
+  g.fillStyle = css("--accent"); g.font = `${11 * 2}px "IBM Plex Mono", monospace`;
+  g.textAlign = "right"; g.textBaseline = "bottom";      // the right end: the curves cross the median on the left
+  platedText(g, "median", pr - 8, Y(0.5) - 4);
+
+  // detection threshold: to its right, errors count as missed detections
+  const tl = thrLine();
+  if (tl && tl.v <= xmax) {
+    g.strokeStyle = css("--bad"); g.lineWidth = 2; g.setLineDash([10, 6]);
+    g.beginPath(); g.moveTo(X(tl.v), pt); g.lineTo(X(tl.v), pb); g.stroke(); g.setLineDash([]);
+    g.fillStyle = css("--bad"); g.font = `${11 * 2}px "IBM Plex Mono", monospace`;
+    // at the foot of the line: right of the threshold most curves have risen
+    g.textAlign = "left"; g.textBaseline = "bottom"; platedText(g, tl.label, X(tl.v) + 8, pb - 8);
+  }
 
   for (const s of [...SERIES.filter(x => x.m !== BASELINE), ...SERIES.filter(x => x.m === BASELINE)]) {
     const c = cdfOf(s.perAll.filter(isFinite));       // every error, missed or not
@@ -766,20 +841,6 @@ function drawCdf(g, W, H, pl, pr, pt, pb, muted, line, soft) {
       if (c.x[i] > xmax) break;
     }
     g.stroke();
-  }
-  g.strokeStyle = css("--accent"); g.lineWidth = 2; g.setLineDash([7, 7]);
-  g.beginPath(); g.moveTo(pl, Y(0.5)); g.lineTo(pr, Y(0.5)); g.stroke(); g.setLineDash([]);
-  g.fillStyle = css("--accent"); g.font = `${11 * 2}px "IBM Plex Mono", monospace`;
-  g.textAlign = "left"; g.textBaseline = "bottom";
-  g.fillText("median", pl + 8, Y(0.5) - 4);
-
-  // detection threshold: to its right, errors count as missed detections
-  const tl = thrLine();
-  if (tl && tl.v <= xmax) {
-    g.strokeStyle = css("--bad"); g.lineWidth = 2; g.setLineDash([10, 6]);
-    g.beginPath(); g.moveTo(X(tl.v), pt); g.lineTo(X(tl.v), pb); g.stroke(); g.setLineDash([]);
-    g.fillStyle = css("--bad"); g.font = `${11 * 2}px "IBM Plex Mono", monospace`;
-    g.textAlign = "left"; g.textBaseline = "top"; g.fillText(tl.label, X(tl.v) + 8, pt + 4);
   }
 
   if (HOVER != null && HOVER >= 0) {
@@ -841,7 +902,7 @@ function showReadout(evt) {
 
 /* ---------- table ---------- */
 function renderTable(ctx) {
-  const { n } = ctx;
+  const { kept } = ctx;
   const thr = THR();
   const f3 = v => isFinite(v) ? v.toFixed(3) : "—";
   const head = `<tr><th>Algorithm</th><th>RMS</th><th>MD</th><th>GOSPA</th></tr>`;
@@ -856,7 +917,8 @@ function renderTable(ctx) {
   tb.querySelector("thead").innerHTML = head;
   tb.querySelector("tbody").innerHTML = rows || `<tr><td colspan="4" class="empty">No algorithms selected</td></tr>`;
   const gc = DATA.meta.gospa_c_deg;
-  $("tblNote").innerHTML = `From ${n} realizations of this bench. The <b>Agreement with published table</b> check compares them with the performance tables. ` +
+  $("tblNote").innerHTML = `From the ${kept} realizations in view. The <b>Agreement with published table</b> check compares them with the performance tables. ` +
+    `<b>—</b> means no value: no source of that row was detected (MD 100 %), or MD is not counted with the threshold off. ` +
     `<b>GOSPA</b> (cut-off ${gc}°) prices both errors: a located source costs its error, a missed or spurious one ${gc}/√2°. ` +
     (thr == null
       ? `Detection threshold off: <b>RMS</b> counts every source, a missed one at up to 90°, so there is no MD.`
@@ -965,7 +1027,9 @@ function renderSeed() {
     const rec = r.methods[m], d = seedDiff(r, m);
     const st = (((DATA.errors[r.scen] || {})[r.col] || {})[m] || [])[r.i];
     const off = rec.peaks && rec.est.length ? Math.max(...rec.est.map((v, k) => Math.abs(rec.peaks[k] - v))) : null;
-    const pk = rec.peaks && rec.est.length ? rec.peaks.map((p, k) => `${p.toFixed(2)} (${rec.peak_db[k].toFixed(1)} dB)`).join(", ") : "—";
+    // a level under the chart's floor is drawn nowhere: say so instead of quoting an invisible -165 dB
+    const lvl = db => db < SPEC_DB_MIN ? `< ${SPEC_DB_MIN} dB` : `${db.toFixed(1)} dB`;   // the note says what it means
+    const pk = rec.peaks && rec.est.length ? rec.peaks.map((p, k) => `${p.toFixed(2)} (${lvl(rec.peak_db[k])})`).join(", ") : "—";
     const color = m === BASELINE ? css("--ink") : COLOR[m];
     return `<tr${rec.note ? ' class="hasnote"' : ""}><td><span class="swatch" style="display:inline-block;background:${color}"></span> ${m === BASELINE ? `<b>${m}</b>` : m}</td>
       <td class="num">${rec.est.length ? f(rec.est) : "none"}</td><td class="num">${rec.errs.map(x => x.toFixed(3)).join(", ")}</td>
@@ -976,9 +1040,9 @@ function renderSeed() {
   }).join("") || `<tr><td colspan="7" class="empty">No algorithms selected</td></tr>`;
   $("seedNote").innerHTML = `Each curve is that algorithm's own readout spectrum for this one realization, in dB relative to its maximum; estimates are read only inside the ±${r.cone_deg}° source cone. `
     + `The estimates are drawn as markers on it, and the green dashed lines are the true angles. `
-    + `<b>Nearest peak</b> is the local maximum of that curve closest to each estimate, on the algorithm's own grid, with its level re. the curve's top: 0 dB is the main peak. Every spectral method reads its estimates straight off its own grid's peaks, so <b>|est − peak|</b> is 0; anything else is explained in the note. `
+    + `<b>Nearest peak</b> is the local maximum of that curve closest to each estimate, on the algorithm's own grid, with its level re. the curve's top: 0 dB is the main peak, and a level shown as &lt; ${SPEC_DB_MIN} dB lies below the chart's floor, so that peak is not drawn. Every spectral method reads its estimates straight off its own grid's peaks, so <b>|est − peak|</b> is 0; anything else is explained in the note. `
     + (Object.keys(DATA.meta.count_refined || {}).length ? `${Object.keys(DATA.meta.count_refined).join(", ")} draw their own method's spectrum (MFOCUSS's is a few sparse atoms), `
-       + `but their markers are the estimates after the count-aware ML refinement, so <b>|est − peak|</b> is how far the refinement moved them. ` : "")
+       + `but their markers are the estimates after the count-aware ML refinement. For them <b>Nearest peak</b> is the method's own estimate the refinement started from, so <b>|est − peak|</b> is how far it moved. ` : "")
     + `For a pair, ML-2D and ML-AP have no 1-D spectrum. They show the inverse of the smallest residual power over the partner angle, which peaks at the jointly chosen pair. `
     + `<b>Error stored</b> is this page's own per-seed value from the evaluation run. ✓ means the rerun reproduced it to ${MATCH_TOL}°, `
     + `and the estimates too when the run stored them. The status line also checks that the rerun drew the stored seed's truth and SNR.`;
@@ -1082,11 +1146,18 @@ function drawSpec() {
   g.setLineDash([]);
   g.font = `${11 * 2}px "IBM Plex Mono", monospace`; g.textAlign = "left"; g.textBaseline = "top";
   // drawn again after the curves, on a plate, so a spike cannot hide the label (see below)
-  const gtLabels = () => r.gt.forEach(a => {
-    const t = `GT ${a.toFixed(2)}°`, w = g.measureText(t).width, x = X(a) + 8, y = pb - 40;
-    g.fillStyle = css("--surface"); g.fillRect(x - 4, y - 3, w + 8, 30);
-    g.fillStyle = css("--ok"); g.fillText(t, x, y);
-  });
+  // left to right; a label that would run into the previous one is stacked one line up (close sources)
+  const gtLabels = () => {
+    let prevEnd = -Infinity, row = 0;
+    [...r.gt].sort((p, q) => p - q).forEach(a => {
+      const t = `GT ${a.toFixed(2)}°`, w = g.measureText(t).width, x = X(a) + 8;
+      row = x - 4 < prevEnd ? row + 1 : 0;
+      const y = pb - 40 - row * GT_LABEL_STEP;
+      g.fillStyle = css("--surface"); g.fillRect(x - 4, y - 3, w + 8, 30);
+      g.fillStyle = css("--ok"); g.fillText(t, x, y);
+      prevEnd = x + w + 4;
+    });
+  };
 
   const names = DATA.meta.methods.filter(m => SEL.has(m) && r.methods[m]);
   const order = [...names.filter(m => m !== BASELINE), ...names.filter(m => m === BASELINE)];   // baseline on top
@@ -1159,15 +1230,20 @@ function refresh() {
   renderTable(ctx);
   renderSeed();                     // the algorithm selection applies to the inspector too
   const crlb = DATA.crlb[ctx.sc][ctx.col];
+  if (!ctx.kept || !SERIES.length) {               // nothing drawn: say why, not "ALL 0 seeds"
+    $("chartNote").innerHTML = !ctx.kept ? `No seed among the first ${ctx.n} has its SNR in the ${ctx.lo}–${ctx.hi} dB band.`
+                                         : "No algorithm is ticked.";
+    return;
+  }
   $("chartNote").innerHTML = (MODE === "cdf"
-    ? `Empirical CDF over ALL ${DATA.meta.realizations} seeds, not a sample of them: truncating a distribution would misstate its own tail. `
+    ? `Empirical CDF over ALL ${ctx.kept} seeds in view, not a sample of them: truncating a distribution would misstate its own tail. `
       + `Read it as, what fraction of realizations came in at or below this error. A curve further LEFT is better at every percentile, `
       + `which is a stronger claim than a lower RMS. Curves lying on top of one another are algorithms returning the same estimates. `
       + `The x axis stops at the 98th percentile, so gross misses sit beyond its right edge.`
     : `Each point is ONE realization, not an average over realizations. A seed draws a fresh source azimuth, a fresh SNR in U(6,30) dB and fresh noise, at a fixed 150 MHz carrier. `
       + `Where a scene holds two sources the point is their mean, which is the only averaging done. `
       + `Two algorithms whose markers land on the same value seed after seed are returning the same estimate. `
-      + `Showing ALL ${(SERIES[0] || {per: []}).per.length} seeds in the band, none truncated; the y axis is clipped at the 99th percentile so one miss cannot flatten the rest.`) +
+      + `Showing ALL ${ctx.kept} seeds in view, none truncated; the y axis is clipped at the 99th percentile so one miss cannot flatten the rest.`) +
     (THR() != null ? ` Detection threshold <b>${thrText(THR())}</b>: per-seed points average only the detected sources, and a gap is a seed where every source was missed.` : "") +
     (crlb ? ` CRLB for this cell: <b>${crlb.toFixed(2)}°</b>.` : "");
 }
@@ -1198,7 +1274,7 @@ async function boot() {
     return;
   }
   DATA.meta.methods.forEach((m, i) => COLOR[m] = METHOD_COLOR[m] || PALETTE[i % PALETTE.length]);
-  SEL = new Set(DATA.meta.methods.filter(m => !DEPLOYED_OUT.includes(m)));   // the rest: tick to show
+  SEL = new Set(DATA.meta.methods.filter(m => !DUPLICATE_ROWS.includes(m)));   // the rest: tick to show
   $("rigCarrier").textContent = (DATA.meta.carrier_mhz || "—") + " MHz";
   $("rigReal").textContent = DATA.meta.realizations;
   $("rigMeth").textContent = DATA.meta.methods.length;
@@ -1220,7 +1296,13 @@ async function boot() {
   // the browser may restore the slider after a reload, so label it from its actual value
   $("thrVal").textContent = (+$("thrDeg").value).toFixed(1);
   methodList();
-  ["selScen", "selCol"].forEach(id => $(id).addEventListener("change", refresh));
+  ["selScen", "selCol"].forEach(id => $(id).addEventListener("change", () => {
+    if (SEEDRES) {                    // the inspector held another cell's seed: drop it rather than show it here
+      SEEDRES = null; SPEC_VIEW = null;
+      $("seedStatus").innerHTML = `Cell changed: press <b>Run seed</b> to rerun seed ${$("seedNum").value} of this cell.`;
+    }
+    refresh();
+  }));
   $("rngN").addEventListener("input", e => { $("rngVal").textContent = e.target.value; refresh(); });
   const syncSnr = src => {
     let lo = +$("snrLo").value, hi = +$("snrHi").value;

@@ -11,7 +11,7 @@ bench can then be traced to the spectrum it was read from, and checked against t
 """
 import os, sys, json, time, argparse, subprocess, threading, socket
 from pathlib import Path
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 import numpy as np
 import torch
@@ -26,11 +26,14 @@ PORT = 8765
 SERVING = "seed runner on"        # a child prints this once it serves; the supervisor watches for it
 DISPLAY_GRID_DEG = np.round(np.arange(-90.0, 90.0 + 1e-9, 0.1), 1)   # one x axis for every spectrum
 DB_FLOOR = -40.0                  # spectra are clipped here [dB re. the spectrum's maximum]
-MATCH_TOL_DEG = 2e-3              # rerun vs stored error; the bench's export rounds errors to 1e-3 deg
-READOUT_DECIMALS = 4              # the seed runner reports estimates and errors to 1e-4 deg
+MATCH_TOL_DEG = 2e-3              # rerun vs stored error [deg]: float noise between runs passes, a pick that moved
+                                  # one grid step (>= 0.0625 deg) does not
+READOUT_DECIMALS = 9              # estimates, errors, truth and SNR go out to 1e-9: the page rounds them ONCE, for
+                                  # display (at 4 decimals here and 3 there, equal values printed differently)
 VERIFY_SEEDS = 20                 # seeds per cell in --verify: the first ones, where replay is cheapest
 RESID_FLOOR = 1e-12               # relative floor on the joint-ML residual power (a noiseless pair is 0)
-FALLBACK_STEPS = 2                # an estimate further than this many grid steps from a local maximum
+FALLBACK_STEPS = 0.5              # an estimate further than this many grid steps from a local maximum gets a note:
+                                  # the page promises |est - peak| = 0 for a spectral readout, unless a note says why
 FALLBACK_NOTE = ("an estimate is not on a local maximum: the picker's fallback when the spectrum "
                  "has fewer separated peaks than sources")
 SHORT_NOTE = ("returned {n} of {M} angles: its spectrum has fewer separated peaks than sources, "
@@ -55,10 +58,16 @@ COUNT_REFINE_NOTE = ("ML-refined from {base}'s {k} peak{s} (joint ML, each angle
                      "the refinement moved")
 LITE_NOTE = ("MAP of the network's own estimate (the prior) and the ML likelihood; "
              "the curve is that likelihood")
+BELOW_FLOOR_NOTE = ("{k} of its nearest peaks lie{s} below the chart's {floor:g} dB floor (a weak atom of a sparse "
+                    "spectrum, still read out), so the chart does not draw {it}")
 GPU_LOST_EXIT = 75                # a serving child lost the GPU: the supervisor restarts it
 GPU_WAIT_EXIT = 76                # a child found no usable GPU at startup: retried up to GPU_WAIT_TRIES times
 GPU_WAIT_TRIES = 6                # with RESTART_DELAY_S, about a minute for the driver to come back
 RESTART_DELAY_S = 5.0             # lets the driver finish recovering from a GPU reset before the next child
+REQUEST_TIMEOUT_S = 10.0          # a connection that sends no request in this long is dropped, with its thread.
+                                  # Until 2026-11-21 the runner served one CONNECTION at a time, and a browser's idle
+                                  # preconnect socket held it forever: every later request queued behind it.
+                                  # Connections now get a thread each; reruns still run one at a time (RUN_LOCK).
 GPU_LOST_NOTE = ("this runner's GPU context died (e.g. a Windows GPU reset), so it is restarting itself: "
                  "press Run seed again in about 15 s")
 CPU_NOTE = ("on CPU, float32 flips SubspaceNet spectrum near-ties by one grid step vs the GPU-made "
@@ -339,19 +348,34 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
             g, p = spec[m]
             rec["spec"] = to_display_db(g, p)
             pk = nearest_peaks(g, p, e)
-            rec["peaks"] = [round(a, 4) for a, _ in pk]
+            # A refined row draws its method's spectrum, and its estimates moved off it: its "peak" is the method's
+            # own estimate the refinement started from (each sits on a peak of that spectrum), so |est - peak| is the
+            # move. The nearest peak to the moved estimate could be any bump, e.g. a -165 dB atom.
+            start = cbase or (E.COUNT_REFINED["DU-MFOCUSS" if took_du else "MFOCUSS"] if m == "DU-MFOCUSS-guarded" else None)
+            b = np.sort(np.atleast_1d(est[start]).astype(float)) if start else np.array([])
+            if len(b):
+                bp = nearest_peaks(g, p, b)
+                # the k-th start ends as the k-th estimate (both sorted); a start the projection added has none
+                pk = ([bp[k] for k in np.argsort(np.argsort(e))] if len(b) == len(e)
+                      else [bp[int(np.argmin(np.abs(b - v)))] for v in e])
+            rec["peaks"] = [round(a, READOUT_DECIMALS) for a, _ in pk]
             rec["peak_db"] = [round(db, 2) for _, db in pk]
+            low = sum(db < DB_FLOOR for _, db in pk)
+            if low:
+                notes.append(BELOW_FLOOR_NOTE.format(k=low, s="s" if low == 1 else "", floor=DB_FLOOR,
+                                                     it="it" if low == 1 else "them"))
             step = float(np.median(np.diff(np.sort(g))))
             # off a peak of its own spectrum: the picker's fallback (or AP's stop). A refined row's
             # kept estimates sit on its BASE method's spectrum, not on the beamscan drawn for it. A
             # count-refined row (and the guard keeping one) is off its method's peaks by the refinement.
-            if (not (base and refine_deg) and not cbase and m != "DU-MFOCUSS-guarded" and len(e)
+            # DoAFormer-Lite's MAP estimate is off the likelihood's peak by design: LITE_NOTE already says so
+            if (not (base and refine_deg) and not cbase and m not in ("DU-MFOCUSS-guarded", "DoAFormer-Lite") and len(e)
                     and max(abs(a - v) for (a, _), v in zip(pk, e)) > FALLBACK_STEPS * step):
                 notes.append(AP_NOTE if m == "ML-AP (alt. proj.)" else FALLBACK_NOTE)
         notes = [n_ for n_ in notes if n_]
         rec["note"] = "; ".join(notes)
         methods[m] = rec
-    return {"gt": [round(float(v), 4) for v in gt], "snr_db": round(float(snr_db), 2), "M": M,
+    return {"gt": [round(float(v), READOUT_DECIMALS) for v in gt], "snr_db": round(float(snr_db), READOUT_DECIMALS), "M": M,
             "grid": DISPLAY_GRID_DEG.tolist(), "cone_deg": float(E.FRONT[1]), "methods": methods}
 
 
@@ -422,8 +446,11 @@ def verify(cells, n_seeds, traces=TRACES):
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = REQUEST_TIMEOUT_S   # socket timeout while reading the request and writing the reply, not on run_seed
+
     def _send(self, code, body, ctype="application/json"):
         b = body if isinstance(body, bytes) else body.encode("utf-8")
+        self.replied = True                  # from here on a failure cannot be reported: the status line is out
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(b)))
@@ -433,19 +460,27 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urlparse(self.path)
+        self.replied = False
         try:
-            if u.path == "/api/ping":
-                self._send(200, json.dumps({"ok": True, "realizations": E.N}))
+            if u.path == "/api/ping":           # busy: a rerun holds RUN_LOCK (ping does not wait for it)
+                self._send(200, json.dumps({"ok": True, "realizations": E.N, "busy": RUN_LOCK.locked()}))
             elif u.path == "/api/seed":
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
-                self._send(200, json.dumps(run_seed(q["scen"], q["col"], int(q["i"]),
-                                                    float(q.get("refine", E.REFINE_DEG)))))
+                with RUN_LOCK:
+                    res = run_seed(q["scen"], q["col"], int(q["i"]), float(q.get("refine", E.REFINE_DEG)))
+                self._send(200, json.dumps(res))
             elif u.path in ("/", "/index.html"):
                 self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             else:
                 self._send(404, json.dumps({"error": "not found"}))
         except Exception as ex:                                  # report it to the page, keep serving
-            if not gpu_lost():
+            if self.replied:                                     # the reply itself failed (client gone, timeout):
+                self.log_error("reply failed: %r", ex)           # a 500 now would land inside the half-sent body
+                self.close_connection = True
+                return
+            with RUN_LOCK:                                       # its CUDA probe must not overlap a rerun
+                lost = gpu_lost()
+            if not lost:
                 self._send(500, json.dumps({"error": f"{type(ex).__name__}: {ex}"}))
                 return
             try:
@@ -457,7 +492,10 @@ class Handler(BaseHTTPRequestHandler):
         print(f"[seed-runner] {fmt % a}", flush=True)
 
 
-class Server(HTTPServer):
+RUN_LOCK = threading.Lock()       # one rerun at a time: the models and the GPU are shared by every connection
+
+
+class Server(ThreadingHTTPServer):        # a thread per connection, so an idle one blocks no other
     allow_reuse_address = os.name != "nt"   # on Windows SO_REUSEADDR lets a 2nd runner bind a busy port
 
 

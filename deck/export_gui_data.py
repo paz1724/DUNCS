@@ -16,6 +16,9 @@ RES = Path(r"C:/GitHub/DUNCS/data/simulations/results")
 NPZ = Path(sys.argv[1]) if len(sys.argv) > 1 else RES / "eval_150_traces.npz"
 TABLE = NPZ.with_name(NPZ.name.replace("_traces.npz", ".json"))     # the table OF THAT SAME run
 OUT = Path(r"C:/GitHub/DUNCS/deck/gui/doa_verify_data.json")
+# Errors, estimates, azimuths and SNRs leave at 1e-6. At 1e-3 a 10.0000958-deg error became 10.000 and passed the
+# page's e <= 10 detection test, and rounded azimuths moved the tables' rule (GUI check, 2026-11-21).
+EXPORT_DECIMALS = 6
 
 SCEN = ["single", "reuse15", "reuse25", "multipath15", "multipath25"]
 COLS = ["Synth-to-Synth", "Synth-to-Sim", "Sim-to-Sim"]
@@ -52,7 +55,7 @@ def main():
                     if a.ndim == 1:
                         a = a[:, None]
                     nreal = max(nreal, a.shape[0])
-                    out["errors"][sc][c][lab.get(m, m)] = [[round(float(x), 3) for x in row] for row in a]
+                    out["errors"][sc][c][lab.get(m, m)] = [[round(float(x), EXPORT_DECIMALS) for x in row] for row in a]
                 # Published value for THIS method. It used to sit after the az/snr loop below, so it
                 # ran once with the loop's last `m`: only DU-MFOCUSS-guarded ever got a published
                 # entry, and the GUI's table comparison silently checked one method of ten.
@@ -62,15 +65,15 @@ def main():
                 ke = f"{sc}__{c}____est__{m}"             # per-seed estimates, NaN-padded (deck/eval_150.py)
                 if ke in d.files:
                     out.setdefault("est", {}).setdefault(sc, {}).setdefault(c, {})[lab.get(m, m)] = [
-                        [None if not np.isfinite(v) else round(float(v), 3) for v in row]
+                        [None if not np.isfinite(v) else round(float(v), EXPORT_DECIMALS) for v in row]
                         for row in np.atleast_2d(np.asarray(d[ke], float))]
             for mk, field in (("__az", "az"), ("__snr", "snr")):
                 kk = f"{sc}__{c}__{mk}"
                 if kk in d.files:
                     v = np.asarray(d[kk], float)
                     out.setdefault(field, {}).setdefault(sc, {})[c] = (
-                        [[round(float(x), 2) for x in row] for row in v] if v.ndim > 1
-                        else [round(float(x), 2) for x in v])
+                        [[round(float(x), EXPORT_DECIMALS) for x in row] for row in v] if v.ndim > 1
+                        else [round(float(x), EXPORT_DECIMALS) for x in v])
     out["meta"] = {"realizations": nreal, "scenarios": SCEN, "columns": COLS,
                    "methods": [lab.get(m, m) for m in METHODS if lab.get(m, m) in out["errors"]["single"][COLS[0]]],
                    "table_realizations": table["meta"].get("N"),

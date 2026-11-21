@@ -11,10 +11,10 @@ reports for DU-MFOCUSS (raw and refined) on each scene type the bench scores (si
 multipath15/25), as the ratio of RMS GOSPA to MFOCUSS's on the same scenes. It minimizes the mean ratio,
 plus the largest ratio's excess over 1 (a type and row where it would lose to MFOCUSS).
 
-The search starts from zero coefficients (MFOCUSS), or from the previous DU's coefficients re-expressed on
-the new anchor when those already beat MFOCUSS on the training scenes. A generation's best is kept only if,
-on the VALIDATION scenes, it is no worse than MFOCUSS on every type and row, and better than the current pick
-on the objective. Zero coefficients (MFOCUSS) always qualify, so the trained network is never worse than
+The search starts from zero coefficients (MFOCUSS), or from an earlier DU's coefficients (re-expressed on
+the anchor when they multiplied another lambda), whichever scores best on the training scenes, if below MFOCUSS. A generation's best (and the start itself) is kept
+only if, on the VALIDATION scenes, it is no worse than MFOCUSS on every type and row, and better than the current
+pick on the objective. Zero coefficients (MFOCUSS) always qualify, so the trained network is never worse than
 MFOCUSS on any validation type.
 
 Scenes are retrain_150's (same generator, seeds, mix and training size), so DU sees what the other learned
@@ -42,12 +42,16 @@ N_TR, N_VA = (400, 300) if SMOKE else (5000, 3000)        # retrain_150's traini
 TR_SEED, VA_SEED = 101, 202                                # retrain_150's seeds
 SINGLE_FRAC, COH_FRAC = 0.34, 0.33                         # retrain_150's mix
 TR_SUBSET = {1: 800, 2: 1200}                              # training scenes per objective call
-# The previous DU (2026-10-27) learned factors on a FIXED lambda 0.99. Re-expressed on the new anchor (a shift
-# of the constant cosine term by log(0.99 / anchor)) it is a second start, used if it beats MFOCUSS on training.
-WARM = f"data/weights/pre_anchor/du_hof_150MHz_{TAG}.json"
-WARM_LAMBDA = 0.99                                         # the lambda those factors multiplied
-WARM_ANCHOR = {1: 0.01, 2: None}                           # the anchor they are shifted to: the Lambda stage's
-                                                           # usual pick on one source; None = the pair lambda
+# Earlier DUs as further starts, each used if it beats MFOCUSS and the other starts on training:
+# (weights, the lambda their factors multiplied; None = this anchor, no shift).
+#   2026-10-27: factors on a FIXED lambda 0.99, re-expressed on the anchor (the constant cosine term shifted by
+#               log(0.99 / anchor)).
+#   2026-11-19: factors on this anchor, trained against the ML refinement before it moved onto Hof's ML grid and
+#               spacing (2026-11-20).
+WARM = [(f"data/weights/pre_anchor/du_hof_150MHz_{TAG}.json", 0.99),
+        (f"data/weights/pre_hofgrid/du_hof_150MHz_{TAG}.json", None)]
+WARM_ANCHOR = {1: 0.01, 2: None}                           # the anchor a fixed-lambda DU is shifted to: the Lambda
+                                                           # stage's usual pick on one source; None = the pair lambda
 GENERATIONS = 2 if SMOKE else 60
 VAL_EVERY = 1 if SMOKE else 5                              # validate the running best this often
 SIGMA0 = 1.0                                               # initial CMA-ES step, in log-factor units
@@ -179,7 +183,9 @@ def main():
     print(f"DU-MFOCUSS | domain={TAG} | {len(TR)} train / {len(VA)} val | workers={WORKERS} | "
           f"MFOCUSS pair lambda {E.PAIR_LAMBDA:g}", flush=True)
     du = DUHofMFOCUSS(E.mfocuss_hof(), n_basis=N_BASIS)
-    log = {"domain": TAG, "n_basis": N_BASIS, "pair_lambda": E.PAIR_LAMBDA, "rows": list(ROWS), "regimes": {}}
+    log = {"domain": TAG, "n_basis": N_BASIS, "pair_lambda": E.PAIR_LAMBDA, "rows": list(ROWS), "regimes": {},
+           "ml_refine": {"grid_step_deg": round(float(E.MG[1] - E.MG[0]), 6),     # what the refined row's score ran on
+                         "min_peak_sep_deg": E.ML_MIN_PEAK_SEP_DEG}}
     with Pool(WORKERS, initializer=_init_worker) as pool:
         for M in du.REGIMES:
             tr = [s for s in TR if (len(s[1]) == 1) == (M == 1)][: TR_SUBSET[M]]
@@ -189,17 +195,28 @@ def main():
             print(f"M={M}: MFOCUSS (theta=0) train " + " ".join(f"{k}/{r} {v:.3f}" for (k, r), v in base_tr.items())
                   + " | val " + " ".join(f"{k}/{r} {v:.3f}" for (k, r), v in base_va.items()), flush=True)
             start, start_f, start_name = zero, 1.0, "MFOCUSS (theta = 0)"
-            if os.path.exists(WARM):
-                warm = np.asarray(json.load(open(WARM))["theta"][str(M)], float).copy()
-                warm[0, 0] += np.log(WARM_LAMBDA / (WARM_ANCHOR[M] or E.PAIR_LAMBDA))
-                warm_f = objective(rms_by_kind(pool, warm.ravel(), tr, WORKERS), base_tr)[0]
-                print(f"M={M}: previous DU re-anchored: train objective {warm_f:.4f}", flush=True)
-                if warm_f < start_f:
-                    start, start_f, start_name = warm.ravel(), warm_f, "previous DU, re-anchored"
+            warm_f = {}
+            for path, lam in WARM:
+                if not os.path.exists(path):
+                    continue
+                warm = np.asarray(json.load(open(path))["theta"][str(M)], float).copy()
+                if lam is not None:
+                    warm[0, 0] += np.log(lam / (WARM_ANCHOR[M] or E.PAIR_LAMBDA))
+                name = f"previous DU ({path.split('/')[-2]}{', re-anchored' if lam is not None else ''})"
+                warm_f[name] = objective(rms_by_kind(pool, warm.ravel(), tr, WORKERS), base_tr)[0]
+                print(f"M={M}: {name}: train objective {warm_f[name]:.4f}", flush=True)
+                if warm_f[name] < start_f:
+                    start, start_f, start_name = warm.ravel(), warm_f[name], name
             es = CMAES(start, SIGMA0, seed=1000 + M)
             best = {"f": 1.0, "theta": zero.copy(), "ratios": np.ones(len(base_va)), "gen": 0}
+            # The start's own validation: a warm start is a candidate pick like any generation's best
+            start_val, start_ratios = objective(rms_by_kind(pool, start, va, WORKERS), base_va)
+            if np.all(start_ratios <= 1.0) and start_val < best["f"]:
+                best = {"f": start_val, "theta": start.copy(), "ratios": start_ratios, "gen": 0}
             gen_best, gen_best_f = start.copy(), start_f
-            hist = [{"gen": 0, "train": start_f, "val": 1.0, "sigma": SIGMA0, "start": start_name}]
+            hist = [{"gen": 0, "train": start_f, "val": start_val, "val_ratios": start_ratios.tolist(),
+                     "val_ok": bool(np.all(start_ratios <= 1.0)), "val_measured": True,
+                     "sigma": SIGMA0, "start": start_name, "warm_train": warm_f}]
             for gen in range(1, GENERATIONS + 1):
                 X = es.ask()
                 f = np.array([objective(rms_by_kind(pool, x, tr, WORKERS), base_tr)[0] for x in X])

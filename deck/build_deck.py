@@ -6002,15 +6002,17 @@ def add_mf_pair_lambda_slide():
     meta, mean, dev = sc["meta"], sc["mean"], sc["cells"]
     lam, old = meta["chosen"], meta["previous"]
     cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
-    pre, now = _run_cells(_E150_PRE_ANCHOR), _E150_CELLS
+    # this round's own final run (before the ML-grid change of 2026-11-20): later rounds do not rewrite its numbers
+    rnd = _E150_PRE_HOFGRID if _E150_PRE_HOFGRID.exists() else None
+    pre, now = _run_cells(_E150_PRE_ANCHOR), _run_cells(rnd)
     mp = [s_ for s_ in _E150_PAIRS if s_.startswith("multipath")]
     c0 = _E150_C0
     gm = lambda cells, s_, m: f"{cells[f'{s_}|{c0}|{m}'][4]:.2f}° ({cells[f'{s_}|{c0}|{m}'][1]:.0f} %)"
     words = lambda a, b, run=None: [_pair_word(s_, c_, a, b, run) for s_ in mp for c_ in cols]
     pre_raw = words("MFOCUSS (Hof raw)", "MUSIC (Hof raw)", _E150_PRE_ANCHOR)
     pre_ref = words("MFOCUSS", "MUSIC (classical)", _E150_PRE_ANCHOR)
-    now_raw = words("MFOCUSS (Hof raw)", "MUSIC (Hof raw)")
-    now_ref = words("MFOCUSS", "MUSIC (classical)")
+    now_raw = words("MFOCUSS (Hof raw)", "MUSIC (Hof raw)", rnd)
+    now_ref = words("MFOCUSS", "MUSIC (classical)", rnd)
     du_lam = min(min(_json.loads(p_.read_text(encoding="utf-8"))["regimes"]["2"]["lambda"])
                  for p_ in _DU_LOGS_PRE_ANCHOR.values() if p_.exists()) if any(
         p_.exists() for p_ in _DU_LOGS_PRE_ANCHOR.values()) else None
@@ -6077,19 +6079,24 @@ def add_du_anchor_slide():
     scens = tuple(_E150_SOURCES)
     tally = lambda a, b, run=None: [_pair_word(s_, c_, a, b, run) for s_ in scens for c_ in cols]
     pre_main = tally("DU-MFOCUSS", "MFOCUSS", _E150_PRE_ANCHOR)
-    now_main = tally("DU-MFOCUSS", "MFOCUSS")
-    now_raw = tally("DU-MFOCUSS (raw)", "MFOCUSS (Hof raw)")
-    cmp_ = [(_E150_CELLS[f"{s_}|{c_}|{a}"][4], _E150_CELLS[f"{s_}|{c_}|{b}"][4]) for s_ in scens for c_ in cols
+    # This round's own final run and DU logs (before the ML-grid change of 2026-11-20), so later rounds do not
+    # rewrite its numbers; today's if that backup is missing
+    rnd = _E150_PRE_HOFGRID if _E150_PRE_HOFGRID.exists() else None
+    cells = _run_cells(rnd)
+    now_main = tally("DU-MFOCUSS", "MFOCUSS", rnd)
+    now_raw = tally("DU-MFOCUSS (raw)", "MFOCUSS (Hof raw)", rnd)
+    cmp_ = [(cells[f"{s_}|{c_}|{a}"][4], cells[f"{s_}|{c_}|{b}"][4]) for s_ in scens for c_ in cols
             for a, b in (("DU-MFOCUSS", "MFOCUSS"), ("DU-MFOCUSS (raw)", "MFOCUSS (Hof raw)"))]
     n_le = sum(d <= m for d, m in cmp_)               # pooled GOSPA, DU at or below MFOCUSS
-    logs = {d: _du_log(d) for d in ("synth", "datasim")}
+    logs = {d: (_json.loads(p_.read_text(encoding="utf-8")) if p_.exists() else _du_log(d))
+            for d, p_ in _DU_LOGS_PRE_HOFGRID.items()}
     val = " ".join(f"{d}: one source (own output) {lg['regimes']['1']['best_val_ratios']['single/raw']:.2f}, "
                    f"pairs (worst type and row) {max(lg['regimes']['2']['best_val_ratios'].values()):.2f}."
                    for d, lg in logs.items() if lg and "best_val_ratios" in lg["regimes"].get("2", {}))
     hp = _hof_parity()
     du0 = hp["methods"].get("DU-MFOCUSS (untrained)") if hp else None
     eq = {k: _json.loads(p_.read_text(encoding="utf-8")) for k, p_ in _DU_EQUIV.items() if p_.exists()}
-    single = _E150_CELLS[f"single|{c0}|MFOCUSS"][4]
+    single = cells[f"single|{c0}|MFOCUSS"][4]
     agents = []
     if "python" in eq:
         e = eq["python"]
@@ -6156,7 +6163,8 @@ def add_ml_hof_grid_slide():
     move = lambda a, b: "; ".join(f"{lab.get(r, r)} {mg[r][a]:.2f} → {mg[r][b]:.2f}°" for r in mg)
     adopted = h["adopted"]
     pre = _refined_eq_ml(_E150_PRE_HOFGRID.with_name("eval_150_pre_hofgrid_traces.npz"))
-    now = _refined_eq_ml()
+    now = _refined_eq_ml(_E150_PRE_DURETRAIN.with_name("eval_150_pre_duretrain_traces.npz")
+                         if _E150_PRE_DURETRAIN.exists() else None)       # this round's own run (before DU's retrain)
     nb = sum(h["not_bench"].values())
     ref = _json.loads(_ML_HOF_REF.read_text(encoding="utf-8")) if _ML_HOF_REF.exists() else None
     return _journey_slide(
@@ -6179,8 +6187,8 @@ def add_ml_hof_grid_slide():
              COL_WARN, 0.5),
             ("④ Fix 2 — space peaks, as findpeaks does",
              f"An angle too close moves to the largest PEAK of its criterion outside the band; ML-2D keeps only peaks of the "
-             f"joint criterion. Pairs at {sep + 0.1:g}° now: {edge('now'):,}; within {sep:g}°: {close('now', ours)}. "
-             f"Mean pair GOSPA, {h['cells']} cells × {h['scenes_per_cell']} scenes, before → now: {move('before', adopted)}."
+             f"joint criterion. Pairs at {sep + 0.1:g}° after it: {edge('now'):,}; within {sep:g}°: {close('now', ours)}. "
+             f"Mean pair GOSPA, {h['cells']} cells × {h['scenes_per_cell']} scenes, before → after: {move('before', adopted)}."
              + ("" if nb == 0 else f" [{nb} scenes differ from the bench]"),
              THEMES["Results"][1], 0.62),
             ("⑤ Considered — findpeaks' edge rule",
@@ -6195,6 +6203,186 @@ def add_ml_hof_grid_slide():
             ("⑦ Checked — Hof's MATLAB, then a verifier",
              (" ".join(ref["summary"]) if ref else "[the MATLAB reference agent's ml_hof_grid_refcheck.json]"),
              COL_OK, 0.5),
+        ])
+
+_E150_PRE_DURETRAIN = _E150.with_name("eval_150_pre_duretrain.json")   # after the grid change, before DU's retrain
+_DU_LOGS_PRE_HOFGRID = {d: Path(rf"C:/GitHub/DUNCS/data/weights/pre_hofgrid/du_hof_150MHz_{d}_log.json")
+                        for d in ("synth", "datasim")}         # the 2026-11-19 DU, trained on the 0.2-deg refinement
+_DU_RETRAIN_REF = _E150.with_name("du_retrain_refcheck.json")   # the reference and verifier agents' verdicts
+_run_word_cache = {}
+
+
+def _run_word(scen, col, m, old, new=None):
+    """'beats', 'trails' or 'ties with': row m in run `new` (default: today's) against the same row in run `old`, on
+    GOSPA, by _pair_word's paired bootstrap. Every run draws the same seeds, so scene i is the same scene in both."""
+    new = _E150 if new is None else new
+    key = (scen, col, m, old, new)
+    if key not in _run_word_cache:
+        import numpy as _np
+        here = str(Path(__file__).resolve().parent)
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        from doa_scenes import gospa_sets
+        ck = col.replace("→", "-to-")
+        tr = [_np.load(r.with_name(r.stem + "_traces.npz")) for r in (old, new)]
+        gt = tr[1][f"{scen}__{ck}____az"]
+        if not _np.array_equal(tr[0][f"{scen}__{ck}____az"], gt):
+            raise ValueError(f"{old.name} and {new.name} hold different {scen}|{col} scenes")
+        g = [_np.array([gospa_sets(e[_np.isfinite(e)], t) for e, t in zip(z[f"{scen}__{ck}____est__{m}"], gt)])
+             for z in tr]
+        idx = _np.random.default_rng(_BOOT_SEED).integers(0, len(gt), (_BOOT, len(gt)))
+        rms = lambda v: _np.sqrt(_np.mean(v ** 2, axis=-1))
+        lo, hi = _np.percentile(rms(g[1][idx]) - rms(g[0][idx]), _BOOT_CI)
+        _run_word_cache[key] = "beats" if hi < 0 else ("trails" if lo > 0 else "ties with")
+    return _run_word_cache[key]
+
+
+def _du_start_val(reg):
+    """The start's validation objective in a training run, or None. Logged since 2026-11-21 (val_measured); before
+    that, the first validation run while the search's best was still its start (equal training objective)."""
+    h = reg["history"]
+    if h[0].get("val_measured"):
+        return h[0]["val"]
+    return next((x["val"] for x in h[1:] if "val" in x and x["train"] == h[0]["train"]), None)
+
+
+def _trend_col(before, after):
+    """A card's colour for a before → after bootstrap tally (_pair_word results): green when it gained beats or
+    shed trails and lost nothing, amber when it lost beats or gained trails and won nothing, grey otherwise."""
+    b0, t0, b1, t1 = before.count("beats"), before.count("trails"), after.count("beats"), after.count("trails")
+    if (b1, t1) == (b0, t0):
+        return COL_SUB
+    if b1 >= b0 and t1 <= t0:
+        return COL_OK
+    if b1 <= b0 and t1 >= t0:
+        return COL_WARN
+    return COL_SUB
+
+
+def add_du_retrain_slide():
+    """2026-11-21: DU-MFOCUSS retrained against the ML refinement on Hof's grid and spacing (the slide before)."""
+    import numpy as _np
+    title = "DU-MFOCUSS retrained on Hof's ML grid and spacing"
+    logs = {d: _du_log(d) for d in ("synth", "datasim")}
+    w_new = {d: Path(rf"C:/GitHub/DUNCS/data/weights/du_hof_150MHz_{d}.json") for d in logs}
+    w_old = {d: p_.with_name(p_.name.replace("_log.json", ".json")) for d, p_ in _DU_LOGS_PRE_HOFGRID.items()}
+    if not (_E150_PRE_DURETRAIN.exists() and _E150_PRE_HOFGRID.exists() and all(logs.values())
+            and all(p_.exists() for p_ in (*w_new.values(), *w_old.values()))
+            and all(lg.get("ml_refine") for lg in logs.values())):
+        return _journey_slide(title, "DUNCS", "[run python deck/train_du_hof.py and --datasim, then eval_150.py --add / --add-count]", [])
+    cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
+    scens = tuple(_E150_SOURCES)
+    du, mf = "DU-MFOCUSS", "MFOCUSS"
+    vs_self = lambda new=None: [_run_word(s_, c_, du, _E150_PRE_HOFGRID, new) for s_ in scens for c_ in cols]
+    vs_mf = lambda a, b, run=None: [_pair_word(s_, c_, a, b, run) for s_ in scens for c_ in cols]
+    # the cells' own precision: the json rounds each cell to 2 decimals
+    mean_pair = lambda run=None: sum(_run_cells(run)[f"{s_}|{c_}|{du}"][4] for s_ in _E150_PAIRS for c_ in cols) / (len(_E150_PAIRS) * len(cols))
+    theta = lambda p_: _json.loads(p_.read_text(encoding="utf-8"))["theta"]
+    regs = (("1", "one source"), ("2", "pairs"))
+    kept = {d: all(_np.array_equal(theta(w_new[d])[M], theta(w_old[d])[M]) for M, _ in regs) for d in logs}
+    num = lambda v: "n/a" if v is None else f"{v:.3f}"
+    val = "; ".join(
+        f"{d}: " + ", ".join(f"{name} {num(_du_start_val(logs[d]['regimes'][M]))} → {logs[d]['regimes'][M]['best_val_objective']:.3f}"
+                             for M, name in regs)
+        + (" (no candidate beat them: the factors stay)" if kept[d] else "")
+        for d in logs)
+    starts = {d: logs[d]["regimes"]["2"]["history"][0] for d in logs}
+    began = {logs[d]["regimes"][M]["history"][0]["start"] for d in logs for M, _ in regs}
+    began = ("the 2026-11-19 DU in every regime" if began == {"previous DU (pre_hofgrid)"}
+             else "per regime: " + ", ".join(sorted(began)))
+    self_pre, self_now = vs_self(_E150_PRE_DURETRAIN), vs_self()
+    mf_pre, mf_now = vs_mf(du, mf, _E150_PRE_DURETRAIN), vs_mf(du, mf)
+    raw_pre, raw_now = vs_mf(du + " (raw)", mf + " (Hof raw)", _E150_PRE_DURETRAIN), vs_mf(du + " (raw)", mf + " (Hof raw)")
+    # multipath: DU's own output against every row that ends in the ML refinement, and the joint-ML optimum itself
+    mp = [s_ for s_ in scens if s_.startswith("multipath")]
+    refined_rows = [*_E150_LABEL, "ML-2D (joint)"]
+    lead = sum(_E150_CELLS[f"{s_}|{c_}|{du} (raw)"][4] < min(_E150_CELLS[f"{s_}|{c_}|{r}"][4] for r in refined_rows)
+               for s_ in mp for c_ in cols)
+    cl = cols[-1]
+    mp_txt = "; ".join(f"{_SCEN_LAB[s_]} {_E150_CELLS[f'{s_}|{cl}|{du} (raw)'][4]:.2f}, "
+                       f"{_E150_CELLS[f'{s_}|{cl}|{du}'][4]:.2f} and {_E150_CELLS[f'{s_}|{cl}|ML-2D (joint)'][4]:.2f}°" for s_ in mp)
+    ref = _json.loads(_DU_RETRAIN_REF.read_text(encoding="utf-8")) if _DU_RETRAIN_REF.exists() else None
+    mr = logs["synth"]["ml_refine"]
+    return _journey_slide(
+        title, "DUNCS",
+        "DU-MFOCUSS's training scores its refined row, and that row moved onto Hof's ML grid and spacing (the slide before). "
+        "Its factors had been fitted to the old refinement. Retrained on the new one, from its own 2026-11-19 factors.",
+        [
+            ("① Symptom — fitted to the old refinement",
+             f"After the grid change, DU-MFOCUSS + ML refine against its own 2026-11-19 run, paired bootstrap over "
+             f"{len(scens) * len(cols)} cells: {_words_txt(self_pre)}. "
+             f"Mean pair GOSPA, {len(_E150_PAIRS) * len(cols)} cells: {mean_pair(_E150_PRE_HOFGRID):.2f} → {mean_pair(_E150_PRE_DURETRAIN):.2f}°.",
+             COL_WARN, 0.5),
+            ("② Fix — retrain on today's refinement",
+             f"Same objective and pick rule: never lose a validation type to MFOCUSS. The refined row it scores now runs Hof's "
+             f"{mr['grid_step_deg']:g}° grid and {mr['min_peak_sep_deg']:g}° spacing. It starts from the best of MFOCUSS, the "
+             f"2026-10-27 DU and the 2026-11-19 DU: {began} ("
+             + ", ".join(f"{d} pairs {starts[d]['train']:.3f}" for d in logs) + ", training objective, MFOCUSS = 1).",
+             THEMES["DUNCS"][1], 0.55),
+            ("③ Validation — on today's refinement",
+             f"Objective (mean GOSPA ratio to MFOCUSS, MFOCUSS = 1), 2026-11-19 factors → picked: {val}.",
+             THEMES["DUNCS"][1], 0.5),
+            ("④ Effect — against its 2026-11-19 run",
+             f"DU-MFOCUSS + ML refine vs its 2026-11-19 run: {_words_txt(self_now)} (before the retrain: "
+             f"{_words_txt(self_pre)}). Mean pair GOSPA: {mean_pair(_E150_PRE_HOFGRID):.2f} (11-19) → "
+             f"{mean_pair(_E150_PRE_DURETRAIN):.2f} (grid change) → {mean_pair():.2f}° (retrained).",
+             _trend_col(self_pre, self_now), 0.5),
+            ("⑤ Effect — against MFOCUSS",
+             f"Paired bootstrap, {len(scens) * len(cols)} cells, before → after the retrain. Main rows: "
+             f"{_words_txt(mf_pre)} → {_words_txt(mf_now)}. Own outputs: {_words_txt(raw_pre)} → {_words_txt(raw_now)}. "
+             "The validation gain is in DU's own output; the refined row moved within noise.",
+             _trend_col(mf_pre, mf_now), 0.5),
+            ("⑥ Found — the refinement erases DU's multipath lead",
+             f"On {lead} of {len(mp) * len(cols)} multipath cells DU's own output has a lower GOSPA than every + ML refine row and ML-2D. "
+             f"The refinement pulls it to the joint-ML optimum, which coherence biases. {cl}, DU own, + ML refine, ML-2D: "
+             f"{mp_txt}. Whether to refine DU on coherent pairs is open.",
+             COL_WARN, 0.5),
+            ("⑦ Checked — Hof's MATLAB, then a verifier",
+             (" ".join(ref["summary"] + ([ref["verifier"]] if ref.get("verifier") else [])) if ref
+              else "[the agents' du_retrain_refcheck.json]"),
+             COL_OK, 0.55),
+        ])
+
+_GUI_CHECK = _E150.with_name("gui_check.json")      # the three-agent GUI check's rounds (gui-check skill)
+
+
+def add_gui_check_slide():
+    """2026-11-21: the verification GUI checked by three agents: E (expected), R (runner), J (judge)."""
+    title = "GUI check — expected vs shown, judged by a third agent"
+    if not _GUI_CHECK.exists():
+        return _journey_slide(title, "Results", "[write data/simulations/results/gui_check.json]", [])
+    g = _json.loads(_GUI_CHECK.read_text(encoding="utf-8"))
+    r1, rl = g["rounds"][0], g["rounds"][-1]
+    st = r1["by_status"]
+    rnd = lambda r: (f"Round {r['round']}: {r['verdict']}. {r['matched']:,} of {r['keys']:,} records matched, "
+                     f"{r['mismatched']:,} mismatched, {r['one_sided']:,} one-sided; {r['rows']} table rows.")
+    return _journey_slide(
+        title, "Results",
+        "The verification GUI recomputes every statistic from the per-seed results. Three agents checked it before the commit: "
+        "E derived what it should show, R used it as a user does, and J compared the two, row by row.",
+        [
+            ("① Method — three independent agents",
+             "E: the expected values, from the bench's traces and scorer, never opening the GUI. R: the GUI in its own headless "
+             f"Chrome, {g['states']} states and {g['seed_runs']} seed reruns, plus a sanity review. J: joins both records, finds each cause.",
+             THEMES["Results"][1], 0.5),
+            ("② Round 1 — what the GUI got wrong",
+             rnd(r1) + f" {st.get('fixed', 0)} fixed, {st.get('contract', 0)} contract gaps, {st.get('design', 0)} design "
+             f"questions, {st.get('not changed', 0)} kept with a reason, {st.get('none', 0)} needing nothing. Core numbers held: "
+             f"{r1['table_matched']:,} of {r1['table_values']:,} table values; {r1['published_differ']} published cell differed, "
+             f"through {r1['published_differ_cause']}.",
+             COL_WARN, 0.55),
+            ("③ Fixed in the GUI",
+             (lambda t: t[:1].upper() + t[1:])("; ".join(g["fixed"])) + ".",
+             THEMES["Results"][1], 0.62),
+            ("④ Found on the way",
+             " ".join(g["found_outside"]),
+             COL_WARN, 0.62),
+            ("⑤ " + ("Round " + str(rl["round"]) + " — the fixed GUI" if len(g["rounds"]) > 1 else "Round 2 — pending"),
+             rnd(rl) if len(g["rounds"]) > 1 else "[round 2 not run yet]",
+             COL_OK if rl["verdict"] == "PASS" and len(g["rounds"]) > 1 else COL_WARN, 0.45),
+            ("⑥ Open — for a decision",
+             " ".join(g["open"]),
+             COL_SUB, 0.55),
         ])
 
 _BATCH_ORDER = _E150.with_name("batch_order.json")              # written by deck/batch_order_check.py
@@ -8029,6 +8217,8 @@ def main():
         ("MFOCUSS vs MUSIC on multipath — pair λ below Hof's buckets", add_mf_pair_lambda_slide),
         ("DU-MFOCUSS holds MFOCUSS again — factors on MFOCUSS's own λ, p", add_du_anchor_slide),
         ("ML searches on Hof's ML grid and spacing — the + ML refine rows", add_ml_hof_grid_slide),
+        ("DU-MFOCUSS retrained on Hof's ML grid and spacing", add_du_retrain_slide),
+        ("GUI check — expected vs shown, judged by a third agent", add_gui_check_slide),
         ("Training order — single and pair batches, interleaved", add_batch_order_slide),
         ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
         ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -8234,6 +8424,8 @@ def main():
             ("MFOCUSS vs MUSIC on multipath — pair λ below Hof's buckets", add_mf_pair_lambda_slide),
             ("DU-MFOCUSS holds MFOCUSS again — factors on MFOCUSS's own λ, p", add_du_anchor_slide),
             ("ML searches on Hof's ML grid and spacing — the + ML refine rows", add_ml_hof_grid_slide),
+            ("DU-MFOCUSS retrained on Hof's ML grid and spacing", add_du_retrain_slide),
+            ("GUI check — expected vs shown, judged by a third agent", add_gui_check_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -8349,6 +8541,8 @@ def main():
             ("MFOCUSS vs MUSIC on multipath — pair λ below Hof's buckets", add_mf_pair_lambda_slide),
             ("DU-MFOCUSS holds MFOCUSS again — factors on MFOCUSS's own λ, p", add_du_anchor_slide),
             ("ML searches on Hof's ML grid and spacing — the + ML refine rows", add_ml_hof_grid_slide),
+            ("DU-MFOCUSS retrained on Hof's ML grid and spacing", add_du_retrain_slide),
+            ("GUI check — expected vs shown, judged by a third agent", add_gui_check_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),

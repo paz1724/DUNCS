@@ -148,6 +148,14 @@ class HofDOA:
         self.last_spectrum = self.last_grid = None
         self.last_count = self.last_lambda = None
 
+    def _peaks(self, y, valid, n, min_dist):
+        """matlab_findpeaks over the cone, spaced on the azimuths as MATLAB stores them (az_matlab: a nominal 3.0
+        gap can be 2.99999...) and reported on the rounded grid. Spacing on rounded values flipped the test at
+        nominal 3.0 gaps: 2 of 6,000 bench scenes read other peaks than cArray (MATLAB agent, 2026-11-21)."""
+        az_m = self.az_matlab[valid]
+        pk, loc = matlab_findpeaks(y, az_m, n, min_dist)
+        return pk, self.az[valid][np.searchsorted(az_m, loc)]
+
     # ---- ML: cArray.Calc_DOA_ML -> DOA_BF ----
     def _skip_edge_ml(self, x):
         """Calc_DOA_Core's Determine_skip_DOA (bSkipifEdgeML): True when the beamscan maximum is the
@@ -166,7 +174,7 @@ class HofDOA:
             return np.array([])
         s = bf_spectrum(x, self.Af)
         valid = np.abs(self.az) <= self.cone_deg
-        pk, doa = matlab_findpeaks(s[valid], self.az[valid], M, self.min_dist)
+        pk, doa = self._peaks(s[valid], valid, M, self.min_dist)
         # Weak-peak filter as cArray.Calc_DOA_ML writes it: the threshold is in dB but the peaks are
         # linear power, so whether it fires depends on the input's absolute scale (kept: it is the code).
         th = np.min(s) + self.power_ratio_min_max_th * (np.max(s) - np.min(s))
@@ -307,7 +315,7 @@ class HofDOA:
         min + powerRatioMinMaxTh * (max - min) in linear power."""
         self.last_spectrum, self.last_grid = X, self.az
         valid = np.abs(self.az) <= self.cone_deg
-        pk, doa = matlab_findpeaks(X[valid], self.az[valid], M, min_dist)
+        pk, doa = self._peaks(X[valid], valid, M, min_dist)
         Xp = 10 ** (X / 10)
         th_db = 10 * np.log10(np.min(Xp) + self.power_ratio_min_max_th * (np.max(Xp) - np.min(Xp)))
         return np.sort(self._one_per_cluster(doa[~(pk < th_db)]))
@@ -352,7 +360,7 @@ class HofDOA:
         spec = 10 * np.log10(pw)
         self.last_spectrum, self.last_grid = spec, self.az
         valid = np.abs(self.az) <= self.cone_deg
-        pk, doa = matlab_findpeaks(spec[valid], self.az[valid], M, self.min_dist)
+        pk, doa = self._peaks(spec[valid], valid, M, self.min_dist)
         # Post_process_DFs ("Peaks" edge rule: a DOA on the dictionary's end atom voids the call)
         if np.any(np.isin(doa, self.az[[0, -1]])):
             return np.array([])
