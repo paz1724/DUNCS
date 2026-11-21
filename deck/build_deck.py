@@ -1523,7 +1523,7 @@ def add_conclusions_slide():
                 if g(s_, col, m) <= lo:
                     wins[m] = wins.get(m, 0) + 1
         top = sorted(wins.items(), key=lambda kv: -kv[1])[:2]
-        return ", ".join(f"{m} ({k} of {len(cells(pre))})" for m, k in top)
+        return ", ".join(f"{_shown(m)} ({k} of {len(cells(pre))})" for m, k in top)
 
     single = [C[f"single|{c0}|{m}"][2] for m in _E150_METHODS]
     low1 = [m for m, v in zip(_E150_METHODS, single) if v == min(single)]      # rows at the lowest stored value
@@ -1540,14 +1540,14 @@ def add_conclusions_slide():
         "Baseline = classical MFOCUSS (sparse recovery over the recorded steering dictionary), ending in a count-aware ML refinement. "
         "Every method sees the same scenes: recorded ULA3 at 150\u202fMHz, 400 per cell, three train\u2192test columns.",
         f"One source: the rows read {rng(single, '{:.2f}')}\u00b0 on {c0}, against a {C[f'single|{c0}|CRLB'][0]:.2f}\u00b0 CRLB (RMS). "
-        + (f"Lowest: {low1[0]}. " if len(low1) == 1 else f"{len(low1)} rows share the lowest value, {min(single):.2f}°. ")
+        + (f"Lowest: {_shown(low1[0])}. " if len(low1) == 1 else f"{' / '.join(map(_shown, low1))} share the lowest value, {min(single):.2f}°. ")
         + (f"Hof's own score, dfMAE with empty outputs skipped: ML {C[f'single|{c0}|ML (beamscan)'][5]:.2f}\u00b0, "
-           f"MFOCUSS {C[f'single|{c0}|MFOCUSS'][5]:.2f}\u00b0. " if len(C[f"single|{c0}|MFOCUSS"]) > 5 else "")
-        + f"DU-MFOCUSS {_du_word('single')} MFOCUSS there (GOSPA {g('single', c0, 'DU-MFOCUSS'):.2f}\u00b0 vs {g('single', c0, 'MFOCUSS'):.2f}\u00b0).",
-        f"Independent pairs: the lowest GOSPA comes most often from {most_lowest('reuse')}. MFOCUSS reads {gsp('reuse', 'MFOCUSS')}\u00b0.",
+           f"{_shown('MFOCUSS')} {C[f'single|{c0}|MFOCUSS'][5]:.2f}\u00b0. " if len(C[f"single|{c0}|MFOCUSS"]) > 5 else "")
+        + f"{_shown('DU-MFOCUSS')} {_du_word('single')} {_shown('MFOCUSS')} there (GOSPA {g('single', c0, 'DU-MFOCUSS'):.2f}\u00b0 vs {g('single', c0, 'MFOCUSS'):.2f}\u00b0).",
+        f"Independent pairs: the lowest GOSPA comes most often from {most_lowest('reuse')}. {_shown('MFOCUSS')} reads {gsp('reuse', 'MFOCUSS')}\u00b0.",
         f"Coherent pairs (\u03c1\u202f=\u202f0.9): lowest GOSPA most often from {most_lowest('multipath')}. "
-        + (f"{' and '.join(beat_mf)} beat MFOCUSS in every coherent cell ({mp_spans} against {gsp('multipath', 'MFOCUSS')}\u00b0)."
-           if beat_mf else f"MFOCUSS reads {gsp('multipath', 'MFOCUSS')}\u00b0.")
+        + (f"{' and '.join(beat_mf)} beat {_shown('MFOCUSS')} in every coherent cell ({mp_spans} against {gsp('multipath', 'MFOCUSS')}\u00b0)."
+           if beat_mf else f"{_shown('MFOCUSS')} reads {gsp('multipath', 'MFOCUSS')}\u00b0.")
         + f" At the pair \u03bb\u202f=\u202f{_PAIR_LAM:g}, MFOCUSS against MUSIC: {_words_txt(mu_ref)} after the refinement, "
           f"{_words_txt(mu_raw)} on their own outputs.",
         f"Deep-unfolding the baseline: DU-MFOCUSS beats MFOCUSS in {du_b} of {len(words)} pair cells, {du_bm} of them coherent. "
@@ -3782,6 +3782,21 @@ def _du_log(dom):
 _E150_CELLS = _json.loads(_E150.read_text(encoding="utf-8"))["cells"] if _E150.exists() else {}
 # The pair lambda the bench's MFOCUSS row ran with (eval_150.PAIR_LAMBDA), for every slide that names it.
 _PAIR_LAM = _json.loads(_E150.read_text(encoding="utf-8"))["meta"].get("mfocuss_pair_lambda") if _E150.exists() else None
+# The name each count-refined row is shown under (eval_150.ROW_LABEL, stored as meta.labels): table rows, rankings
+# and the sentences that quote today's run. The cells keep the results-file names, which older runs share.
+_E150_LABEL = _json.loads(_E150.read_text(encoding="utf-8"))["meta"].get("labels", {}) if _E150.exists() else {}
+
+
+def _shown(m):
+    """The name a results-file row is shown under ("MFOCUSS" -> "MFOCUSS + ML refine")."""
+    return _E150_LABEL.get(m, m)
+
+
+# The ML searches' grid step and peak spacing, Hof's (eval_150.MG, ML_MIN_PEAK_SEP_DEG); None in runs before 2026-11-20.
+_E150_META = _json.loads(_E150.read_text(encoding="utf-8"))["meta"] if _E150.exists() else {}
+_ML_GRID_DEG, _ML_SEP_DEG = _E150_META.get("ml_grid_step_deg"), _E150_META.get("ml_min_peak_sep_deg")
+
+
 _E150_C0 = "Synth→Synth"
 _E150_PAIRS = ("reuse15", "reuse25", "multipath15", "multipath25")
 
@@ -3936,7 +3951,7 @@ def _top_gospa(scen, k=3, col=_E150_C0):
     gr = _tie_groups(rows, _E150_METRIC["gospa"]["fmt"], _E150_TIE_SPAN["gospa"])
     if len(gr) == 1:
         return f"all {len(rows)} rows read {gr[0][0]}\u00b0"
-    return ", ".join(" / ".join(ms) + f" {v}\u00b0" for v, ms in gr[:k])
+    return ", ".join(" / ".join(map(_shown, ms)) + f" {v}\u00b0" for v, ms in gr[:k])
 
 
 def _fewest_md(scen, col=_E150_C0):
@@ -3946,7 +3961,7 @@ def _fewest_md(scen, col=_E150_C0):
     key = lambda m: (c(m)[1], round(c(m)[4], 2))
     best = min(key(m) for m in _E150_METHODS)
     tied = [m for m in _E150_METHODS if key(m) == best]
-    return f"{' / '.join(tied)} at {_rmd(scen, tied[0], col)}"
+    return f"{' / '.join(map(_shown, tied))} at {_rmd(scen, tied[0], col)}"
 
 
 def _flattered(scen, col=_E150_C0):
@@ -3960,7 +3975,8 @@ def _flattered(scen, col=_E150_C0):
 
 _FLATTER_MIN_DEG = 0.05          # a detected-vs-all RMS gap below this is no gap at the shown precision
 _SEED_EQ_DEG = 0.01              # two errors closer than this count as the same estimate
-_SEED_GAP_SHOWN = ("MFOCUSS", "IAA", "DoAFormer", "DU-MFOCUSS")
+# Each method's OWN single-source output against ML (the + ML refine rows return ML's estimate there, _refined_eq_ml).
+_SEED_GAP_SHOWN = ("MUSIC (Hof raw)", "MFOCUSS (Hof raw)", "IAA (Hof raw)", "DU-MFOCUSS (raw)", "DoAFormer")
 
 
 def _seed_gap_txt(col="Synth-to-Synth"):
@@ -3976,9 +3992,35 @@ def _seed_gap_txt(col="Synth-to-Synth"):
         k = f"single__{col}__{m}"
         if k in tr.files:
             e = _np.asarray(tr[k], float).ravel()
-            out.append(f"{m} {100 * _np.mean(_np.abs(e - ml) < _SEED_EQ_DEG):.0f}\u202f% "
+            out.append(f"{_shown(m)} {100 * _np.mean(_np.abs(e - ml) < _SEED_EQ_DEG):.0f}\u202f% "
                        f"({_np.mean(_np.abs(e - ml)):.2f}\u00b0 apart on average)")
     return ", ".join(out)
+
+
+def _refined_eq_ml(p=None):
+    """(k, n): single-source seeds, over all columns, on which every count-refined row's estimate is ML's
+    (p: a run's traces, default today's)."""
+    import numpy as _np
+    p = _E150.with_name("eval_150_traces.npz") if p is None else p
+    if not p.exists() or not _E150_LABEL:
+        return None
+    tr = _np.load(p)
+    k = n = 0
+    for col in ("Synth-to-Synth", "Synth-to-Sim", "Sim-to-Sim"):
+        ml = _np.asarray(tr[f"single__{col}____est__ML (beamscan)"], float)
+        eq = _np.ones(len(ml), bool)
+        for m in _E150_LABEL:
+            eq &= _np.all(_np.isclose(_np.asarray(tr[f"single__{col}____est__{m}"], float), ml, atol=1e-9), axis=1)
+        k, n = k + int(eq.sum()), n + len(ml)
+    return k, n
+
+
+def _refined_eq_ml_txt():
+    r = _refined_eq_ml()
+    if r is None:
+        return "[run python deck/eval_150.py 400 --add-count]"
+    return (f"The four + ML refine rows return ML's estimate on {r[0]:,} of {r[1]:,} seeds. "
+            f"On one source the refinement climbs to the beamscan top, on ML's own {_ML_GRID_DEG:g}° grid.")
 
 
 def _crlb(scen, col=_E150_C0):
@@ -3992,34 +4034,35 @@ def _crlb(scen, col=_E150_C0):
 _E150_READ = {
     "single": [
         f"Lowest GOSPA on {_E150_C0}: {_top_gospa('single')}. The CRLB is {_crlb('single')}.",
-        f"MFOCUSS, the baseline, reads {_rmd('single', 'MFOCUSS')}. DU-MFOCUSS reads {_rmd('single', 'DU-MFOCUSS')} and {_du_word('single')} it on GOSPA.",
-        (f"Detected-only RMS flatters a method that misses: {_flattered('single')[0]} reads {_flattered('single')[1][0]:.2f}° detected, {_flattered('single')[1][2]:.2f}° over all sources."
+        f"{_shown('MFOCUSS')}, the baseline, reads {_rmd('single', 'MFOCUSS')}. {_shown('DU-MFOCUSS')} reads {_rmd('single', 'DU-MFOCUSS')} and {_du_word('single')} it on GOSPA.",
+        (f"Detected-only RMS flatters a method that misses: {_shown(_flattered('single')[0])} reads {_flattered('single')[1][0]:.2f}° detected, {_flattered('single')[1][2]:.2f}° over all sources."
          if _flattered('single')[1][2] - _flattered('single')[1][0] >= _FLATTER_MIN_DEG
          else "No method misses a lone source, so detected-only and all-source RMS agree.")
         ,
-        f"Seed by seed they still differ. Share of seeds within 0.01° of ML: {_seed_gap_txt()}.",
+        _refined_eq_ml_txt(),
+        f"Their own outputs differ. Share of seeds within 0.01° of ML: {_seed_gap_txt()}.",
         "SNR is per element at element 3, as in the MATLAB simulation. Under the old whole-array label every row read about 2°.",
-        "ML, MUSIC, MFOCUSS and IAA run Hof's own code, checked against MATLAB. MUSIC, MFOCUSS, IAA and DU-MFOCUSS then take a count-aware ML refinement.",
+        "ML, MUSIC, MFOCUSS and IAA run Hof's own code, checked against MATLAB. MUSIC, MFOCUSS, IAA and DU-MFOCUSS then take a count-aware ML refinement: the + ML refine rows.",
     ],
     "reuse15": [
         f"Two independent sources ≥15° apart. Lowest GOSPA: {_top_gospa('reuse15')}. Fewest misses: {_fewest_md('reuse15')}.",
         f"ML beamscan reads {_rmd('reuse15', 'ML (beamscan)')}. A 1-D scan cannot place two peaks inside one ≈50° beam. The joint search, ML-2D, reads {_rmd('reuse15', 'ML-2D (joint)')}.",
-        f"MFOCUSS reads {_rmd('reuse15', 'MFOCUSS')}, classical MUSIC {_rmd('reuse15', 'MUSIC (classical)')}, IAA {_rmd('reuse15', 'IAA')}. DU-MFOCUSS reads {_rmd('reuse15', 'DU-MFOCUSS')} and {_du_word('reuse15')} MFOCUSS on GOSPA.",
+        f"{_shown('MFOCUSS')} reads {_rmd('reuse15', 'MFOCUSS')}, {_shown('MUSIC (classical)')} {_rmd('reuse15', 'MUSIC (classical)')}, {_shown('IAA')} {_rmd('reuse15', 'IAA')}. {_shown('DU-MFOCUSS')} reads {_rmd('reuse15', 'DU-MFOCUSS')} and {_du_word('reuse15')} MFOCUSS on GOSPA.",
     ],
     "reuse25": [
         f"Pairs ≥25° apart. Lowest GOSPA: {_top_gospa('reuse25')}. Fewest misses: {_fewest_md('reuse25')}.",
         _md_move_txt("reuse15", "reuse25"),
-        f"ML beamscan reads {_rmd('reuse25', 'ML (beamscan)')}: a 25–40° pair still sits inside one beamwidth. MFOCUSS reads {_rmd('reuse25', 'MFOCUSS')}. DU-MFOCUSS reads {_rmd('reuse25', 'DU-MFOCUSS')} and {_du_word('reuse25')} MFOCUSS on GOSPA.",
+        f"ML beamscan reads {_rmd('reuse25', 'ML (beamscan)')}: a 25–40° pair still sits inside one beamwidth. {_shown('MFOCUSS')} reads {_rmd('reuse25', 'MFOCUSS')}. {_shown('DU-MFOCUSS')} reads {_rmd('reuse25', 'DU-MFOCUSS')} and {_du_word('reuse25')} MFOCUSS on GOSPA.",
     ],
     "multipath15": [
         f"Coherent pairs at ρ = 0.9, 15–40° apart. Lowest GOSPA: {_top_gospa('multipath15')}. Fewest misses: {_fewest_md('multipath15')}. The CRLB is {_crlb('multipath15')}; a biased learned estimator may read below it.",
-        f"Classical MUSIC reads {_rmd('multipath15', 'MUSIC (classical)')} and IAA {_rmd('multipath15', 'IAA')}. ML beamscan reads {_rmd('multipath15', 'ML (beamscan)')}.",
-        f"MFOCUSS reads {_rmd('multipath15', 'MFOCUSS')}. DU-MFOCUSS reads {_rmd('multipath15', 'DU-MFOCUSS')} and {_du_word('multipath15')} it on GOSPA.",
+        f"{_shown('MUSIC (classical)')} reads {_rmd('multipath15', 'MUSIC (classical)')} and {_shown('IAA')} {_rmd('multipath15', 'IAA')}. ML beamscan reads {_rmd('multipath15', 'ML (beamscan)')}.",
+        f"{_shown('MFOCUSS')} reads {_rmd('multipath15', 'MFOCUSS')}. {_shown('DU-MFOCUSS')} reads {_rmd('multipath15', 'DU-MFOCUSS')} and {_du_word('multipath15')} it on GOSPA.",
     ],
     "multipath25": [
         f"Coherent pairs ≥25° apart. Lowest GOSPA: {_top_gospa('multipath25')}. Fewest misses: {_fewest_md('multipath25')}. The CRLB is {_crlb('multipath25')}.",
         f"ML beamscan reads {_rmd('multipath25', 'ML (beamscan)')}. A coherent pair merges into one lobe, so a single peak rarely clears either source's threshold.",
-        f"MFOCUSS reads {_rmd('multipath25', 'MFOCUSS')}. DU-MFOCUSS reads {_rmd('multipath25', 'DU-MFOCUSS')}. Over the {_du_pair_wins()[2]} pair cells it beats MFOCUSS on GOSPA in {_du_pair_wins()[0]}, ties in {_du_pair_wins()[2] - _du_pair_wins()[0] - _du_pair_wins()[1]} and trails in {_du_pair_wins()[1]} (paired bootstrap, 95\u202f%).",
+        f"{_shown('MFOCUSS')} reads {_rmd('multipath25', 'MFOCUSS')}. {_shown('DU-MFOCUSS')} reads {_rmd('multipath25', 'DU-MFOCUSS')}. Over the {_du_pair_wins()[2]} pair cells it beats MFOCUSS on GOSPA in {_du_pair_wins()[0]}, ties in {_du_pair_wins()[2] - _du_pair_wins()[0] - _du_pair_wins()[1]} and trails in {_du_pair_wins()[1]} (paired bootstrap, 95\u202f%).",
     ],
 }
 
@@ -4143,7 +4186,7 @@ def add_ml2d_why_slide():
         "SINGLE SOURCE: the two are mathematically IDENTICAL (the M=1 reduction), so they must — and do — report the same number. A difference there would indicate a bug.",
         f"CLOSE PAIRS: they diverge. Beamscan ML has the highest GOSPA in {k_floor} of {len(pc)} pair cells: a 15–40° pair sits inside one beamwidth.",
         f"Joint ML has the lowest GOSPA in {k_top} of {len(rc)} independent-pair cells.",
-        (f"On coherent pairs (ρ = 0.9) it is no ceiling: {' and '.join(beat2d)} beat it in every coherent cell (paired bootstrap)."
+        (f"On coherent pairs (ρ = 0.9) it is no ceiling: {' and '.join(map(_shown, beat2d))} beat it in every coherent cell (paired bootstrap)."
          if beat2d else "On coherent pairs no method beats it in every cell (paired bootstrap)."),
         "Practical reading: a method near beamscan ML is not resolving the pair at all, whatever its RMS suggests.",
         "Caveat: joint ML needs the source count M in advance and costs O(G^M), so it is a yardstick rather than a deployable estimator for M > 2.",
@@ -4375,7 +4418,7 @@ def _metric_read(scen, cells, cols, metric):
     rms = rank(0, True)                      # the metric this replaced
     unit = "\u00b0" if metric == "gospa" else "\u202f%"
     groups = _tie_groups(order, spec["fmt"], _E150_TIE_SPAN[metric])     # [(range as shown, [rows])], best first
-    names = " / ".join
+    names = lambda ms: " / ".join(map(_shown, ms))
     tail = "Lower is better here." if low else "Higher is better here."
     if len(groups) == 1:
         sv = [float(spec["fmt"].format(v)) for v, _ in order if v == v]
@@ -4500,7 +4543,7 @@ def add_e150_table_slide(scen, title, subtitle, metric="gospa"):
         _add_card(sl, cx, y, mw - 0.07, pitch - 0.02, fill=(COL_CARD_BG2 if hero else COL_CARD_BG))
         mcol = (THEMES["DUNCS"][1] if m.startswith("DU") else
                 THEMES["SubspaceNet"][1] if (m.startswith("SubspaceNet") or m.startswith("DoAFormer")) else COL_WARN)
-        _add_text(sl, cx + 0.08, y, mw - 0.2, pitch - 0.02, lab if is_own else m, size=(7.8 if is_own else 8.6),
+        _add_text(sl, cx + 0.08, y, mw - 0.2, pitch - 0.02, lab if is_own else _shown(m), size=(7.8 if is_own else 8.6),
                   bold=(not is_own), italic=is_own, color=(COL_SUB if is_own else mcol), anchor=MSO_ANCHOR.MIDDLE)
         cx += mw
         for ci, c in enumerate(cols):
@@ -4822,7 +4865,7 @@ def _tradeoff_line(methods):
         best = sum(cell(s_, c_)[4] <= min(_E150_CELLS[f"{s_}|{c_}|{o}"][4] for o in _E150_METHODS) for s_, c_ in pairs)
         span = lambda v, f: (f.format(min(v)) if f.format(min(v)) == f.format(max(v))         # one value, not "0\u20130"
                              else f.format(min(v)) + "\u2013" + f.format(max(v)))
-        out.append(f"{m}: single {cell('single', _E150_C0)[2]:.2f}\u00b0 (CRLB RMS {_E150_CELLS[f'single|{_E150_C0}|CRLB'][0]:.2f}\u00b0); "
+        out.append(f"{_shown(m)}: single {cell('single', _E150_C0)[2]:.2f}\u00b0 (CRLB RMS {_E150_CELLS[f'single|{_E150_C0}|CRLB'][0]:.2f}\u00b0); "
                    f"reuse GOSPA {span(g_r, '{:.1f}')}\u00b0, MD {span(md_r, '{}')}\u202f%; "
                    f"multipath {span(g_m, '{:.1f}')}\u00b0, MD {span(md_m, '{}')}\u202f%"
                    + (f"; lowest pair GOSPA in {best} of {len(pairs)} cells" if best else "") + ".")
@@ -4890,7 +4933,7 @@ def _crb_line(col):
 
 # eval_150_pre_hof.json's names for rows renamed since (the Hof port renamed SPICE (IAA) to IAA).
 _PRE_HOF_NAME = {"IAA": "SPICE (IAA)"}
-_CRLB_SHORT = {"ML (beamscan)": "ML", "ML-2D (joint)": "ML-2D", "MUSIC (classical)": "MUSIC"}
+_CRLB_SHORT = {"ML (beamscan)": "ML", "ML-2D (joint)": "ML-2D"}     # any other row: its shown name (_shown)
 
 
 def _single_over_crlb(col, cells=None, rename=None):
@@ -4905,7 +4948,7 @@ def _single_over_crlb(col, cells=None, rename=None):
 def _single_crlb_rows(col):
     """'ML +7 %, MUSIC +9 %, ...': each single-source row's % above the RMS CRLB, closest first."""
     crlb = _E150_CELLS[f"single|{col}|CRLB"][0]
-    v = sorted((100.0 * (_E150_CELLS[f"single|{col}|{m}"][2] / crlb - 1.0), _CRLB_SHORT.get(m, m)) for m in _E150_METHODS)
+    v = sorted((100.0 * (_E150_CELLS[f"single|{col}|{m}"][2] / crlb - 1.0), _CRLB_SHORT.get(m, _shown(m))) for m in _E150_METHODS)
     return ", ".join(f"{n} {p:+.0f}\u202f%" for p, n in v)
 
 
@@ -4966,8 +5009,8 @@ def add_doa_correct_slide(fig_name, title, subtitle, case):
 
 
 _DOA_CORRECT = Path(r"C:/GitHub/DUNCS/data/simulations/doa_mat/doa_correct.json")   # deck/doa_plots_correct.py
-_DOA_NAMES = {"ML": "ML", "MUSIC_classical": "classical MUSIC", "MFOCUSS": "MFOCUSS", "IAA": "IAA",
-              "SubspaceNet_MUSIC": "SubspaceNet-MUSIC", "DU_MFOCUSS": "DU-MFOCUSS", "DoAFormer": "DoAFormer"}
+_DOA_NAMES = {"ML": "ML", "MUSIC_classical": _shown("MUSIC (classical)"), "MFOCUSS": _shown("MFOCUSS"), "IAA": _shown("IAA"),
+              "SubspaceNet_MUSIC": "SubspaceNet-MUSIC", "DU_MFOCUSS": _shown("DU-MFOCUSS"), "DoAFormer": "DoAFormer"}
 
 
 def _doa_correct_what(case):
@@ -5008,8 +5051,8 @@ def _doa_correct_what(case):
         "\u03c1 = 0.9, NOT \u03c1 = 1. At \u03c1 = 1 the source covariance is rank-1, a wall for subspace methods. The tables would then mostly measure that wall.",
         f"Panel 1, DF by method: {ranked(0)}.",
         f"Panel 2, DF by method: {ranked(1)}.",
-        f"Two scenes are anecdotes. The tables carry the statistics: multipath-15 MD is {md('MFOCUSS')}\u202f% for MFOCUSS, "
-        f"{md('MUSIC (classical)')}\u202f% for classical MUSIC, {md('SubspaceNet-MUSIC')}\u202f% for SubspaceNet-MUSIC and {md('DoAFormer')}\u202f% for DoAFormer.",
+        f"Two scenes are anecdotes. The tables carry the statistics: multipath-15 MD is {md('MFOCUSS')}\u202f% for {_shown('MFOCUSS')}, "
+        f"{md('MUSIC (classical)')}\u202f% for {_shown('MUSIC (classical)')}, {md('SubspaceNet-MUSIC')}\u202f% for SubspaceNet-MUSIC and {md('DoAFormer')}\u202f% for DoAFormer.",
     ]
 
 
@@ -5715,10 +5758,10 @@ def _count_refine_phase(seeds):
     return ("D · Count-aware ML refinement", "ml_refine_count()   [deck/eval_150.py]", [
         ("Joint ML from the peaks", "θ_k ← top of seed_k's lobe of aᴴP⊥RP⊥a / aᴴP⊥a", [
             f"Alternating-projection ML (Ziskind–Wax), started at {seeds}.",
-            "Each angle climbs to the top of its own lobe: no window, nothing tuned."]),
+            f"Each angle climbs its own lobe on Hof's {_ML_GRID_DEG:g}° ML grid. No window."]),
         ("Missing source added", "fewer than M peaks → 1-D search, found angles projected out", [
             "Told two sources, a fused lobe gives one peak; projection finds the second.",
-            "With one source it is the beamscan maximum near the seed."]),
+            f"Angles stay over Hof's {_ML_SEP_DEG:g}° apart. One source: ML's estimate."]),
     ])
 
 
@@ -6092,6 +6135,67 @@ def add_du_anchor_slide():
              COL_OK, 0.6),
         ])
 
+
+_ML_HOF_GRID = _E150.with_name("ml_hof_grid.json")                 # written by deck/ml_hof_grid_check.py
+_E150_PRE_HOFGRID = _E150.with_name("eval_150_pre_hofgrid.json")   # the bench before 2026-11-20 (0.2-deg ML grid)
+_ML_HOF_REF = _E150.with_name("ml_hof_grid_refcheck.json")         # the MATLAB reference agent's verdicts
+
+
+def add_ml_hof_grid_slide():
+    """2026-11-20: every ML search on Hof's ML grid and peak spacing; the refined rows shown as '+ ML refine'."""
+    title = "ML searches on Hof's ML grid and spacing — the + ML refine rows"
+    if not (_ML_HOF_GRID.exists() and _E150_PRE_HOFGRID.exists()):
+        return _journey_slide(title, "Results", "[run python deck/ml_hof_grid_check.py]", [])
+    h = _json.loads(_ML_HOF_GRID.read_text(encoding="utf-8"))
+    lab, mg = h["labels"], h["mean_pair_gospa"]
+    step, sep, n_pair = h["grid_step_deg"], h["min_sep_deg"], h["pair_estimates_per_row"]
+    ours = [*lab, "ML-2D (joint)", "ML-AP (alt. proj.)", "DU-MFOCUSS-guarded"]
+    hofs = [r for r in h["close_pairs"]["before"] if r.endswith("(Hof raw)") or r == "ML (beamscan)"]
+    close = lambda run, rows: sum(h["close_pairs"][run].get(r, 0) for r in rows)
+    edge = lambda run: sum(h["boundary_pairs"][run].get(r, 0) for r in ours) - (close(run, ours) if run in h["close_pairs"] else 0)
+    move = lambda a, b: "; ".join(f"{lab.get(r, r)} {mg[r][a]:.2f} → {mg[r][b]:.2f}°" for r in mg)
+    adopted = h["adopted"]
+    pre = _refined_eq_ml(_E150_PRE_HOFGRID.with_name("eval_150_pre_hofgrid_traces.npz"))
+    now = _refined_eq_ml()
+    nb = sum(h["not_bench"].values())
+    ref = _json.loads(_ML_HOF_REF.read_text(encoding="utf-8")) if _ML_HOF_REF.exists() else None
+    return _journey_slide(
+        title, "Results",
+        "MUSIC, MFOCUSS, IAA and DU-MFOCUSS end in the count-aware ML refinement. It, ML-AP and ML-2D searched our own grid, "
+        "not Hof's ML parameters. Now they use Hof's, and the four rows carry the refinement in their names.",
+        [
+            ("① Symptom — one source, reported twice",
+             f"Before, our ML searches returned {close('before', ours):,} pair estimates with both angles within {sep:g}°, "
+             f"out of {n_pair:,} per row. Hof's own ML and raw rows returned {close('before', hofs)}.",
+             COL_WARN, 0.42),
+            ("② Cause — not Hof's ML parameters",
+             f"Our grid step was 0.2° (ML-2D: 1°), with no spacing rule (ML-2D: 2°). Hof's ML reads findpeaks on "
+             f"sAlg.angleRes_deg = {step:g}°, at least sAlg.minDistDoaCluster_deg = {sep:g}° apart.",
+             COL_WARN, 0.42),
+            ("③ Fix 1 — Hof's grid and spacing",
+             f"Pairs within {sep:g}° fell to 0. But an angle too close now moved to the best angle outside the band: its edge. "
+             f"{edge('grid+spacing'):,} pair estimates sat exactly {sep + 0.1:g}° apart (before: {edge('before'):,}). "
+             "The independent verifier agent found it.",
+             COL_WARN, 0.5),
+            ("④ Fix 2 — space peaks, as findpeaks does",
+             f"An angle too close moves to the largest PEAK of its criterion outside the band; ML-2D keeps only peaks of the "
+             f"joint criterion. Pairs at {sep + 0.1:g}° now: {edge('now'):,}; within {sep:g}°: {close('now', ours)}. "
+             f"Mean pair GOSPA, {h['cells']} cells × {h['scenes_per_cell']} scenes, before → now: {move('before', adopted)}."
+             + ("" if nb == 0 else f" [{nb} scenes differ from the bench]"),
+             THEMES["Results"][1], 0.62),
+            ("⑤ Considered — findpeaks' edge rule",
+             "findpeaks never reports a cone-edge sample. Copied, it sent estimates sitting on the ±70° edge to other lobes. "
+             f"Mean pair GOSPA with it: {move(adopted, '+findpeaks')}. Not adopted.",
+             COL_WARN, 0.55),
+            ("⑥ One source — the four rows are ML",
+             (f"The refinement climbs to the beamscan top on ML's own {step:g}° grid. The four rows return ML's estimate on "
+              f"{now[0]:,} of {now[1]:,} seeds (before: {pre[0]:,}). So they are named + ML refine." if pre and now else
+              "[eval_150_traces.npz missing]"),
+             COL_OK, 0.42),
+            ("⑦ Checked — Hof's MATLAB, then a verifier",
+             (" ".join(ref["summary"]) if ref else "[the MATLAB reference agent's ml_hof_grid_refcheck.json]"),
+             COL_OK, 0.5),
+        ])
 
 _BATCH_ORDER = _E150.with_name("batch_order.json")              # written by deck/batch_order_check.py
 _E150_GROUPED = _E150.with_name("eval_150_hofgen_grouped.json")  # Hof scenes, models trained in count blocks
@@ -6495,7 +6599,7 @@ def _within_share(scen, thr=_E150_MAP_BUDGET_DEG, col="Synth-to-Synth"):
 
 def _within_txt(scen):
     sh = _within_share(scen)
-    return ", ".join(f"{m} {v:.2f}" for m, v in sorted(sh.items(), key=lambda kv: -kv[1]))
+    return ", ".join(f"{_shown(m)} {v:.2f}" for m, v in sorted(sh.items(), key=lambda kv: -kv[1]))
 
 
 def _reach_txt(scen):
@@ -6834,7 +6938,7 @@ def add_map_deriv_slide():
           f"Mean \u2264 RMS, so the bound holds in {ok} of {tot} table cells."
           + (f" The {tot - ok} others are all {' / '.join(short)}: {'it returns' if len(short) == 1 else 'they return'} fewer estimates than sources. "
              f"GOSPA charges a missing estimate c\u1d56/2, while the bound needs c\u1d56." if short else ""),
-          f"Example, {ex_m}, multipath \u226515\u00b0, {ex_col}: GOSPA {ex[4]:.2f}\u00b0 gives MAP \u2265 {ex_bound:.1f}. The table reads {ex[3]:.1f}."]),
+          f"Example, {_shown(ex_m)}, multipath \u226515\u00b0, {ex_col}: GOSPA {ex[4]:.2f}\u00b0 gives MAP \u2265 {ex_bound:.1f}. The table reads {ex[3]:.1f}."]),
     ], R)
     return sl
 
@@ -6842,7 +6946,7 @@ def add_map_deriv_slide():
 def _short_list_methods():
     """Table methods that returned fewer than M estimates somewhere in the live run (eval meta)."""
     cm = _json.loads(_E150.read_text(encoding="utf-8"))["meta"].get("count_mismatch", {})
-    return sorted({k.split("|")[2] for k, v in cm.items() if v and k.split("|")[2] in _E150_METHODS})
+    return sorted({_shown(k.split("|")[2]) for k, v in cm.items() if v and k.split("|")[2] in _E150_METHODS})
 
 
 def add_md_deriv_slide():
@@ -7924,6 +8028,7 @@ def main():
         ("Told two sources, they returned one — count-aware ML refinement", add_count_refine_slide),
         ("MFOCUSS vs MUSIC on multipath — pair λ below Hof's buckets", add_mf_pair_lambda_slide),
         ("DU-MFOCUSS holds MFOCUSS again — factors on MFOCUSS's own λ, p", add_du_anchor_slide),
+        ("ML searches on Hof's ML grid and spacing — the + ML refine rows", add_ml_hof_grid_slide),
         ("Training order — single and pair batches, interleaved", add_batch_order_slide),
         ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
         ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -8128,6 +8233,7 @@ def main():
             ("Told two sources, they returned one — count-aware ML refinement", add_count_refine_slide),
             ("MFOCUSS vs MUSIC on multipath — pair λ below Hof's buckets", add_mf_pair_lambda_slide),
             ("DU-MFOCUSS holds MFOCUSS again — factors on MFOCUSS's own λ, p", add_du_anchor_slide),
+            ("ML searches on Hof's ML grid and spacing — the + ML refine rows", add_ml_hof_grid_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -8242,6 +8348,7 @@ def main():
             ("Told two sources, they returned one — count-aware ML refinement", add_count_refine_slide),
             ("MFOCUSS vs MUSIC on multipath — pair λ below Hof's buckets", add_mf_pair_lambda_slide),
             ("DU-MFOCUSS holds MFOCUSS again — factors on MFOCUSS's own λ, p", add_du_anchor_slide),
+            ("ML searches on Hof's ML grid and spacing — the + ML refine rows", add_ml_hof_grid_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),

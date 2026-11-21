@@ -306,10 +306,10 @@ const PALETTE = ["#0F6E5C","#B4531A","#3D5A98","#8A2E5D","#4E7A29","#9E2B2B",
 // vision, and >= 3:1 contrast on the light surface. A method not listed takes PALETTE by its position.
 const METHOD_COLOR = {
   "ML (beamscan)": "#0F6E5C", "ML-2D (joint)": "#B4531A", "ML-AP (alt. proj.)": "#3D5A98",
-  "MUSIC (classical)": "#8A2E5D", "MUSIC (Hof raw)": "#4E7A29", "MFOCUSS": "#9E2B2B",
-  "MFOCUSS (Hof raw)": "#2E7D8C", "IAA": "#7A5C15", "IAA (Hof raw)": "#6D4C9F",
+  "MUSIC + ML refine": "#8A2E5D", "MUSIC (Hof raw)": "#4E7A29", "MFOCUSS + ML refine": "#9E2B2B",
+  "MFOCUSS (Hof raw)": "#2E7D8C", "IAA + ML refine": "#7A5C15", "IAA (Hof raw)": "#6D4C9F",
   "SubspaceNet-MUSIC": "#A8452E", "DoAFormer": "#356B4A", "DoAFormer-Lite": "#643E0F",
-  "DU-MFOCUSS": "#8970CE", "DU-MFOCUSS (raw)": "#4E328A", "DU-MFOCUSS-guarded": "#A27964"};
+  "DU-MFOCUSS + ML refine": "#8970CE", "DU-MFOCUSS (raw)": "#4E328A", "DU-MFOCUSS-guarded": "#A27964"};
 const MARKER_MAX = 150;     // above this many seeds the per-seed markers merge into a
                             // solid band, so the line is drawn without them. The seeds
                             // are all still plotted -- nothing is truncated.
@@ -319,9 +319,9 @@ const DEPLOYED_OUT = ["ML-AP (alt. proj.)", "DU-MFOCUSS-guarded",    // off by d
 const JOINT_ML = ["ML-2D (joint)", "ML-AP (alt. proj.)",   // the joint-ML searches a count-refined row climbs,
                   "DU-MFOCUSS-guarded"];                    // and the guard that picks between two refined rows
 const ML_FAMILY = ["ML (beamscan)", "ML-2D (joint)", "ML-AP (alt. proj.)",    // one estimator at M = 1
-                   "MUSIC (classical)", "MUSIC (Hof raw)"];   // at M = 1 on a unit-norm manifold MUSIC maximizes |u1^H a|^2: the
-                                           // beamscan of R's dominant eigenvector, ML's cell on 97% of seeds
-const BASELINE = "MFOCUSS";       // the classical baseline every method is judged against: drawn in
+                   "MUSIC + ML refine", "MUSIC (Hof raw)"];   // at M = 1 on a unit-norm manifold MUSIC maximizes |u1^H a|^2: the
+                                           // beamscan of R's dominant eigenvector, ML's cell on 93% of seeds
+const BASELINE = "MFOCUSS + ML refine";   // the classical baseline every method is judged against: drawn in
 const BASE_WIDTH = 2.2;           // the ink colour (black on the light theme), this many times wider, on top
 const PLOT_PAD_L = 140;           // left plot margin [canvas px]: room for the y tick labels AND the rotated
                                   // axis title. At 92 the title ran over the tick values.
@@ -494,7 +494,7 @@ function runChecks(ctx) {
   const isClimb = (a, b) => (a in CR || JOINT_ML.includes(a)) && (b in CR || JOINT_ML.includes(b))
                             || CR[a] === b || CR[b] === a;
   const climbs = [];
-  // With one source a count-refined row climbs to the beamscan maximum (on the 0.2-deg AP grid), so it
+  // With one source a count-refined row climbs to the beamscan maximum (on Hof's 0.1-deg ML grid), so it
   // joins the ML family there, as the guard that picks between two refined rows does.
   const inFamily = m => ML_FAMILY.includes(m) || m in CR || m === "DU-MFOCUSS-guarded";
   for (let i = 0; i < names.length; i++)
@@ -510,8 +510,8 @@ function runChecks(ctx) {
   dup.sort((a, b) => b[2] - a[2]); near.sort((a, b) => b[2] - a[2]);
   const fmt = l => l.slice(0, 4).map(d => `<code>${d[0]} = ${d[1]} (${(d[2] * 100).toFixed(0)}%)</code>`).join(", ")
                  + (l.length > 4 ? `, +${l.length - 4} more` : "");
-  const expNote = (expected.length ? ` Expected, not counted: ${fmt(expected)}. With one source, the joint and alternating ML searches reduce to the beamscan, and classical MUSIC maximizes |u₁ᴴa|², the beamscan of the dominant eigenvector. The rows that end in the count-aware ML refinement climb to the beamscan maximum, on its 0.2° grid.` : "")
-    + (climbs.length ? ` Also expected: ${fmt(climbs)}. MUSIC, MFOCUSS, IAA and DU-MFOCUSS end in the count-aware ML refinement: from seeds in the same lobe it reaches the same joint-ML optimum (with one source, the beamscan maximum), and it keeps a Hof estimate already on it. DU-MFOCUSS-guarded picks one of two refined rows.` : "");
+  const expNote = (expected.length ? ` Expected, not counted: ${fmt(expected)}. With one source, the joint and alternating ML searches reduce to the beamscan, and classical MUSIC maximizes |u₁ᴴa|², the beamscan of the dominant eigenvector. The rows that end in the count-aware ML refinement (the + ML refine rows) climb to the beamscan maximum, on ML's own 0.1° grid.` : "")
+    + (climbs.length ? ` Also expected: ${fmt(climbs)}. The + ML refine rows end in the count-aware ML refinement: from seeds in the same lobe it reaches the same joint-ML optimum (with one source, the beamscan maximum), and it keeps a Hof estimate already on it. DU-MFOCUSS-guarded picks one of two refined rows.` : "");
   out.push(dup.length ? {
     lvl: "bad", name: "Duplicate estimators",
     body: `${dup.length} pair${dup.length > 1 ? "s" : ""} return the same estimate on ≥90% of source-realizations, so their table cells <em>cannot</em> differ: ` + fmt(dup) + "." + expNote

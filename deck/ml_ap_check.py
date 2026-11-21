@@ -1,7 +1,9 @@
 """How often alternating-projection ML (eval_150.ml_ap_doa) reaches the joint ML optimum.
 
-On the first scenes of every pair cell, the exhaustive search scores EVERY pair of the same 0.2-deg
-grid with the same criterion, tr[(A^H A)^-1 A^H R_hat A], at least ML2D's minimum gap apart. AP is a
+On the first scenes of every pair cell, the exhaustive search scores EVERY pair of the same grid (Hof's
+0.1-deg ML grid, eval_150.MG) with the same criterion, tr[(A^H A)^-1 A^H R_hat A], at Hof's peak spacing
+(eval_150.apart). ML-2D also asks its pair to be a peak of the criterion; on these scenes the best apart pair
+is one on 239 of 240 (2026-11-20). AP is a
 coordinate ascent, so it can stop where no single angle improves. Writes
 data/simulations/results/ml_ap_check.json for the deck.
 
@@ -16,11 +18,10 @@ import deck.eval_150 as E
 
 OUT = r"c:/GitHub/DUNCS/data/simulations/results/ml_ap_check.json"
 SAME_DEG = 1e-6                                # AP and exhaustive picked the same grid pair
-MIN_SEP_DEG = E.ML2D_MIN_GAP_COLS * float(E.CG[1] - E.CG[0])   # the joint search's own minimum gap
+MIN_SEP_DEG = E.ML_MIN_PEAK_SEP_DEG          # the joint searches' minimum gap: Hof's (eval_150.apart)
 
 
 def main():
-    gap_cols = int(round(MIN_SEP_DEG / float(E.MG[1] - E.MG[0])))
     same, dist, short = [], [], []
     for scen, (M, *_) in E.SCEN.items():
         if M != 2:
@@ -29,12 +30,12 @@ def main():
             for _, x, _ in E.cell_scenes(scen, cname, N_PER_CELL):
                 F = E.ml2d_criterion(x, E.A)
                 i, j = np.indices(F.shape)
-                F = np.where(j - i >= gap_cols, F, -np.inf)
+                F = np.where((j > i) & E.apart(E.MG[i], E.MG[j]), F, -np.inf)
                 b = np.unravel_index(np.argmax(F), F.shape)
                 opt = np.sort(E.MG[list(b)])
                 ap = np.sort(E.ml_ap_doa(x, 2))
                 ia = sorted(int(np.argmin(np.abs(E.MG - a))) for a in ap)
-                f_ap = F[ia[0], ia[1]] if ia[1] - ia[0] >= gap_cols else E.ml2d_criterion(x, E.A)[ia[0], ia[1]]
+                f_ap = F[ia[0], ia[1]] if np.isfinite(F[ia[0], ia[1]]) else E.ml2d_criterion(x, E.A)[ia[0], ia[1]]
                 same.append(bool(np.max(np.abs(ap - opt)) < SAME_DEG))
                 dist.append(float(np.max(np.abs(ap - opt))))
                 short.append(float(1 - f_ap / F[b]))

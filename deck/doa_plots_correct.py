@@ -74,6 +74,8 @@ def specs(x, M):
     out["DoAFormer"] = (np.full_like(GRID, np.nan), deg(dfm(xt, M)[0]))   # gridless: angle-only
     return out
 
+# the .mat fields whose markers are a count-refined row's estimates -> that row's results-file name
+REFINED_FIELD = {"MUSIC_classical": "MUSIC (classical)", "MFOCUSS": "MFOCUSS", "IAA": "IAA", "DU_MFOCUSS": "DU-MFOCUSS"}
 SCENES = [("single", [12.0], False, None, 1724), ("single", [-28.0], False, None, 2025),
           ("reuse15", [-20.0, -5.0], False, [0.7, 1.0], 1724), ("reuse15", [8.0, 25.0], False, [0.6, 1.0], 2025),
           ("multipath15", [-15.0, 3.0], True, None, 1724), ("multipath15", [18.0, 34.0], True, None, 2025)]
@@ -87,7 +89,10 @@ for case, gt, coh, pw, seed in SCENES:
         # the tables' scoring: one-to-one capped matching, an unmatched source at the 90-deg clip
         df = float(np.mean(np.clip(score_scene(a, gt)[3], 0, 90)))
         results[k] = dict(psd_dB=psd.astype(float), estimated_DoA=np.asarray(a, float), df_error=df)
-    savemat(os.path.join(OUT, f"results_{case}_r{r}.mat"), dict(angles=GRID.astype(float), anglesGT=np.asarray(gt, float), results=results))
+    # each refined field's legend name (eval_150.ROW_LABEL): a MATLAB field name cannot hold it
+    labels = {k: E.ROW_LABEL[REFINED_FIELD[k]] for k in results if k in REFINED_FIELD}
+    savemat(os.path.join(OUT, f"results_{case}_r{r}.mat"), dict(angles=GRID.astype(float), anglesGT=np.asarray(gt, float),
+                                                              results=results, labels=labels))
     print(f"wrote {case}_r{r} GT={gt} methods={list(results)}", flush=True)
     summary.setdefault(case, []).append({"gt": gt, "df_error": {k: round(v["df_error"], 2) for k, v in results.items()},
                                          "est": {k: [round(float(e), 2) for e in v["estimated_DoA"]] for k, v in results.items()}})

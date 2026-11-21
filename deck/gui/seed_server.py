@@ -191,13 +191,13 @@ def joint_profile(x, B, grid):
     tr(R_hat) - F. Profiled over one angle, the CAPTURED power is nearly flat (whatever th is, the
     partner can sit on the dominant lobe), so the curve is drawn as the inverse residual instead:
     same maximizer, but with contrast. It peaks at both angles of the best pair. ML-2D searches the
-    criterion on the coarse grid; ML-AP climbs the SAME criterion on the fine grid, so its estimates
-    sit on this profile's peaks unless it stopped short of the joint optimum.
+    criterion on Hof's ML grid and ML-AP climbs it there, both with partners at least Hof's peak spacing
+    away (eval_150.apart), so their estimates sit on this profile's peaks unless AP stopped short of the
+    joint optimum.
     """
     F = E.ml2d_criterion(x, B)
-    gap = int(round(E.ML2D_MIN_GAP_COLS * (E.CG[1] - E.CG[0]) / (grid[1] - grid[0])))
     i, j = np.indices(F.shape)
-    best = np.where(np.abs(i - j) >= gap, F, -np.inf).max(axis=1)
+    best = np.where(E.apart(grid[i], grid[j]), F, -np.inf).max(axis=1)
     total = float(np.real(np.trace(x @ x.conj().T)) / x.shape[1])
     return grid, 1.0 / np.maximum(total - best, RESID_FLOOR * total)
 
@@ -215,7 +215,7 @@ def spectra(x, M, dom, est, refine_deg):
     hof = lambda h: (h.last_grid, 10 ** (h.last_spectrum / 10))
     ml = hof(E.HOF["ml"])
     out = {"ML (beamscan)": ml,
-           "ML-2D (joint)": ml if M == 1 else joint_profile(x, E.BC, E.CG),
+           "ML-2D (joint)": ml if M == 1 else joint_profile(x, E.A, E.MG),
            "ML-AP (alt. proj.)": ml if M == 1 else joint_profile(x, E.A, E.MG),
            "MUSIC (Hof raw)": hof(E.HOF["music"]),
            "MFOCUSS (Hof raw)": hof(E.HOF["mfocuss"]),
@@ -309,7 +309,8 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
                "spec": None, "peaks": None, "peak_db": None}
         notes = []                                          # every reason that applies, in order
         if m == "DU-MFOCUSS-guarded":
-            notes.append(f"kept {'DU-MFOCUSS' if took_du else 'MFOCUSS'} (smaller LS residual), whose curve this is")
+            kept = "DU-MFOCUSS" if took_du else "MFOCUSS"
+            notes.append(f"kept {E.ROW_LABEL.get(kept, kept)} (smaller LS residual), whose curve this is")
         base = E.REFINED.get(m)
         if m == "DoAFormer" or (base == "DoAFormer" and not refine_deg):
             notes.append("gridless set predictor, no spectrum")
@@ -364,6 +365,7 @@ def run_seed(scen, col, i, refine_deg=E.REFINE_DEG):
     for k, (gt, x, snr_db) in enumerate(E.cell_scenes(scen, COLS[col][0], i + 1)):
         pass
     out = analyse(gt, x, snr_db, COLS[col][1], refine_deg)
+    out["methods"] = {E.ROW_LABEL.get(m, m): r for m, r in out["methods"].items()}   # the names the GUI shows
     out.update(scen=scen, col=col, i=i, refine_deg=refine_deg, elapsed_s=round(time.time() - t0, 2))
     return out
 

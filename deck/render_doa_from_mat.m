@@ -7,6 +7,7 @@ function [] = render_doa_from_mat()
 %                        .psd_dB [1 x K] (NaN allowed for angle-only methods),
 %                        .estimated_DoA [1 x n], .df_error (scalar)
 %     order     cellstr  (optional) field order for a stable legend / colors
+%     labels    struct   (optional) legend name per field, where it is not the field name
 %  Renders each with the real Plot_DOA and saves a PNG.
 
 set(0, 'DefaultFigureVisible', 'off');
@@ -17,7 +18,8 @@ for ci = 1:numel(cases)
         mat = fullfile(indir, sprintf('results_%s_r%d.mat', cases{ci}, r));
         if ~exist(mat, 'file'); fprintf('missing %s\n', mat); continue; end
         S = load(mat);
-        Plot_DOA(double(S.angles), S.results, double(S.anglesGT));
+        if ~isfield(S, 'labels'); S.labels = struct(); end   % written by doa_plots_correct.py since 2026-11-20
+        Plot_DOA(double(S.angles), S.results, double(S.anglesGT), S.labels);
         png = fullfile(indir, sprintf('doa_all_%s_r%d.png', cases{ci}, r));
         exportgraphics(gcf, png, 'Resolution', 150);
         close(gcf);
@@ -27,7 +29,7 @@ end
 end
 
 %% ~~~~~~~~~~~~~~~~~~~~ Plot_DOA (from DoA_Wrapper.m, headless-adapted) ~~~~~~~~~~~~~~~~~~~~ %%
-function [] = Plot_DOA(angles, results, anglesGT)
+function [] = Plot_DOA(angles, results, anglesGT, labels)
 figure('Position', [100 100 1400 900]);
 hold all;
 
@@ -41,7 +43,7 @@ end
 xlabel('Angle (degrees)');
 ylabel('Power Spectrum (dB, peak-normalized)');
 xline(anglesGT, '--g', 'LineWidth', 2);
-legendLabels = cellfun(@(m) sprintf('%s (DF Error: %.2f\xB0)', strrep(m, '_', '-'), results.(m).df_error), modeFields, 'UniformOutput', false);
+legendLabels = cellfun(@(m) sprintf('%s (DF Error: %.2f\xB0)', Field_label(labels, m), results.(m).df_error), modeFields, 'UniformOutput', false);
 legendStr = vertcat(legendLabels, {'Ground Truth Angles'});
 legend(legendStr, 'Location', 'eastoutside', 'Interpreter', 'none');
 
@@ -57,4 +59,11 @@ end
 
 title({'DoA Estimation — all algorithms', "GT Angles: " + num2str(anglesGT) + " [deg]"});
 grid minor;
+end
+
+%% ~~~~~~~~~~~~~~~~~~~~ Field_label ~~~~~~~~~~~~~~~~~~~~ %%
+function lab = Field_label(labels, m)
+% The legend name of results field m: labels.(m) when given, else the field name with '-' for '_'.
+lab = strrep(m, '_', '-');
+if isfield(labels, m); lab = char(labels.(m)); end
 end

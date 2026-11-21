@@ -18,6 +18,7 @@ Usage:  python deck/df_error_plots.py [traces.npz]
 """
 import sys
 from pathlib import Path
+import json
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
@@ -26,6 +27,8 @@ import matplotlib.pyplot as plt
 RESULTS = Path(r"C:/GitHub/DUNCS/data/simulations/results")
 OUTDIR = Path(r"C:/GitHub/DUNCS/data/simulations/Plots")
 NPZ = Path(sys.argv[1]) if len(sys.argv) > 1 else RESULTS / "eval_150_traces.npz"
+# the name each row is shown under (eval_150.ROW_LABEL), from the table of that same run
+LABEL = json.loads(NPZ.with_name(NPZ.name.replace("_traces.npz", ".json")).read_text(encoding="utf-8"))["meta"].get("labels", {})
 
 SCENARIOS = ["single", "reuse15", "reuse25", "multipath15", "multipath25"]
 COLUMNS = ["Synth-to-Synth", "Synth-to-Sim", "Sim-to-Sim"]
@@ -121,7 +124,7 @@ def fig_cdf(data, scen, have, out):
             p90.append("%.1f" % np.percentile(e, 90))
         ax.axvline(CDF_BUDGET_DEG, color="#777777", ls="--", lw=0.9)
         ax.axhline(0.9, color="#BBBBBB", ls=":", lw=0.8)
-        ax.set_title("%s   p90 %s" % (m, " / ".join(p90)), fontsize=9.5, fontweight="bold")
+        ax.set_title("%s   p90 %s" % (LABEL.get(m, m), " / ".join(p90)), fontsize=9.5, fontweight="bold")
         ax.set_xlabel("|DF error| [deg]", fontsize=8)
         if i % NCOL == 0:
             ax.set_ylabel("share of sources within x", fontsize=8)
@@ -159,7 +162,7 @@ def fig_binned(data, scen, have, key, edges, xlabel, title, sub, out):
             mid, val = binned(x[:n], y[:n], edges)
             ax.plot(mid, val, lw=1.7, marker="o", ms=3, color=COL_C[c],
                     label=c if i == 0 else None)
-        ax.set_title(m, fontsize=9.5, fontweight="bold")
+        ax.set_title(LABEL.get(m, m), fontsize=9.5, fontweight="bold")
         ax.set_xlabel(xlabel, fontsize=8)
         if i % NCOL == 0:
             ax.set_ylabel("mean |DF error| [deg]", fontsize=8)

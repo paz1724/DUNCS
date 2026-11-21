@@ -21,9 +21,10 @@ SCEN = ["single", "reuse15", "reuse25", "multipath15", "multipath25"]
 COLS = ["Synth-to-Synth", "Synth-to-Sim", "Sim-to-Sim"]
 COL_TABLE = {"Synth-to-Synth": "Synth\u2192Synth", "Synth-to-Sim": "Synth\u2192Sim",
              "Sim-to-Sim": "Sim\u2192Sim"}
-# Each "(Hof raw)" / "(raw)" row sits under the row that ends in the count-aware ML refinement of it.
+# Each "(Hof raw)" / "(raw)" row sits under the row that ends in the count-aware ML refinement of it. Rows are
+# keyed by their results-file names here; the GUI gets each under the name it is shown by (the run's meta.labels).
 METHODS = ["ML (beamscan)", "ML-2D (joint)", "ML-AP (alt. proj.)", "MUSIC (classical)", "MUSIC (Hof raw)",
-           "MFOCUSS", "MFOCUSS (Hof raw)", "IAA", "IAA (Hof raw)", "IAA + ML refine", "SubspaceNet-MUSIC", "DoAFormer",
+           "MFOCUSS", "MFOCUSS (Hof raw)", "IAA", "IAA (Hof raw)", "SubspaceNet-MUSIC", "DoAFormer",
            "DoAFormer-Lite", "DU-MFOCUSS", "DU-MFOCUSS (raw)",
            "DU-MFOCUSS-guarded"]   # a row the run lacks is skipped
 
@@ -31,6 +32,7 @@ METHODS = ["ML (beamscan)", "ML-2D (joint)", "ML-AP (alt. proj.)", "MUSIC (class
 def main():
     d = np.load(NPZ, allow_pickle=False)
     table = json.loads(TABLE.read_text(encoding="utf-8"))
+    lab = table["meta"].get("labels", {})            # results-file name -> the name the GUI shows
     out = {"meta": {}, "errors": {}, "table": {}, "crlb": {}}
     nreal = 0
     for sc in SCEN:
@@ -50,16 +52,16 @@ def main():
                     if a.ndim == 1:
                         a = a[:, None]
                     nreal = max(nreal, a.shape[0])
-                    out["errors"][sc][c][m] = [[round(float(x), 3) for x in row] for row in a]
+                    out["errors"][sc][c][lab.get(m, m)] = [[round(float(x), 3) for x in row] for row in a]
                 # Published value for THIS method. It used to sit after the az/snr loop below, so it
                 # ran once with the loop's last `m`: only DU-MFOCUSS-guarded ever got a published
                 # entry, and the GUI's table comparison silently checked one method of ten.
                 t = table["cells"].get(f"{sc}|{tc}|{m}")
                 if t:
-                    out["table"][sc][c][m] = {"rms": t[0], "md": t[1], "rms_all": t[2], "gospa": t[4]}
+                    out["table"][sc][c][lab.get(m, m)] = {"rms": t[0], "md": t[1], "rms_all": t[2], "gospa": t[4]}
                 ke = f"{sc}__{c}____est__{m}"             # per-seed estimates, NaN-padded (deck/eval_150.py)
                 if ke in d.files:
-                    out.setdefault("est", {}).setdefault(sc, {}).setdefault(c, {})[m] = [
+                    out.setdefault("est", {}).setdefault(sc, {}).setdefault(c, {})[lab.get(m, m)] = [
                         [None if not np.isfinite(v) else round(float(v), 3) for v in row]
                         for row in np.atleast_2d(np.asarray(d[ke], float))]
             for mk, field in (("__az", "az"), ("__snr", "snr")):
@@ -70,7 +72,7 @@ def main():
                         [[round(float(x), 2) for x in row] for row in v] if v.ndim > 1
                         else [round(float(x), 2) for x in v])
     out["meta"] = {"realizations": nreal, "scenarios": SCEN, "columns": COLS,
-                   "methods": [m for m in METHODS if m in out["errors"]["single"][COLS[0]]],
+                   "methods": [lab.get(m, m) for m in METHODS if lab.get(m, m) in out["errors"]["single"][COLS[0]]],
                    "table_realizations": table["meta"].get("N"),
                    "carrier_mhz": table["meta"].get("carrier_mhz"),
                    # the tables' scoring, so the GUI recomputes the published numbers by the same rule
@@ -78,7 +80,7 @@ def main():
                    "gospa_c_deg": GOSPA_C_DEG,
                    "run": TABLE.stem,    # the seed runner's reruns are checked against THIS run
                    # rows that END in the count-aware ML refinement -> the Hof output each refines
-                   "count_refined": table["meta"].get("count_refined", {}),
+                   "count_refined": {lab.get(k, k): v for k, v in table["meta"].get("count_refined", {}).items()},
                    "note": table["meta"].get("note", "")}
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")

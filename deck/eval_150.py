@@ -49,13 +49,16 @@ SM = SystemModel(cfg.system_model); T = int(SM.params.T)
 CARRIER = getattr(cfg.system_model, "carrier_freq_mhz", None)
 steer = lambda a: np.asarray(SM.steering_vec(float(np.deg2rad(a))))
 FRONT = [-70, 70]
-MG = np.arange(FRONT[0], FRONT[1] + 1e-6, 0.2)
-A = np.stack([steer(t) for t in MG], axis=1); An2 = np.sum(np.abs(A) ** 2, axis=0)
-CG = np.arange(FRONT[0], FRONT[1] + 1e-6, 1.0); BC = np.stack([steer(t) for t in CG], axis=1)
 # Hof's steering grid, on the same recorded manifold. One instance per method, so each keeps the
 # spectrum it last read its estimate from (the GUI's seed runner plots them).
 HOF_AZ = hof_azimuths()
 HOF_PHASOR = np.asarray(SM.steering_vec(np.deg2rad(HOF_AZ)))
+# Every ML search (ML-2D, ML-AP and the count-aware ML refinement) runs on Hof's own ML grid: its azimuths
+# (sAlg.angleRes_deg) inside the source cone, the very values HofDOA.ml reads its peaks on. Until 2026-11-20
+# it was a 0.2-deg grid (1 deg for ML-2D).
+MG = HOF_AZ[np.abs(HOF_AZ) <= FRONT[1]]
+A = np.stack([steer(t) for t in MG], axis=1); An2 = np.sum(np.abs(A) ** 2, axis=0)
+CG = np.arange(FRONT[0], FRONT[1] + 1e-6, 1.0); BC = np.stack([steer(t) for t in CG], axis=1)
 # MFOCUSS on a PAIR takes a fixed lambda, not the Lambda stage's pick: that stage reads only eigEntropy and
 # puts most two-source scenes in the 0.2-0.99 buckets, where MFOCUSS prunes to one atom (2026-10-29). The
 # stage's smallest bucket, 0.01, still fused most coherent pairs (multipath15: 44 % missed vs MUSIC's 29 %):
@@ -72,6 +75,12 @@ def mfocuss_hof():
 
 HOF = {k: mfocuss_hof() if k == "mfocuss" else HofDOA(HOF_PHASOR, HOF_AZ, FRONT[1])
        for k in ("ml", "music", "mfocuss", "iaa")}
+# The ML searches report no two angles closer than Hof's ML does: sAlg.minDistDoaCluster_deg, as HofDOA reads
+# it. Until 2026-11-20 ML-AP and the refinement had no such rule and ML-2D used 2 deg: their stored pair
+# estimates held 525 with both angles within 3 deg (one source reported twice; deck/ml_hof_grid_check.py). Hof's
+# rows held 6, all IAA's at exactly 3.0 deg: its one-peak-per-cluster rule drops only gaps below minDistDoaCluster_deg.
+ML_MIN_PEAK_SEP_DEG = HOF["ml"].min_dist
+SEP_TOL_DEG = 1e-6                   # grid values are rounded to 0.1 deg: a nominal 3.0-deg gap counts as 3.0
 
 def beamscan(x):
     """Normalized beamscan power mean_t |a^H y_t|^2 / ||a||^2 over MG: ML's spectrum."""
@@ -101,21 +110,40 @@ def ml2d_doa(x, M):
     the classical matched filter only for M >= 2 -- where it fits BOTH sources at once instead of
     picking two peaks of a one-dimensional spectrum. That is why it is not bounded by the Rayleigh
     limit: it never asks whether the spectrum has two lobes, only which PAIR best explains R_hat.
-    Cost is O(G^M) (exhaustive), so it is a benchmark rather than a real-time method.
+    Cost is O(G^M) (exhaustive), so it is a benchmark rather than a real-time method. It searches Hof's ML
+    grid MG for the best pair that is a PEAK of the criterion (no grid neighbour higher) and apart(), as Hof's
+    peak search spaces peaks. Without the peak condition the best apart() pair often sat on the edge of the
+    excluded band, 3.1 deg apart: one source reported twice (2026-11-20).
     """
     if M == 1:
         return ml_doa(x, 1)
-    iu = np.triu_indices(len(CG), k=ML2D_MIN_GAP_COLS)
-    b = int(np.argmax(ml2d_criterion(x)[iu]))
-    return np.sort([CG[iu[0][b]], CG[iu[1][b]]])
+    F = ml2d_criterion(x)
+    Fp = np.pad(F, 1, constant_values=-np.inf)        # a grid end is no obstacle: the cone edge stays reportable
+    peak = (F >= Fp[:-2, 1:-1]) & (F >= Fp[2:, 1:-1]) & (F >= Fp[1:-1, :-2]) & (F >= Fp[1:-1, 2:])
+    cand = _ML2D_PAIRS & peak
+    b = np.unravel_index(np.argmax(np.where(cand if cand.any() else _ML2D_PAIRS, F, -np.inf)), F.shape)
+    return np.sort(MG[list(b)])
 
 
-ML2D_MIN_GAP_COLS = 2                # the joint search skips pairs closer than this many coarse columns
+def apart(a, b):
+    """True where angles a and b [deg] may both be reported: Hof's ML peak search (findpeaks MinPeakDistance)
+    drops a peak within +/-ML_MIN_PEAK_SEP_DEG of a larger one, a nominal 3.0-deg gap included (deck/eval_150.py
+    applies only this spacing to the ML searches, not findpeaks' other rules; see ml_ap_doa)."""
+    return np.abs(np.asarray(a, float) - np.asarray(b, float)) > ML_MIN_PEAK_SEP_DEG + SEP_TOL_DEG
+
+
+def peaks(p):
+    """Indices of the local maxima of a 1-D objective p over MG: above the left neighbour and not below the right
+    (a plateau counts at its first sample, as in findpeaks). Unlike findpeaks an end sample can be one: a
+    source near the cone edge whose lobe top lies outside it keeps an estimate on the edge (no bench source is
+    beyond +/-65 deg, so such an estimate is >= 5 deg off, but often within the detection threshold)."""
+    q = np.concatenate([[-np.inf], p, [-np.inf]])
+    return np.flatnonzero((q[1:-1] > q[:-2]) & (q[1:-1] >= q[2:]))
 
 
 def ml2d_criterion(x, B=None):
-    """tr[(A^H A)^-1 A^H R_hat A] for EVERY pair of dictionary angles (default: the coarse grid CG)."""
-    B = BC if B is None else B
+    """tr[(A^H A)^-1 A^H R_hat A] for EVERY pair of dictionary angles (default: Hof's ML grid MG)."""
+    B = A if B is None else B
     R = (x @ x.conj().T) / x.shape[1]
     BhRB = (B.conj().T @ R) @ B                        # a_i^H R a_j on the search grid
     BhB = B.conj().T @ B                               # a_i^H a_j  (Gram)
@@ -127,6 +155,8 @@ def ml2d_criterion(x, B=None):
     return np.real(num) / (den + 1e-12)
 
 
+# ML-2D's admissible pairs on MG (upper triangle, apart()): fixed by the grid, so built once.
+_ML2D_PAIRS = np.triu(apart(MG[:, None], MG[None, :]), 1)
 AP_MAX_ITER = 12                     # alternating-projection sweeps
 AP_TOL_DEG = 0.01                    # stop when no angle moves more than this
 
@@ -161,15 +191,27 @@ def ml_ap_doa(x, M, seeds=None, local=False):
 
     Initialization is Ziskind-Wax's: add sources one at a time, each by a 1-D search with those
     already found projected out. AP is a coordinate ascent, so it stops where no SINGLE angle can
-    improve: measured on 240 bench pair scenes against the exhaustive search on the same 0.2-deg
-    grid, it lands on the joint optimum on 56 % of them, within 1.8 deg on 90 %, and on a distant
-    local maximum on the rest (up to 78 deg away). For M = 1 it is the ML beamscan.
+    improve: measured on 240 bench pair scenes against the exhaustive search on the same grid (Hof's 0.1 deg,
+    same spacing rule; deck/ml_ap_check.py, 2026-11-20), it lands on the joint optimum on 59 % of them,
+    within 0.6 deg on 90 %, and on a distant local maximum on the rest (up to 80 deg away). For M = 1 it is
+    the ML beamscan.
 
     seeds: start from these angles (another method's estimates) instead of the sequential search; a
     source they lack is added by that same search, with the seeds projected out. local: each update
     climbs from the angle's current value to the top of its own lobe of the 1-D objective, instead of
     jumping to that objective's global maximum. A seed thus keeps the lobe it sits in, and no window
     is needed. This is the count-aware ML refinement (ml_refine_count) that ends the spectral methods.
+
+    No two angles it reports are closer than Hof's ML reports peaks (apart()), and each is a peak of its own
+    1-D objective (peaks()), as Hof's findpeaks spaces peaks. An angle whose lobe top lies within that distance
+    of another angle is the same source, so it moves to the largest peak apart from the others. Where no peak
+    is apart from them (rare: 14 of the bench's 33,600 refined/ML-AP/ML-2D pair estimates, 2026-11-20), Hof's
+    findpeaks would report fewer than M; this count-aware search keeps the best apart angle. Taking the best
+    apart() angle instead (2026-11-20, a few hours) put 270 pair estimates on the edge of the excluded band,
+    3.1 deg from the other: one source reported twice. Hof's findpeaks also never reports a cone-edge sample;
+    that rule is NOT copied: on the bench pair scenes it moved estimates sitting on the cone edge to other
+    lobes and raised the refined rows' mean pair GOSPA, while ML-AP's fell (deck/ml_hof_grid_check.py ->
+    ml_hof_grid.json). AP_MAX_ITER caps the sweeps: on coherent pairs many runs stop there before converging.
     """
     if M == 1 and seeds is None:
         return ml_doa(x, 1)
@@ -189,14 +231,28 @@ def ml_ap_doa(x, M, seeds=None, local=False):
         Ab = np.stack([steer(t) for t in angles], axis=1)
         return I - Ab @ np.linalg.pinv(Ab)
 
+    def pick(p, others, start=None):
+        """Where one update moves an angle: the top of start's own lobe (local), or the objective's maximum.
+        If that lies within Hof's spacing of another angle it is the same source, so the angle moves to the
+        largest PEAK apart from the others, never to the edge of the excluded band. Only if no peak is apart
+        from them: the best angle that is."""
+        ok = np.ones(len(MG), bool)
+        for t in others:
+            ok &= apart(MG, t)
+        j = climb(p, start) if start is not None else int(np.argmax(p))
+        if ok[j]:
+            return float(MG[j])
+        pk = [i for i in peaks(p) if ok[i]]
+        return float(MG[max(pk, key=lambda i: p[i])] if pk else MG[np.flatnonzero(ok)[np.argmax(p[ok])]])
+
     th = [] if seeds is None else [float(t) for t in np.sort(np.atleast_1d(seeds))[:M]]
     while len(th) < M:                                 # sequential initialization
-        th.append(float(MG[int(np.argmax(profile(perp(th))))]))
+        th.append(pick(profile(perp(th)), th))
     for _ in range(AP_MAX_ITER):                       # alternating refinement
         moved = 0.0
         for k in range(M):
-            p = profile(perp([th[j] for j in range(M) if j != k]))
-            new = float(MG[climb(p, int(np.argmin(np.abs(MG - th[k])))) if local else int(np.argmax(p))])
+            others = [th[j] for j in range(M) if j != k]
+            new = pick(profile(perp(others)), others, int(np.argmin(np.abs(MG - th[k]))) if local else None)
             moved = max(moved, abs(new - th[k]))
             th[k] = new
         if moved < AP_TOL_DEG:
@@ -217,8 +273,6 @@ def ml_refine_count(x, doa_deg, M):
     return ml_ap_doa(x, M, seeds=np.atleast_1d(np.asarray(doa_deg, float)), local=True)
 
 
-ML_MIN_PEAK_SEP_DEG = 2.0            # minimum spacing between reported ML peaks
-                                     # (cArray's minDistDoaCluster_deg)
 EIG_EPS = 1e-12                      # diagonal loading for the sample-covariance eigendecomposition
 
 def music_spectrum(x, M):
@@ -328,6 +382,12 @@ REFINED = {"DoAFormer + ML refine": "DoAFormer"}     # row -> the method it refi
 # row -> the output it refines.
 COUNT_REFINED = {"MUSIC (classical)": "MUSIC (Hof raw)", "MFOCUSS": "MFOCUSS (Hof raw)", "IAA": "IAA (Hof raw)",
                  "DU-MFOCUSS": "DU-MFOCUSS (raw)"}
+# The NAME each refined row is shown under (GUI, tables, plots), so its last stage is in its name: on the
+# bench's one-source scenes all four climb to the beamscan top, ML's estimate, on 1,199 of 1,200 (2026-11-20;
+# a seed in a side lobe climbs that lobe instead: IAA on 2 of 400 recordings). The keys stay the rows' names
+# in the results files, where older runs and before/after slides use them too.
+ROW_LABEL = {"MUSIC (classical)": "MUSIC + ML refine", "MFOCUSS": "MFOCUSS + ML refine",
+             "IAA": "IAA + ML refine", "DU-MFOCUSS": "DU-MFOCUSS + ML refine"}
 _RG = np.deg2rad(np.linspace(*map(float, SM.params.doa_range), int(_DFA["refine_grid"])))
 _RG_T = torch.as_tensor(_RG, dtype=torch.float64, device=device)
 _RA = torch.as_tensor(np.asarray(SM.steering_vec(_RG)), dtype=torch.complex128, device=device)
@@ -391,6 +451,7 @@ def estimate(x, M, dom, refine_deg=REFINE_DEG):
 
 # Rows that `--add NAME` can score into a finished run on their own (the rest of the run is untouched).
 ADDABLE = {"DoAFormer-Lite": lambda x, M, dom: md_(LEARNED[dom]["lite"], x, M),
+           "ML-2D (joint)": lambda x, M, dom: ml2d_doa(x, M), "ML-AP (alt. proj.)": lambda x, M, dom: ml_ap_doa(x, M),
            "MFOCUSS (Hof raw)": lambda x, M, dom: HOF["mfocuss"].mfocuss(x, M),
            "DU-MFOCUSS (raw)": lambda x, M, dom: LEARNED[dom]["du"](x, M)}
 
@@ -424,7 +485,10 @@ RUN_NOTE = ("150 MHz; ML/MUSIC/MFOCUSS/IAA = Hof cArray ports (true M, +/-70 con
             "end in the count-aware ML refinement (count_refined: seeded alternating-projection ML, each angle climbing its "
             "own lobe) since 2026-11-01, and so does "
             "DU-MFOCUSS; their own outputs are the '(Hof raw)' / '(raw)' rows. DU-MFOCUSS = learned per-layer "
-            "factors on the MFOCUSS row's own (lambda, p) since 2026-11-19 (before: on a fixed lambda 0.99).")
+            "factors on the MFOCUSS row's own (lambda, p) since 2026-11-19 (before: on a fixed lambda 0.99). "
+            "ML-2D, ML-AP and the count-aware ML refinement search Hof's ML grid (0.1 deg) and report only PEAKS of "
+            "their criterion, no two within Hof's minDistDoaCluster_deg (3 deg), since 2026-11-20 "
+            "(before: a 0.2-deg grid, 1 deg for ML-2D; no spacing rule, 2 deg for ML-2D).")
 
 
 def cell_scenes(scen, cname, n=N):
@@ -476,10 +540,14 @@ def main():
                         "count_mismatch": {}},     # scenes where a method returned != M estimates
                "scenarios": list(SCEN), "columns": [c[0] for c in COLUMNS], "cells": {}}
     out["meta"].update(refine_deg=REFINE_DEG, refine_min_sep_deg=REFINE_MIN_SEP_DEG,
-                       refined=REFINED)            # the "+ ML refine" rows and the method each refines
+                       refined=REFINED,            # the "+ ML refine" rows and the method each refines
+                       labels=ROW_LABEL,           # the name each count-refined row is shown under
+                       ml_grid_step_deg=round(float(MG[1] - MG[0]), 6), ml_min_peak_sep_deg=ML_MIN_PEAK_SEP_DEG)
     if ADD_COUNT:                                  # the rows it rescores describe themselves
         out["meta"].pop("ap_refine_win_deg", None)   # the window the hill-climb replaced
         out["meta"].update(note=RUN_NOTE, count_refined=COUNT_REFINED, beam_half_width_deg=BEAM_HALF_WIDTH_DEG)
+    if ADD in ("ML-2D (joint)", "ML-AP (alt. proj.)"):     # their grid and spacing rule are in the note
+        out["meta"].update(note=RUN_NOTE)
     if ADD in ("MFOCUSS (Hof raw)", "DU-MFOCUSS (raw)"):   # MFOCUSS's lambda policy, which DU-MFOCUSS scales
         out["meta"].update(note=RUN_NOTE, mfocuss_pair_lambda=PAIR_LAMBDA)
     traces = {}
