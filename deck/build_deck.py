@@ -4019,7 +4019,8 @@ def _refined_eq_ml_txt():
     r = _refined_eq_ml()
     if r is None:
         return "[run python deck/eval_150.py 400 --add-count]"
-    return (f"The four + ML refine rows return ML's estimate on {r[0]:,} of {r[1]:,} seeds. "
+    return (f"The four refined rows (three + ML refine, and DU-MFOCUSS's gate, which refines every single source) return "
+            f"ML's estimate on {r[0]:,} of {r[1]:,} seeds. "
             f"On one source the refinement climbs to the beamscan top, on ML's own {_ML_GRID_DEG:g}° grid.")
 
 
@@ -4589,7 +4590,8 @@ def add_e150_table_slide(scen, title, subtitle, metric="gospa"):
               "One fixed seed per scenario\u00d7column, so every method sees the SAME 400 scenes. The comparison is therefore paired. "
               "Per scene, estimates are matched one-to-one to the true angles by Hungarian assignment. A source counts as DETECTED "
               "if its matched error clears the threshold. That threshold is half the true separation, capped at 10\u00b0. "
-              "MUSIC, MFOCUSS, IAA and DU-MFOCUSS end in a count-aware ML refinement; the italic row beneath each is its output before it. "
+              "MUSIC, MFOCUSS and IAA end in a count-aware ML refinement; DU-MFOCUSS ends in it only where its sources do not look "
+              "coherent (a gate, since 2026-11-22). The italic row beneath each is its output before it. "
               + _E150_METRIC_NOTE[metric],
               size=7.0, italic=True, color=COL_SUB)
     _add_text(sl, 0.3, y + 0.55, 12.85, 0.26,
@@ -4847,9 +4849,9 @@ _TRADEOFF_ROWS = [   # (row title, colour, methods summarized, what the method I
     ("DoAFormer", THEMES["SubspaceNet"][1], ("DoAFormer",),
      "Gridless transformer set predictor; its own output, no ML polish."),
     ("DU-MFOCUSS", THEMES["DUNCS"][1], ("DU-MFOCUSS",),
-     "The MFOCUSS row unrolled, with a learned factor on its own \u03bb and p per layer; zero coefficients reproduce the MFOCUSS row exactly. It ends in the same ML refinement as MFOCUSS."),
+     "The MFOCUSS row unrolled, with a learned factor on its own \u03bb and p per layer; zero coefficients reproduce the MFOCUSS row exactly. It ends in MFOCUSS's ML refinement only where its sources do not look coherent: a gate on the waveform correlation."),
     ("DU-MFOCUSS-guarded", THEMES["DUNCS"][1], ("DU-MFOCUSS-guarded",),
-     "Per-sample better-of(DU, MFOCUSS) by reconstruction residual: no ground truth needed."),
+     "Per-sample better-of(always-refined DU, MFOCUSS) by reconstruction residual: no ground truth needed. It predates DU's gate and does not use it."),
 ]
 
 
@@ -6206,6 +6208,8 @@ def add_ml_hof_grid_slide():
         ])
 
 _E150_PRE_DURETRAIN = _E150.with_name("eval_150_pre_duretrain.json")   # after the grid change, before DU's retrain
+_E150_PRE_DUGATE = _E150.with_name("eval_150_pre_dugate.json")         # after the retrain, before DU's refinement gate
+_DU_GATE = _E150.with_name("du_refine_gate.json")                      # deck/du_refine_gate.py: the gate's dev tuning
 _DU_LOGS_PRE_HOFGRID = {d: Path(rf"C:/GitHub/DUNCS/data/weights/pre_hofgrid/du_hof_150MHz_{d}_log.json")
                         for d in ("synth", "datasim")}         # the 2026-11-19 DU, trained on the 0.2-deg refinement
 _DU_RETRAIN_REF = _E150.with_name("du_retrain_refcheck.json")   # the reference and verifier agents' verdicts
@@ -6273,10 +6277,12 @@ def add_du_retrain_slide():
     cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
     scens = tuple(_E150_SOURCES)
     du, mf = "DU-MFOCUSS", "MFOCUSS"
-    vs_self = lambda new=None: [_run_word(s_, c_, du, _E150_PRE_HOFGRID, new) for s_ in scens for c_ in cols]
-    vs_mf = lambda a, b, run=None: [_pair_word(s_, c_, a, b, run) for s_ in scens for c_ in cols]
+    # this round's own final run (before DU's refinement gate of 2026-11-22): later rounds do not rewrite it
+    rnd = _E150_PRE_DUGATE if _E150_PRE_DUGATE.exists() else _E150
+    vs_self = lambda new=rnd: [_run_word(s_, c_, du, _E150_PRE_HOFGRID, new) for s_ in scens for c_ in cols]
+    vs_mf = lambda a, b, run=rnd: [_pair_word(s_, c_, a, b, run) for s_ in scens for c_ in cols]
     # the cells' own precision: the json rounds each cell to 2 decimals
-    mean_pair = lambda run=None: sum(_run_cells(run)[f"{s_}|{c_}|{du}"][4] for s_ in _E150_PAIRS for c_ in cols) / (len(_E150_PAIRS) * len(cols))
+    mean_pair = lambda run=rnd: sum(_run_cells(run)[f"{s_}|{c_}|{du}"][4] for s_ in _E150_PAIRS for c_ in cols) / (len(_E150_PAIRS) * len(cols))
     theta = lambda p_: _json.loads(p_.read_text(encoding="utf-8"))["theta"]
     regs = (("1", "one source"), ("2", "pairs"))
     kept = {d: all(_np.array_equal(theta(w_new[d])[M], theta(w_old[d])[M]) for M, _ in regs) for d in logs}
@@ -6296,11 +6302,12 @@ def add_du_retrain_slide():
     # multipath: DU's own output against every row that ends in the ML refinement, and the joint-ML optimum itself
     mp = [s_ for s_ in scens if s_.startswith("multipath")]
     refined_rows = [*_E150_LABEL, "ML-2D (joint)"]
-    lead = sum(_E150_CELLS[f"{s_}|{c_}|{du} (raw)"][4] < min(_E150_CELLS[f"{s_}|{c_}|{r}"][4] for r in refined_rows)
+    rc = _run_cells(rnd)
+    lead = sum(rc[f"{s_}|{c_}|{du} (raw)"][4] < min(rc[f"{s_}|{c_}|{r}"][4] for r in refined_rows)
                for s_ in mp for c_ in cols)
     cl = cols[-1]
-    mp_txt = "; ".join(f"{_SCEN_LAB[s_]} {_E150_CELLS[f'{s_}|{cl}|{du} (raw)'][4]:.2f}, "
-                       f"{_E150_CELLS[f'{s_}|{cl}|{du}'][4]:.2f} and {_E150_CELLS[f'{s_}|{cl}|ML-2D (joint)'][4]:.2f}°" for s_ in mp)
+    mp_txt = "; ".join(f"{_SCEN_LAB[s_]} {rc[f'{s_}|{cl}|{du} (raw)'][4]:.2f}, "
+                       f"{rc[f'{s_}|{cl}|{du}'][4]:.2f} and {rc[f'{s_}|{cl}|ML-2D (joint)'][4]:.2f}°" for s_ in mp)
     ref = _json.loads(_DU_RETRAIN_REF.read_text(encoding="utf-8")) if _DU_RETRAIN_REF.exists() else None
     mr = logs["synth"]["ml_refine"]
     return _journey_slide(
@@ -6335,7 +6342,7 @@ def add_du_retrain_slide():
             ("⑥ Found — the refinement erases DU's multipath lead",
              f"On {lead} of {len(mp) * len(cols)} multipath cells DU's own output has a lower GOSPA than every + ML refine row and ML-2D. "
              f"The refinement pulls it to the joint-ML optimum, which coherence biases. {cl}, DU own, + ML refine, ML-2D: "
-             f"{mp_txt}. Whether to refine DU on coherent pairs is open.",
+             f"{mp_txt}. Answered on the gate slide: refine only where the sources do not look coherent.",
              COL_WARN, 0.5),
             ("⑦ Checked — Hof's MATLAB, then a verifier",
              (" ".join(ref["summary"] + ([ref["verifier"]] if ref.get("verifier") else [])) if ref
@@ -6383,6 +6390,68 @@ def add_gui_check_slide():
             ("⑥ Open — for a decision",
              " ".join(g["open"]),
              COL_SUB, 0.55),
+        ])
+
+def add_du_gate_slide():
+    """2026-11-22: DU-MFOCUSS's deployed row refines only where its sources do not look coherent (eval_150.du_gate)."""
+    title = "DU-MFOCUSS refines only where its sources do not look coherent"
+    if not (_DU_GATE.exists() and _E150_PRE_DUGATE.exists()):
+        return _journey_slide(title, "DUNCS", "[run python deck/du_refine_gate.py, then eval_150.py --add-count]", [])
+    gt = _json.loads(_DU_GATE.read_text(encoding="utf-8"))
+    sig, pick = gt["signals"], gt["picked"]
+    thr = _E150_META.get("du_gate_coherence")
+    cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
+    scens = tuple(_E150_SOURCES)
+    du, mf, c0, cl = "DU-MFOCUSS", "MFOCUSS", _E150_C0, cols[-1]
+    pre, now = _run_cells(_E150_PRE_DUGATE), _E150_CELLS
+    g4 = lambda cells, s_, c_, m: cells[f"{s_}|{c_}|{m}"][4]
+    vs_mf = lambda run=None: [_pair_word(s_, c_, du, mf, run) for s_ in scens for c_ in cols]
+    w0, w1 = vs_mf(_E150_PRE_DUGATE), vs_mf()
+    vs_always = [_run_word(s_, c_, du, _E150_PRE_DUGATE) for s_ in scens for c_ in cols]
+    mean_pair = lambda cells, m: sum(g4(cells, s_, c_, m) for s_ in _E150_PAIRS for c_ in cols) / (len(_E150_PAIRS) * len(cols))
+    mp = [s_ for s_ in scens if s_.startswith("multipath")]
+    hurt = sum(g4(pre, s_, c_, du + " (raw)") < g4(pre, s_, c_, du) for s_ in mp for c_ in cols)
+    pair = lambda cells, s_, c_, a, b: f"{g4(cells, s_, c_, a):.2f} vs {g4(cells, s_, c_, b):.2f}°"
+    dev = lambda k: f"{sig[k]['best_threshold']:g} → {sig[k]['mean_ratio']:.3f}" + ("" if sig[k]["qualifies"] else " (a type trails)")
+    ratios = sig[pick]["ratios"]
+    rng = lambda kind: _range_txt([v for k, v in ratios.items() if kind in k], "{:.2f}")
+    before_after = lambda s_, c_: f"{_SCEN_LAB[s_]} {c_} {g4(pre, s_, c_, du):.2f} → {g4(now, s_, c_, du):.2f}°"
+    return _journey_slide(
+        title, "DUNCS",
+        "DU-MFOCUSS ended in the count-aware ML refinement, which helps independent pairs and one source but hurts "
+        "coherent pairs. Its deployed row now refines only where the scene's own data say the sources are not coherent.",
+        [
+            ("① Symptom — the refinement hurts coherent pairs",
+             f"Always refined, DU trailed its own output on {hurt} of {len(mp) * len(cols)} multipath cells: {cl} "
+             + "; ".join(f"{_SCEN_LAB[s_]} {pair(pre, s_, cl, du + ' (raw)', du)}" for s_ in mp)
+             + f". On independent pairs it helps: reuse ≥15° {c0} {pair(pre, 'reuse15', c0, du + ' (raw)', du)}.",
+             COL_WARN, 0.5),
+            ("② Cause — coherence biases the joint-ML optimum",
+             f"The refinement climbs the joint deterministic-ML criterion. Its exhaustive optimum, ML-2D, lands with the refined "
+             f"rows on multipath ({cl}: " + ", ".join(f"{g4(now, s_, cl, 'ML-2D (joint)'):.2f}°" for s_ in mp)
+             + "). The two paths carry one waveform (ρ = 0.9); the criterion fits them as two independent sources.",
+             COL_WARN, 0.5),
+            ("③ Rule — refine unless the sources look coherent",
+             f"|ρ| is the correlation of the two sources' least-squares waveforms. Measured at DU's own angles and at the refined "
+             f"ones: both above {thr:g}, DU keeps its own output; otherwise it refines. One source always refines. "
+             "It reads only the scene's own data, no scene label.",
+             THEMES["DUNCS"][1], 0.5),
+            ("④ Tuned on dev scenes, never the bench",
+             f"{gt['n_per_pairing']:,} synthetic and {gt['n_per_pairing']:,} DataSim dev scenes (retrain_150's generator, seed "
+             f"{gt['dev_seed']}), scored in the three train → test pairings. Mean GOSPA ratio to MFOCUSS + ML refine, at the best threshold with no type trailing "
+             f"it: own angles {dev('coh')}; refined angles {dev('coh_ref')}; both {dev('coh_min')}; refinement move "
+             f"{dev('move')}. Always refined: {gt['always_refine']['mean_ratio']:.3f}. Picked: both. Dev ratios: multipath "
+             f"{rng('multipath')}, reuse {rng('reuse')}.",
+             THEMES["DUNCS"][1], 0.6),
+            ("⑤ Bench — gated against always refined",
+             f"Against MFOCUSS + ML refine, paired bootstrap over {len(scens) * len(cols)} cells: {_words_txt(w0)} → "
+             f"{_words_txt(w1)}. Against always refined, directly: {_words_txt(vs_always)} (the losses: reuse). Mean pair GOSPA {mean_pair(pre, du):.2f} → {mean_pair(now, du):.2f}° (DU's own output "
+             f"{mean_pair(now, du + ' (raw)'):.2f}°, MFOCUSS {mean_pair(now, mf):.2f}°). "
+             + (lambda t: t[:1].upper() + t[1:])("; ".join(before_after(s_, cl) for s_ in ("multipath25", "reuse25"))) + ".",
+             _trend_col(w0, w1), 0.55),
+            ("⑥ Checked — a separate verifier",
+             gt.get("verifier", "[the verifier's verdict, in du_refine_gate.json]"),
+             COL_OK, 0.45),
         ])
 
 _BATCH_ORDER = _E150.with_name("batch_order.json")              # written by deck/batch_order_check.py
@@ -8219,6 +8288,7 @@ def main():
         ("ML searches on Hof's ML grid and spacing — the + ML refine rows", add_ml_hof_grid_slide),
         ("DU-MFOCUSS retrained on Hof's ML grid and spacing", add_du_retrain_slide),
         ("GUI check — expected vs shown, judged by a third agent", add_gui_check_slide),
+        ("DU-MFOCUSS refines only where its sources do not look coherent", add_du_gate_slide),
         ("Training order — single and pair batches, interleaved", add_batch_order_slide),
         ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
         ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -8426,6 +8496,7 @@ def main():
             ("ML searches on Hof's ML grid and spacing — the + ML refine rows", add_ml_hof_grid_slide),
             ("DU-MFOCUSS retrained on Hof's ML grid and spacing", add_du_retrain_slide),
             ("GUI check — expected vs shown, judged by a third agent", add_gui_check_slide),
+            ("DU-MFOCUSS refines only where its sources do not look coherent", add_du_gate_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -8543,6 +8614,7 @@ def main():
             ("ML searches on Hof's ML grid and spacing — the + ML refine rows", add_ml_hof_grid_slide),
             ("DU-MFOCUSS retrained on Hof's ML grid and spacing", add_du_retrain_slide),
             ("GUI check — expected vs shown, judged by a third agent", add_gui_check_slide),
+            ("DU-MFOCUSS refines only where its sources do not look coherent", add_du_gate_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),

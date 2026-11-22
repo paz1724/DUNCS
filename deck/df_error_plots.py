@@ -33,6 +33,9 @@ LABEL = json.loads(NPZ.with_name(NPZ.name.replace("_traces.npz", ".json")).read_
 SCENARIOS = ["single", "reuse15", "reuse25", "multipath15", "multipath25"]
 COLUMNS = ["Synth-to-Synth", "Synth-to-Sim", "Sim-to-Sim"]
 COL_C = {"Synth-to-Synth": "#4C72B0", "Synth-to-Sim": "#DD8452", "Sim-to-Sim": "#55A868"}
+# and a marker each, as in MATLAB's plots, so the columns never rest on colour alone (colour-blind readers)
+COL_M = {"Synth-to-Synth": "o", "Synth-to-Sim": "s", "Sim-to-Sim": "^"}
+CDF_MARKERS = 10                                  # markers spread along each CDF curve
 METHODS = ["ML (beamscan)", "ML-2D (joint)", "MUSIC (classical)", "MFOCUSS",
            "IAA", "SubspaceNet-MUSIC", "DoAFormer", "DoAFormer-Lite", "DU-MFOCUSS"]
 NCOL = 4
@@ -120,7 +123,8 @@ def fig_cdf(data, scen, have, out):
             x, y = ecdf(e)
             # Start the step at (0, 0) so the curve reads as a distribution, not a floating line.
             ax.plot(np.concatenate(([0.0], x)), np.concatenate(([0.0], y)),
-                    drawstyle="steps-post", lw=1.6, color=COL_C[c], label=c if i == 0 else None)
+                    drawstyle="steps-post", lw=1.6, color=COL_C[c], marker=COL_M[c], ms=4.5, mfc="white",
+                    markevery=max(1, len(x) // CDF_MARKERS), label=c if i == 0 else None)
             p90.append("%.1f" % np.percentile(e, 90))
         ax.axvline(CDF_BUDGET_DEG, color="#777777", ls="--", lw=0.9)
         ax.axhline(0.9, color="#BBBBBB", ls=":", lw=0.8)
@@ -160,7 +164,7 @@ def fig_binned(data, scen, have, key, edges, xlabel, title, sub, out):
                 x, y = np.repeat(meta, reps), err.ravel()
             n = min(len(x), len(y))
             mid, val = binned(x[:n], y[:n], edges)
-            ax.plot(mid, val, lw=1.7, marker="o", ms=3, color=COL_C[c],
+            ax.plot(mid, val, lw=1.7, marker=COL_M[c], ms=4, color=COL_C[c],
                     label=c if i == 0 else None)
         ax.set_title(LABEL.get(m, m), fontsize=9.5, fontweight="bold")
         ax.set_xlabel(xlabel, fontsize=8)

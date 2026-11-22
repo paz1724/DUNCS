@@ -101,7 +101,7 @@
   .mlist { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line-soft); border-radius: 4px; padding: 6px; }
   .mrow { display: flex; align-items: center; gap: 7px; font-size: 12.5px; padding: 2px 3px; border-radius: 3px; cursor: pointer; }
   .mrow:hover { background: var(--surface-2); }
-  .swatch { width: 11px; height: 11px; border-radius: 2px; flex: none; }
+  .mk { flex: none; vertical-align: -2px; }
   .mrow span { overflow-wrap: anywhere; }
   .mini { display: flex; gap: 6px; margin-top: 7px; }
   .mini button { font-size: 11.5px; padding: 5px 6px; cursor: pointer; }
@@ -315,10 +315,28 @@ const METHOD_COLOR = {
   "MUSIC + ML refine": "#8A2E5D", "MUSIC (Hof raw)": "#4E7A29", "MFOCUSS + ML refine": "#9E2B2B",
   "MFOCUSS (Hof raw)": "#2E7D8C", "IAA + ML refine": "#7A5C15", "IAA (Hof raw)": "#6D4C9F",
   "SubspaceNet-MUSIC": "#CC8317", "DoAFormer": "#51A0AD", "DoAFormer-Lite": "#643E0F",
-  "DU-MFOCUSS + ML refine": "#8970CE", "DU-MFOCUSS (raw)": "#4E328A", "DU-MFOCUSS-guarded": "#A27964"};
-const MARKER_MAX = 150;     // above this many seeds the per-seed markers merge into a
-                            // solid band, so the line is drawn without them. The seeds
-                            // are all still plotted -- nothing is truncated.
+  "DU-MFOCUSS + gated refine": "#8970CE", "DU-MFOCUSS (raw)": "#4E328A", "DU-MFOCUSS-guarded": "#A27964"};
+// Each method's MARKER, as in MATLAB's plots, so identity never rests on colour alone (with 15 rows no palette
+// keeps every pair apart for colour-blind readers). One shape per method family: filled for the row the bench
+// deploys, hollow for that method's own output before the ML refinement. Shapes: o circle, s square, d diamond,
+// ^ v < > triangles, p pentagram, h hexagram, x + * strokes. A method not listed takes MARKER_CYCLE by position.
+const METHOD_MARKER = {
+  "ML (beamscan)": ["o", true], "ML-2D (joint)": ["x", false], "ML-AP (alt. proj.)": ["+", false],
+  "MUSIC + ML refine": ["s", true], "MUSIC (Hof raw)": ["s", false],
+  "MFOCUSS + ML refine": ["d", true], "MFOCUSS (Hof raw)": ["d", false],
+  "IAA + ML refine": ["^", true], "IAA (Hof raw)": ["^", false],
+  "SubspaceNet-MUSIC": ["v", true], "DoAFormer": ["<", true], "DoAFormer-Lite": ["p", true],
+  "DU-MFOCUSS + gated refine": ["h", true], "DU-MFOCUSS (raw)": ["h", false], "DU-MFOCUSS-guarded": [">", true]};
+const MARKER_CYCLE = [["o", true], ["s", true], ["d", true], ["^", true], ["v", true], ["<", true], [">", true],
+                      ["p", true], ["h", true], ["x", false], ["+", false], ["*", false]];
+const MARKER_R = 6;         // marker radius on the charts [canvas px]
+const ESTIMATE_MARKER_SCALE = 1.6;   // a spectrum's estimate markers are this much larger than its curve markers
+const ESTIMATE_HALO_PX = 3; // ... on a halo of the surface colour this much wider [canvas px]
+const MARKERS_PER_CURVE = 12;   // markers spread along a curve (CDF, spectrum, a long per-seed run), staggered per
+                            // method so two curves' markers do not sit on the same x
+const MARKER_MAX = 150;     // up to this many seeds every per-seed point carries its marker; above, they would
+                            // merge into a band, so the line carries MARKERS_PER_CURVE of them. The seeds are all
+                            // still plotted -- nothing is truncated.
 const DUPLICATE_ROWS = ["ML-AP (alt. proj.)", "DU-MFOCUSS-guarded"];   // off on load: duplicates of a row above
 const RAW_ROWS = ["MUSIC (Hof raw)", "MFOCUSS (Hof raw)", "IAA (Hof raw)",   // each method's own output, before the
                   "DU-MFOCUSS (raw)"];   // count-aware ML refinement its + ML refine row ends in: on on load, beside it
@@ -534,7 +552,7 @@ function runChecks(ctx) {
   const fmt = l => l.slice(0, 4).map(d => `<code>${d[0]} = ${d[1]} (${(d[2] * 100).toFixed(0)}%)</code>`).join(", ")
                  + (l.length > 4 ? `, +${l.length - 4} more` : "");
   const expNote = (expected.length ? ` Expected, not counted: ${fmt(expected)}. With one source, the joint and alternating ML searches reduce to the beamscan, and classical MUSIC maximizes |u₁ᴴa|², the beamscan of the dominant eigenvector. The rows that end in the count-aware ML refinement (the + ML refine rows) climb to the top of their beamscan lobe on ML's own 0.1° grid: the maximum, unless a notch in the steering splits that top.` : "")
-    + (climbs.length ? ` Also expected: ${fmt(climbs)}. The + ML refine rows end in the count-aware ML refinement: from seeds in the same lobe it reaches the same joint-ML optimum (with one source, the top of the beamscan lobe), and it keeps a Hof estimate already on it. ML-2D and ML-AP search that same joint-ML criterion, so they agree wherever ML-AP converges. DU-MFOCUSS-guarded picks one of two refined rows.` : "");
+    + (climbs.length ? ` Also expected: ${fmt(climbs)}. The + ML refine rows end in the count-aware ML refinement: from seeds in the same lobe it reaches the same joint-ML optimum (with one source, the top of the beamscan lobe), and it keeps a Hof estimate already on it. ML-2D and ML-AP search that same joint-ML criterion, so they agree wherever ML-AP converges. DU-MFOCUSS + gated refine keeps DU's own output where its sources look coherent, and refines elsewhere. DU-MFOCUSS-guarded picks one of two refined rows.` : "");
   const pct = v => `${(v * 100).toFixed(0)}%`;
   out.push(dup.length ? {
     lvl: "bad", name: "Duplicate estimators",
@@ -657,6 +675,52 @@ function renderChecks(list) {
       + (na ? `, ${na} not judged` : "");
 }
 
+/* ---------- markers (METHOD_MARKER) ---------- */
+const markerOf = m => METHOD_MARKER[m] || MARKER_CYCLE[Math.max(0, DATA.meta.methods.indexOf(m)) % MARKER_CYCLE.length];
+// A shape's unit geometry, shared by the canvas and the SVG legend icons: a circle, a polygon, or stroke segments
+function markerGeom(shape) {
+  const star = (n, inner) => ({ poly: Array.from({ length: 2 * n }, (_, k) => {
+    const a = -Math.PI / 2 + k * Math.PI / n, q = k % 2 ? inner : 1; return [q * Math.cos(a), q * Math.sin(a)]; }) });
+  switch (shape) {
+    case "o": return { circle: true };
+    case "s": return { poly: [[-.85, -.85], [.85, -.85], [.85, .85], [-.85, .85]] };
+    case "d": return { poly: [[0, -1.2], [.9, 0], [0, 1.2], [-.9, 0]] };
+    case "^": return { poly: [[0, -1.1], [1, .8], [-1, .8]] };
+    case "v": return { poly: [[0, 1.1], [1, -.8], [-1, -.8]] };
+    case "<": return { poly: [[-1.1, 0], [.8, -1], [.8, 1]] };
+    case ">": return { poly: [[1.1, 0], [-.8, -1], [-.8, 1]] };
+    case "p": return star(5, .45);
+    case "h": return star(6, .55);
+    case "x": return { lines: [[-1, -1, 1, 1], [1, -1, -1, 1]] };
+    case "+": return { lines: [[-1.15, 0, 1.15, 0], [0, -1.15, 0, 1.15]] };
+    default:  return { lines: [0, 1, 2].map(k => { const a = k * Math.PI / 3; return [-Math.cos(a), -Math.sin(a), Math.cos(a), Math.sin(a)]; }) };   // "*"
+  }
+}
+// One method's marker at (x, y), radius r [canvas px]: hollow shapes are filled with the surface colour
+function drawMarker(g, m, x, y, r, color) {
+  const [shape, filled] = markerOf(m), geo = markerGeom(shape);
+  g.save(); g.setLineDash([]); g.strokeStyle = color; g.lineWidth = Math.max(1.5, r / 3);
+  g.beginPath();
+  if (geo.circle) g.arc(x, y, r, 0, 2 * Math.PI);
+  else if (geo.poly) { geo.poly.forEach(([px, py], k) => k ? g.lineTo(x + px * r, y + py * r) : g.moveTo(x + px * r, y + py * r)); g.closePath(); }
+  else geo.lines.forEach(([a, b, c, d]) => { g.moveTo(x + a * r, y + b * r); g.lineTo(x + c * r, y + d * r); });
+  if (!geo.lines) { g.fillStyle = filled ? color : css("--surface"); g.fill(); }
+  g.stroke(); g.restore();
+}
+// The same marker as an inline SVG icon [CSS px], for the list, the tables and the readouts
+function markerSvg(m, color, px = 14) {
+  const [shape, filled] = markerOf(m), geo = markerGeom(shape), r = 0.36 * px, c = px / 2, f = v => (c + v * r).toFixed(2);
+  const fill = geo.lines ? "none" : filled ? color : "var(--surface)";
+  const body = geo.circle ? `<circle cx="${c}" cy="${c}" r="${r.toFixed(2)}"/>`
+    : geo.poly ? `<polygon points="${geo.poly.map(([x, y]) => `${f(x)},${f(y)}`).join(" ")}"/>`
+    : geo.lines.map(([a, b, d, e]) => `<line x1="${f(a)}" y1="${f(b)}" x2="${f(d)}" y2="${f(e)}"/>`).join("");
+  return `<svg class="mk" width="${px}" height="${px}" viewBox="0 0 ${px} ${px}" aria-hidden="true">`
+    + `<g style="fill:${fill};stroke:${color};stroke-width:${geo.lines ? 2 : 1.6}">${body}</g></svg>`;
+}
+// Indices of n markers spread along a curve of `len` points, staggered by the curve's position k of `count`
+const spread = (len, n, k, count) => Array.from({ length: Math.min(n, len) },
+  (_, j) => Math.min(len - 1, Math.floor((j + (k + 0.5) / Math.max(count, 1)) * len / Math.min(n, len))));
+
 /* ---------- chart ---------- */
 // Text on a plate of the surface colour, placed by the context's current textAlign / textBaseline and ink
 function platedText(g, text, x, y) {
@@ -731,13 +795,10 @@ function drawChart() {
       pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true;
     }
     g.stroke();
-    if (n <= MARKER_MAX) {                         // one marker per seed while they stay separable
-      g.fillStyle = s.color;
-      for (let i = 0; i < n; i++) {
-        if (!isFinite(s.per[i])) continue;
-        g.beginPath(); g.arc(X(i), Y(Math.min(s.per[i], ymax)), 2.6 * wk, 0, 6.2832); g.fill();
-      }
-    }
+    // the method's marker on every seed while they stay separable, else MARKERS_PER_CURVE of them, staggered
+    const at = n <= MARKER_MAX ? [...Array(n).keys()] : spread(n, MARKERS_PER_CURVE, SERIES.indexOf(s), SERIES.length);
+    for (const i of at)
+      if (isFinite(s.per[i])) drawMarker(g, s.m, X(i), Y(Math.min(s.per[i], ymax)), MARKER_R * Math.sqrt(wk), s.color);
   }
 
   // detection threshold: everything plotted sits at or below it by construction
@@ -841,6 +902,8 @@ function drawCdf(g, W, H, pl, pr, pt, pb, muted, line, soft) {
       if (c.x[i] > xmax) break;
     }
     g.stroke();
+    for (const i of spread(c.x.length, MARKERS_PER_CURVE, SERIES.indexOf(s), SERIES.length))
+      if (c.x[i] <= xmax) drawMarker(g, s.m, X(c.x[i]), Y(c.y[i]), MARKER_R * Math.sqrt(s.m === BASELINE ? BASE_WIDTH : 1), s.color);
   }
 
   if (HOVER != null && HOVER >= 0) {
@@ -877,7 +940,7 @@ function showReadout(evt) {
       SERIES.slice()
         .map(s => { const v = s.perAll.filter(isFinite); return [s, v.filter(x => x <= err).length / (v.length || 1), q != null ? quantile(v, q) : null]; })
         .sort((a, b) => b[1] - a[1])
-        .map(([s, frac, eq]) => `<div><span style="color:${s.color}">●</span>&nbsp;${s.m}<span>${(frac * 100).toFixed(0)}%${eq != null ? ` · ${eq.toFixed(2)}°` : ""}</span></div>`)
+        .map(([s, frac, eq]) => `<div>${markerSvg(s.m, s.color, 12)}&nbsp;${s.m}<span>${(frac * 100).toFixed(0)}%${eq != null ? ` · ${eq.toFixed(2)}°` : ""}</span></div>`)
         .join("");
     ro.style.opacity = 1;
     const xx = evt.clientX - r.left, fl = xx > r.width * 0.55;
@@ -892,7 +955,7 @@ function showReadout(evt) {
   // The chart's x is the position among the seeds IN THE SNR BAND; name the realization itself.
   ro.innerHTML = `<b>seed ${KEEP[i] + 1} · click to inspect</b>` + (HOVER_V != null ? `<b> · y = ${HOVER_V.toFixed(2)}°</b>` : "") +
     SERIES.slice().sort((a, b) => val(a.per[i]) - val(b.per[i]))
-      .map(s => `<div><span style="color:${s.color}">●</span>&nbsp;${s.m}<span>${isFinite(s.per[i]) ? s.per[i].toFixed(3) + "°" : "missed"}</span></div>`).join("");
+      .map(s => `<div>${markerSvg(s.m, s.color, 12)}&nbsp;${s.m}<span>${isFinite(s.per[i]) ? s.per[i].toFixed(3) + "°" : "missed"}</span></div>`).join("");
   ro.style.opacity = 1;
   const x = evt.clientX - r.left, flip = x > r.width * .55;
   ro.style.left = flip ? "auto" : (x + 16) + "px";
@@ -908,7 +971,7 @@ function renderTable(ctx) {
   const head = `<tr><th>Algorithm</th><th>RMS</th><th>MD</th><th>GOSPA</th></tr>`;
   const rows = SERIES.map(s => {
     const dim = DEPLOYED_OUT.includes(s.m) ? " class=\"dim\"" : "";
-    return `<tr${dim}><td><span class="swatch" style="display:inline-block;background:${s.color}"></span> ${s.m}</td>
+    return `<tr${dim}><td>${markerSvg(s.m, s.color)} ${s.m}</td>
       <td class="num">${f3(s.rms)}</td>
       <td class="num">${s.md != null ? s.md.toFixed(1) + "%" : "—"}</td>
       <td class="num">${f3(s.gospa)}</td></tr>`;
@@ -1031,7 +1094,7 @@ function renderSeed() {
     const lvl = db => db < SPEC_DB_MIN ? `< ${SPEC_DB_MIN} dB` : `${db.toFixed(1)} dB`;   // the note says what it means
     const pk = rec.peaks && rec.est.length ? rec.peaks.map((p, k) => `${p.toFixed(2)} (${lvl(rec.peak_db[k])})`).join(", ") : "—";
     const color = m === BASELINE ? css("--ink") : COLOR[m];
-    return `<tr${rec.note ? ' class="hasnote"' : ""}><td><span class="swatch" style="display:inline-block;background:${color}"></span> ${m === BASELINE ? `<b>${m}</b>` : m}</td>
+    return `<tr${rec.note ? ' class="hasnote"' : ""}><td>${markerSvg(m, color)} ${m === BASELINE ? `<b>${m}</b>` : m}</td>
       <td class="num">${rec.est.length ? f(rec.est) : "none"}</td><td class="num">${rec.errs.map(x => x.toFixed(3)).join(", ")}</td>
       <td class="num">${st ? st.map(x => x.toFixed(3)).join(", ") : "—"}</td>
       <td class="num match ${isFinite(d) ? (d <= MATCH_TOL ? "ok" : "bad") : ""}">${isFinite(d) ? (d <= MATCH_TOL ? "✓ same" : `✗ Δ ${d.toFixed(3)}`) : "—"}</td>
@@ -1161,6 +1224,7 @@ function drawSpec() {
 
   const names = DATA.meta.methods.filter(m => SEL.has(m) && r.methods[m]);
   const order = [...names.filter(m => m !== BASELINE), ...names.filter(m => m === BASELINE)];   // baseline on top
+  const estimates = [];                     // drawn last, after the GT labels: no label may hide an estimate
   for (const m of order) {
     const rec = r.methods[m], wk = m === BASELINE ? BASE_WIDTH : 1;
     const color = m === BASELINE ? css("--ink") : COLOR[m];
@@ -1172,20 +1236,27 @@ function drawSpec() {
         pen ? g.lineTo(X(grid[k]), Y(v)) : g.moveTo(X(grid[k]), Y(v)); pen = true;
       });
       g.stroke();
+      // the method's marker along the visible part of its curve above the floor (a sparse spectrum lies on the
+      // floor almost everywhere: markers there would only crowd the axis), staggered per method
+      const vis = rec.spec.map((val, k) => val != null && val > SPEC_DB_MIN && grid[k] >= v.x0 && grid[k] <= v.x1 ? k : -1)
+        .filter(k => k >= 0);
+      for (const j of spread(vis.length, MARKERS_PER_CURVE, order.indexOf(m), order.length))
+        drawMarker(g, m, X(grid[vis[j]]), Y(rec.spec[vis[j]]), MARKER_R * Math.sqrt(wk), color);
     }
-    // estimate markers: on the curve where there is one; a gridless method's sit in the headroom band
+    // estimate markers: the method's own marker, larger and on a surface halo; on the curve where there is one,
+    // in the headroom band for a gridless method
     for (const a of rec.est) {
-      const v = rec.spec ? at(rec.spec, a) : null;
-      const y = v != null ? Y(v) : Y(SPEC_DB_TOP / 2), s = 9 * Math.sqrt(wk);
-      g.fillStyle = color; g.strokeStyle = css("--surface"); g.lineWidth = 2;
-      g.beginPath();
-      if (rec.spec) { g.moveTo(X(a), y); g.lineTo(X(a) - s, y - 1.7 * s); g.lineTo(X(a) + s, y - 1.7 * s); }
-      else { g.moveTo(X(a), y - s); g.lineTo(X(a) + s, y); g.lineTo(X(a), y + s); g.lineTo(X(a) - s, y); }
-      g.closePath(); g.fill(); g.stroke();
+      const val = rec.spec ? at(rec.spec, a) : null;
+      const rr = ESTIMATE_MARKER_SCALE * MARKER_R * Math.sqrt(wk);
+      // on the curve; an estimate whose curve value sits at the floor (an atom below it) is lifted to rest on the
+      // floor whole, not drawn half-clipped (a half diamond reads as IAA's triangle)
+      const y = val != null ? Math.min(Y(val), Y(v.y0) - rr - ESTIMATE_HALO_PX) : Y(SPEC_DB_TOP / 2);
+      estimates.push(() => { drawMarker(g, m, X(a), y, rr + ESTIMATE_HALO_PX, css("--surface")); drawMarker(g, m, X(a), y, rr, color); });
     }
   }
   g.font = `${11 * 2}px "IBM Plex Mono", monospace`; g.textAlign = "left"; g.textBaseline = "top";
   gtLabels();
+  estimates.forEach(draw => draw());
   if (SPEC_HOVER != null) {
     g.strokeStyle = css("--accent"); g.lineWidth = 2; g.setLineDash([6, 6]);
     g.beginPath(); g.moveTo(X(SPEC_HOVER), pt); g.lineTo(X(SPEC_HOVER), pb); g.stroke(); g.setLineDash([]);
@@ -1211,7 +1282,7 @@ function showSpecReadout(evt) {
     .map(m => [m, r.methods[m].spec ? r.methods[m].spec[k] : null])
     .sort((p, q) => (q[1] ?? -1e9) - (p[1] ?? -1e9));
   ro.innerHTML = `<b>${grid[k].toFixed(1)}°</b>` + rows.map(([m, v]) =>
-    `<div><span style="color:${m === BASELINE ? css("--ink") : COLOR[m]}">●</span>&nbsp;${m}<span>${v != null ? v.toFixed(1) + " dB" : "no spectrum"}</span></div>`).join("");
+    `<div>${markerSvg(m, m === BASELINE ? css("--ink") : COLOR[m], 12)}&nbsp;${m}<span>${v != null ? v.toFixed(1) + " dB" : "no spectrum"}</span></div>`).join("");
   ro.style.opacity = 1;
   const x = evt.clientX - rc.left, flip = x > rc.width * .55;
   ro.style.left = flip ? "auto" : (x + 16) + "px";
@@ -1253,7 +1324,7 @@ function methodList() {
   ml.innerHTML = DATA.meta.methods.map(m => {
     const id = "m_" + m.replace(/\W+/g, "_");
     return `<label class="mrow" for="${id}"><input type="checkbox" id="${id}" data-m="${m}" ${SEL.has(m) ? "checked" : ""}>
-      <span class="swatch" style="background:${m === BASELINE ? css("--ink") : COLOR[m]}"></span><span>${m === BASELINE ? `<b>${m}</b> (baseline)` : m}</span></label>`;
+      ${markerSvg(m, m === BASELINE ? css("--ink") : COLOR[m])}<span>${m === BASELINE ? `<b>${m}</b> (baseline)` : m}</span></label>`;
   }).join("");
   ml.querySelectorAll("input").forEach(cb => cb.addEventListener("change", e => {
     e.target.checked ? SEL.add(e.target.dataset.m) : SEL.delete(e.target.dataset.m);

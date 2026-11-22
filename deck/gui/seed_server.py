@@ -58,6 +58,10 @@ COUNT_REFINE_NOTE = ("ML-refined from {base}'s {k} peak{s} (joint ML, each angle
                      "the refinement moved")
 LITE_NOTE = ("MAP of the network's own estimate (the prior) and the ML likelihood; "
              "the curve is that likelihood")
+GATE_KEPT_NOTE = ("its own output, unrefined: its sources look coherent (|rho| {r:.2f} at its own angles, {f:.2f} at the "
+                  "refined ones, both above {t:g}), where the ML refinement's optimum is biased")
+GATE_ONE_SOURCE_NOTE = "refined: the gate always refines one source"
+GATE_REFINED_NOTE = "refined: its sources do not look coherent (|rho| {r:.2f} / {f:.2f}, not both above {t:g})"
 BELOW_FLOOR_NOTE = ("{k} of its nearest peaks lie{s} below the chart's {floor:g} dB floor (a weak atom of a sparse "
                     "spectrum, still read out), so the chart does not draw {it}")
 GPU_LOST_EXIT = 75                # a serving child lost the GPU: the supervisor restarts it
@@ -241,7 +245,7 @@ def spectra(x, M, dom, est, refine_deg):
     # what the refinement moved. (Drawing the ML criterion it climbed made MFOCUSS look like a beamscan.)
     for row, base in E.COUNT_REFINED.items():
         out[row] = out[base]
-    took_du = np.array_equal(est["DU-MFOCUSS-guarded"], est["DU-MFOCUSS"])
+    took_du = np.array_equal(est["DU-MFOCUSS-guarded"], est[E.DU_REFINED_KEY])   # the guard picks refined rows
     out["DU-MFOCUSS-guarded"] = out["DU-MFOCUSS"] if took_du else out["MFOCUSS"]
     for row, base in E.REFINED.items():
         out[row] = ml if refine_deg else out[base]
@@ -318,8 +322,8 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
                "spec": None, "peaks": None, "peak_db": None}
         notes = []                                          # every reason that applies, in order
         if m == "DU-MFOCUSS-guarded":
-            kept = "DU-MFOCUSS" if took_du else "MFOCUSS"
-            notes.append(f"kept {E.ROW_LABEL.get(kept, kept)} (smaller LS residual), whose curve this is")
+            kept = "DU-MFOCUSS, always refined" if took_du else E.ROW_LABEL.get("MFOCUSS", "MFOCUSS")   # not the gated row
+            notes.append(f"kept {kept} (smaller LS residual), whose curve this is")
         base = E.REFINED.get(m)
         if m == "DoAFormer" or (base == "DoAFormer" and not refine_deg):
             notes.append("gridless set predictor, no spectrum")
@@ -338,10 +342,16 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
             if edge:
                 notes.append(REFINE_EDGE_NOTE.format(k=f"{edge} of them" if len(e) > 1 else "it", deg=refine_deg))
         cbase = E.COUNT_REFINED.get(m)
-        if cbase:
+        gate = est.get(E.DU_GATE_KEY) if m == "DU-MFOCUSS" else None
+        if gate and gate["kept_raw"]:                       # the gate kept DU's own output: nothing was refined
+            notes.append(GATE_KEPT_NOTE.format(r=gate["coh_raw"], f=gate["coh_refined"], t=gate["threshold"]))
+        elif cbase:
             k = len(np.atleast_1d(est[cbase]))
             notes.append(COUNT_REFINE_NOTE.format(base=cbase, k=k, s="" if k == 1 else "s",
                                                   added="" if k >= M else f"; {M - k} added by projection"))
+            if gate:
+                notes.append(GATE_REFINED_NOTE.format(r=gate["coh_raw"], f=gate["coh_refined"], t=gate["threshold"])
+                             if M >= 2 else GATE_ONE_SOURCE_NOTE)
         if len(e) < M:
             notes.append(short_note(*((spec[base or m]) or (None, None)), len(e), M))
         if spec[m] is not None:

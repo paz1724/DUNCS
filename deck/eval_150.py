@@ -273,6 +273,38 @@ def ml_refine_count(x, doa_deg, M):
     return ml_ap_doa(x, M, seeds=np.atleast_1d(np.asarray(doa_deg, float)), local=True)
 
 
+# DU-MFOCUSS's deployed row refines only where its sources do not look coherent (2026-11-22). The refinement climbs
+# the joint deterministic-ML criterion, whose optimum coherence biases: on the bench's multipath pairs it moved DU's
+# own estimates away from the truth in every cell (Sim->Sim multipath >= 25: 3.92 -> 6.54 deg GOSPA), while on
+# independent pairs and one source it helps. Threshold from deck/du_refine_gate.py on DEV scenes (seed 303, never
+# the bench): the lowest mean GOSPA ratio to MFOCUSS + ML refine with no scene type trailing it (paired bootstrap).
+DU_GATE_COHERENCE = 0.56
+DU_REFINED_KEY = "_DU-MFOCUSS always refined"    # estimate()'s private keys: not rows (METHODS), but the guard
+DU_GATE_KEY = "_DU-MFOCUSS gate"                 # and the seed runner read them
+
+
+def coherence(x, ang):
+    """|rho| of the least-squares source waveforms at these angles (largest pair); 0 for fewer than 2 angles."""
+    ang = np.atleast_1d(np.asarray(ang, float))
+    if len(ang) < 2:
+        return 0.0
+    At = np.stack([steer(a) for a in ang], axis=1)
+    S = np.linalg.lstsq(At, x, rcond=None)[0]
+    S = S / (np.linalg.norm(S, axis=1, keepdims=True) + 1e-30)
+    C = np.abs(S @ S.conj().T)
+    return float(np.max(C[np.triu_indices(len(ang), 1)]))
+
+
+def du_gate(x, raw, refined, M):
+    """(DU-MFOCUSS's deployed estimate, the gate's evidence). DU's own output is kept when the source count is at
+    least 2, DU returned that many angles, and the sources look coherent both at DU's own angles and at the
+    refined ones (|rho| > DU_GATE_COHERENCE at each); the refined estimate otherwise. One source always refines."""
+    raw = np.sort(np.atleast_1d(np.asarray(raw, float)))
+    c_raw, c_ref = coherence(x, raw), coherence(x, refined)
+    keep = bool(M >= 2 and len(raw) == M and min(c_raw, c_ref) > DU_GATE_COHERENCE)
+    return (raw if keep else refined), dict(kept_raw=keep, coh_raw=c_raw, coh_refined=c_ref, threshold=DU_GATE_COHERENCE)
+
+
 EIG_EPS = 1e-12                      # diagonal loading for the sample-covariance eigendecomposition
 
 def music_spectrum(x, M):
@@ -387,7 +419,7 @@ COUNT_REFINED = {"MUSIC (classical)": "MUSIC (Hof raw)", "MFOCUSS": "MFOCUSS (Ho
 # a seed in a side lobe climbs that lobe instead: IAA on 2 of 400 recordings). The keys stay the rows' names
 # in the results files, where older runs and before/after slides use them too.
 ROW_LABEL = {"MUSIC (classical)": "MUSIC + ML refine", "MFOCUSS": "MFOCUSS + ML refine",
-             "IAA": "IAA + ML refine", "DU-MFOCUSS": "DU-MFOCUSS + ML refine"}
+             "IAA": "IAA + ML refine", "DU-MFOCUSS": "DU-MFOCUSS + gated refine"}   # DU: du_gate, since 2026-11-22
 _RG = np.deg2rad(np.linspace(*map(float, SM.params.doa_range), int(_DFA["refine_grid"])))
 _RG_T = torch.as_tensor(_RG, dtype=torch.float64, device=device)
 _RA = torch.as_tensor(np.asarray(SM.steering_vec(_RG)), dtype=torch.complex128, device=device)
@@ -444,7 +476,9 @@ def estimate(x, M, dom, refine_deg=REFINE_DEG):
          "DU-MFOCUSS (raw)": L["du"](x, M)}
     for row, base in COUNT_REFINED.items():
         o[row] = ml_refine_count(x, o[base], M)
-    o["DU-MFOCUSS-guarded"] = o["DU-MFOCUSS"] if resid(x, o["DU-MFOCUSS"]) <= resid(x, o["MFOCUSS"]) else o["MFOCUSS"]
+    du_ref = o[DU_REFINED_KEY] = o["DU-MFOCUSS"]          # the guard picks between the two REFINED rows, as before
+    o["DU-MFOCUSS-guarded"] = du_ref if resid(x, du_ref) <= resid(x, o["MFOCUSS"]) else o["MFOCUSS"]
+    o["DU-MFOCUSS"], o[DU_GATE_KEY] = du_gate(x, o["DU-MFOCUSS (raw)"], du_ref, M)
     for row, base in REFINED.items():
         o[row] = ml_refine(x, o[base], refine_deg)
     return o
@@ -488,7 +522,10 @@ RUN_NOTE = ("150 MHz; ML/MUSIC/MFOCUSS/IAA = Hof cArray ports (true M, +/-70 con
             "factors on the MFOCUSS row's own (lambda, p) since 2026-11-19 (before: on a fixed lambda 0.99). "
             "ML-2D, ML-AP and the count-aware ML refinement search Hof's ML grid (0.1 deg) and report only PEAKS of "
             "their criterion, no two within Hof's minDistDoaCluster_deg (3 deg), since 2026-11-20 "
-            "(before: a 0.2-deg grid, 1 deg for ML-2D; no spacing rule, 2 deg for ML-2D).")
+            "(before: a 0.2-deg grid, 1 deg for ML-2D; no spacing rule, 2 deg for ML-2D). "
+            "DU-MFOCUSS's deployed row refines only where its sources do not look coherent (du_gate, |rho| <= "
+            "DU_GATE_COHERENCE at its own or the refined angles; tuned on dev scenes) since 2026-11-22; the guard still "
+            "picks between the two always-refined rows.")
 
 
 def cell_scenes(scen, cname, n=N):
@@ -542,7 +579,8 @@ def main():
     out["meta"].update(refine_deg=REFINE_DEG, refine_min_sep_deg=REFINE_MIN_SEP_DEG,
                        refined=REFINED,            # the "+ ML refine" rows and the method each refines
                        labels=ROW_LABEL,           # the name each count-refined row is shown under
-                       ml_grid_step_deg=round(float(MG[1] - MG[0]), 6), ml_min_peak_sep_deg=ML_MIN_PEAK_SEP_DEG)
+                       ml_grid_step_deg=round(float(MG[1] - MG[0]), 6), ml_min_peak_sep_deg=ML_MIN_PEAK_SEP_DEG,
+                       du_gate_coherence=DU_GATE_COHERENCE)
     if ADD_COUNT:                                  # the rows it rescores describe themselves
         out["meta"].pop("ap_refine_win_deg", None)   # the window the hill-climb replaced
         out["meta"].update(note=RUN_NOTE, count_refined=COUNT_REFINED, beam_half_width_deg=BEAM_HALF_WIDTH_DEG)
@@ -567,6 +605,8 @@ def main():
                     if "DU-MFOCUSS-guarded" in only:              # as estimate() picks it, from the refined rows
                         est["DU-MFOCUSS-guarded"] = (est["DU-MFOCUSS"] if resid(x, est["DU-MFOCUSS"]) <= resid(x, est["MFOCUSS"])
                                                      else est["MFOCUSS"])
+                    if "DU-MFOCUSS" in est:                       # as estimate() deploys it: gated, after the guard
+                        est["DU-MFOCUSS"] = du_gate(x, raw("DU-MFOCUSS (raw)"), est["DU-MFOCUSS"], M)[0]
                     if np.max(np.abs(stored[npz(f"{scen}|{cname}|__snr")][i] - snr_db)) > 0:
                         raise SystemExit(f"{scen}|{cname} seed {i + 1} is not the stored scene")
                 else:
