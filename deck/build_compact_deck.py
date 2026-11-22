@@ -395,7 +395,7 @@ def s_method_map():
 def s_hof():
     sl = slide("Classical rows are Hof's own code", "Overview", "Ported line for line, then checked against Hof's MATLAB on the bench's scenes")
     hp = J("hof_parity.json")
-    rc = J("du_retrain_refcheck.json")
+    rc = J("du_gate2_refcheck.json")                 # today's: the retrained DU and the gate, against Hof's MATLAB
     acc = C_ACC("Overview")
     box(sl, 0.6, 1.6, 3.6, 1.3, "Hof cArray (MATLAB)\nExcel_core_wrapper(\"DOA\")", acc, size=13, bold=True)
     box(sl, 8.9, 1.6, 3.8, 1.3, "Python bench\nsrc/methods_pack/hof_doa.py", acc, size=13, bold=True)
@@ -449,7 +449,7 @@ def s_mfocuss_du():
         f"Only {dp['learned_params']} learned numbers; every operation is MFOCUSS's own",
         "All coefficients zero: exactly the MFOCUSS row (MATLAB-checked)",
         "Trained by CMA-ES on the GOSPA ratio to MFOCUSS: no gradients needed",
-        "Pick rule: never worse than MFOCUSS on any validation scene type",
+        "Pick rule: never trails MFOCUSS on any validation scene type",
     ], size=14)
 
 
@@ -461,12 +461,13 @@ def s_gate():
                "Coherent paths bias the ML refinement; the scene's own data reveal coherence")
     acc = C_ACC("DUNCS")
     box(sl, 0.5, 1.4, 2.2, 1.0, "DU's own\nangles", acc, size=12)
-    box(sl, 3.2, 1.4, 3.0, 1.0, f"|ρ|: waveform correlation\nat own and refined angles", acc, size=12)
+    box(sl, 3.2, 1.4, 3.0, 1.0, f"|ρ|: waveform correlation\nat the refined angles", acc, size=12)
     arrow(sl, 2.75, 1.9, 3.15, 1.9, acc)
-    box(sl, 7.0, 0.95, 2.6, 0.8, f"both > {thr:g}\nkeep own output", B.COL_OK, size=12)
+    box(sl, 7.0, 0.95, 2.6, 0.8, f"> {thr:g}\nkeep own output", B.COL_OK, size=12)
     box(sl, 7.0, 2.05, 2.6, 0.8, "otherwise\nrefine", B.THEMES["Overview"][0], size=12)
     arrow(sl, 6.25, 1.8, 6.95, 1.35, B.COL_OK); arrow(sl, 6.25, 2.0, 6.95, 2.45, B.THEMES["Overview"][0])
-    label(sl, 9.8, 1.1, 3.3, 1.6, f"tuned on {g['n_per_pairing'] * 2:,} dev scenes,\nnever the bench", size=12)
+    label(sl, 9.8, 1.1, 3.3, 1.6, f"tuned on {2 * g['n_per_pairing']:,} dev scenes\nin {len(g['dev_seeds'])} sets, "
+          "never the bench", size=12)
     pic(sl, chart_gate(), 0.4, 3.0, w=8.0)
     b0, t0, l0 = words(DU, BASE, B._E150_PRE_DUGATE)
     b1, t1, l1 = words(DU, BASE)
@@ -479,7 +480,10 @@ def s_gate():
         f"vs MFOCUSS: {b0}/{t0}/{l0} → {b1}/{t1}/{l1} (beats/ties/trails)",
         f"Pairs, mean GOSPA {mean(DU, pre):.2f} → {mean(DU):.2f}°",
         f"Multipath: large gains; still above DU's own output in {above_raw} of {len(mp_cells)}",
-        f"vs always refining: trails in {va.count('trails')} reuse cells, never trails MFOCUSS",
+        f"vs always refining: beats {va.count('beats')}, trails {va.count('trails')}",
+        f"First gate (both > {B._json.loads(B._E150_PRE_GATE2.read_text(encoding='utf-8'))['meta']['du_gate_coherence']:g}) "
+        "cost independent pairs",
+        f"Re-tuned: pairs {mean(DU, J('eval_150_pre_gate2.json')['cells']):.2f} → {mean(DU):.2f}°; multipath gives back",
         "One source: always refines",
     ], size=13)
 
@@ -619,6 +623,8 @@ def s_journeys():
         ["Nov 19", "DU used a fixed λ", "Factors on MFOCUSS's own λ, p", "Never trails MFOCUSS"],
         ["Nov 21", "DU fitted to the old refinement", "Retrained on Hof's grid", "Own output better"],
         ["Nov 22", "Refinement hurt DU on multipath", "Coherence gate", "Multipath gains"],
+        ["Nov 22", "Gate cost independent pairs", "Re-tuned on 4 sets; DU retrained against it",
+         "No reuse losses; multipath gives back some"],
     ])
 
 
@@ -651,8 +657,8 @@ def s_conclusions():
     B._add_card(sl, 8.4, 1.3, 4.5, 2.6, fill=B.COL_CARD_BG2)
     label(sl, 8.6, 1.4, 4.1, 0.5, "Open decisions", size=16, color=C_ACC("Final"), bold=True)
     pts(sl, 8.6, 1.95, 4.1, 1.9, [
-        "Retrain DU against its gated row",
-        "Gate costs 3 reuse cells vs always refining",
+        "Multipath: gated row still above DU's own output",
+        "A coherence-aware refinement could close it",
         "Seed 112: Hof's 0° steering notch",
     ], size=14)
 

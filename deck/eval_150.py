@@ -276,9 +276,12 @@ def ml_refine_count(x, doa_deg, M):
 # DU-MFOCUSS's deployed row refines only where its sources do not look coherent (2026-11-22). The refinement climbs
 # the joint deterministic-ML criterion, whose optimum coherence biases: on the bench's multipath pairs it moved DU's
 # own estimates away from the truth in every cell (Sim->Sim multipath >= 25: 3.92 -> 6.54 deg GOSPA), while on
-# independent pairs and one source it helps. Threshold from deck/du_refine_gate.py on DEV scenes (seed 303, never
-# the bench): the lowest mean GOSPA ratio to MFOCUSS + ML refine with no scene type trailing it (paired bootstrap).
-DU_GATE_COHERENCE = 0.56
+# independent pairs and one source it helps. Signal and threshold from deck/du_refine_gate.py on four DEV scene sets
+# (seeds 202, 303, 404, 505; never the bench): the lowest mean GOSPA ratio to MFOCUSS + ML refine with no scene type
+# above it pooled, and none trailing it on any set alone. Until the evening of 2026-11-22: both coherences > 0.56,
+# picked on one set by the bootstrap rule; on more scenes it cost independent pairs (reuse >= 25 trailed on 4 set
+# types: |rho| > 0.56 by chance on ~7 % of independent pairs at T = 8).
+DU_GATE_COHERENCE = 0.74
 DU_REFINED_KEY = "_DU-MFOCUSS always refined"    # estimate()'s private keys: not rows (METHODS), but the guard
 DU_GATE_KEY = "_DU-MFOCUSS gate"                 # and the seed runner read them
 
@@ -297,11 +300,12 @@ def coherence(x, ang):
 
 def du_gate(x, raw, refined, M):
     """(DU-MFOCUSS's deployed estimate, the gate's evidence). DU's own output is kept when the source count is at
-    least 2, DU returned that many angles, and the sources look coherent both at DU's own angles and at the
-    refined ones (|rho| > DU_GATE_COHERENCE at each); the refined estimate otherwise. One source always refines."""
+    least 2, DU returned that many angles, and the sources look coherent at the refined angles (|rho| >
+    DU_GATE_COHERENCE); the refined estimate otherwise. One source always refines. coh_raw (at DU's own angles) is
+    reported, not used."""
     raw = np.sort(np.atleast_1d(np.asarray(raw, float)))
     c_raw, c_ref = coherence(x, raw), coherence(x, refined)
-    keep = bool(M >= 2 and len(raw) == M and min(c_raw, c_ref) > DU_GATE_COHERENCE)
+    keep = bool(M >= 2 and len(raw) == M and c_ref > DU_GATE_COHERENCE)
     return (raw if keep else refined), dict(kept_raw=keep, coh_raw=c_raw, coh_refined=c_ref, threshold=DU_GATE_COHERENCE)
 
 
@@ -524,7 +528,8 @@ RUN_NOTE = ("150 MHz; ML/MUSIC/MFOCUSS/IAA = Hof cArray ports (true M, +/-70 con
             "their criterion, no two within Hof's minDistDoaCluster_deg (3 deg), since 2026-11-20 "
             "(before: a 0.2-deg grid, 1 deg for ML-2D; no spacing rule, 2 deg for ML-2D). "
             "DU-MFOCUSS's deployed row refines only where its sources do not look coherent (du_gate, |rho| <= "
-            "DU_GATE_COHERENCE at its own or the refined angles; tuned on dev scenes) since 2026-11-22; the guard still "
+            "DU_GATE_COHERENCE at the refined angles; tuned on dev scenes) since 2026-11-22 (until its evening: |rho| <= "
+            "0.56 at its own or the refined angles); the guard still "
             "picks between the two always-refined rows.")
 
 

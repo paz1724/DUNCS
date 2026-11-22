@@ -6210,6 +6210,8 @@ def add_ml_hof_grid_slide():
 _E150_PRE_DURETRAIN = _E150.with_name("eval_150_pre_duretrain.json")   # after the grid change, before DU's retrain
 _E150_PRE_DUGATE = _E150.with_name("eval_150_pre_dugate.json")         # after the retrain, before DU's refinement gate
 _DU_GATE = _E150.with_name("du_refine_gate.json")                      # deck/du_refine_gate.py: the gate's dev tuning
+_DU_GATE1 = _E150.with_name("du_refine_gate_pre_gate2.json")            # its first tuning (0.56, both angles)
+_E150_PRE_GATE2 = _E150.with_name("eval_150_pre_gate2.json")            # the bench under that first gate
 _DU_LOGS_PRE_HOFGRID = {d: Path(rf"C:/GitHub/DUNCS/data/weights/pre_hofgrid/du_hof_150MHz_{d}_log.json")
                         for d in ("synth", "datasim")}         # the 2026-11-19 DU, trained on the 0.2-deg refinement
 _DU_RETRAIN_REF = _E150.with_name("du_retrain_refcheck.json")   # the reference and verifier agents' verdicts
@@ -6397,17 +6399,19 @@ def add_du_gate_slide():
     title = "DU-MFOCUSS refines only where its sources do not look coherent"
     if not (_DU_GATE.exists() and _E150_PRE_DUGATE.exists()):
         return _journey_slide(title, "DUNCS", "[run python deck/du_refine_gate.py, then eval_150.py --add-count]", [])
-    gt = _json.loads(_DU_GATE.read_text(encoding="utf-8"))
+    # pinned to its own round: the first tuning and the bench under it (the re-tune has its own slide)
+    gt = _json.loads((_DU_GATE1 if _DU_GATE1.exists() else _DU_GATE).read_text(encoding="utf-8"))
     sig, pick = gt["signals"], gt["picked"]
-    thr = _E150_META.get("du_gate_coherence")
+    run = _E150_PRE_GATE2 if _E150_PRE_GATE2.exists() else _E150
+    thr = _json.loads(run.read_text(encoding="utf-8"))["meta"].get("du_gate_coherence")
     cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
     scens = tuple(_E150_SOURCES)
     du, mf, c0, cl = "DU-MFOCUSS", "MFOCUSS", _E150_C0, cols[-1]
-    pre, now = _run_cells(_E150_PRE_DUGATE), _E150_CELLS
+    pre, now = _run_cells(_E150_PRE_DUGATE), _run_cells(run)
     g4 = lambda cells, s_, c_, m: cells[f"{s_}|{c_}|{m}"][4]
     vs_mf = lambda run=None: [_pair_word(s_, c_, du, mf, run) for s_ in scens for c_ in cols]
-    w0, w1 = vs_mf(_E150_PRE_DUGATE), vs_mf()
-    vs_always = [_run_word(s_, c_, du, _E150_PRE_DUGATE) for s_ in scens for c_ in cols]
+    w0, w1 = vs_mf(_E150_PRE_DUGATE), vs_mf(run)
+    vs_always = [_run_word(s_, c_, du, _E150_PRE_DUGATE, run) for s_ in scens for c_ in cols]
     mean_pair = lambda cells, m: sum(g4(cells, s_, c_, m) for s_ in _E150_PAIRS for c_ in cols) / (len(_E150_PAIRS) * len(cols))
     mp = [s_ for s_ in scens if s_.startswith("multipath")]
     hurt = sum(g4(pre, s_, c_, du + " (raw)") < g4(pre, s_, c_, du) for s_ in mp for c_ in cols)
@@ -6452,6 +6456,96 @@ def add_du_gate_slide():
             ("⑥ Checked — a separate verifier",
              gt.get("verifier", "[the verifier's verdict, in du_refine_gate.json]"),
              COL_OK, 0.45),
+        ])
+
+
+_DU_GATE2_REF = _E150.with_name("du_gate2_refcheck.json")   # the reference and verifier agents' verdicts on this round
+_DU_W = _E150.parents[2] / "weights"                   # data/weights: the DU logs
+
+
+def add_du_gate2_slide():
+    """2026-11-22, night: the gate re-tuned on four scene sets, and DU retrained against its gated row."""
+    title = "DU's gate re-tuned on four scene sets, and DU retrained against it"
+    if not (_DU_GATE.exists() and _DU_GATE1.exists() and _E150_PRE_GATE2.exists()):
+        return _journey_slide(title, "DUNCS", "[run du_refine_gate.py, train_du_hof.py, then eval_150.py --add-count]", [])
+    gt = _json.loads(_DU_GATE.read_text(encoding="utf-8"))
+    rows = _json.loads(_DU_GATE.with_name("du_refine_gate_rows.json").read_text(encoding="utf-8"))
+    sig, pick, prev = gt["signals"], gt["picked"], gt["previous_gate"]
+    thr0 = _json.loads(_E150_PRE_GATE2.read_text(encoding="utf-8"))["meta"].get("du_gate_coherence")
+    thr = _E150_META.get("du_gate_coherence")
+    cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
+    scens = tuple(_E150_SOURCES)
+    du, mf = "DU-MFOCUSS", "MFOCUSS"
+    pre, now = _run_cells(_E150_PRE_GATE2), _E150_CELLS
+    g4 = lambda cells, s_, c_, m: cells[f"{s_}|{c_}|{m}"][4]
+    vs_mf = lambda run=None: [_pair_word(s_, c_, du, mf, run) for s_ in scens for c_ in cols]
+    w0, w1 = vs_mf(_E150_PRE_GATE2), vs_mf()
+    vs_prev = [_run_word(s_, c_, du, _E150_PRE_GATE2) for s_ in scens for c_ in cols]
+    lost = sorted({_SCEN_LAB[s_] for (s_, c_), w in zip([(a, b) for a in scens for b in cols], vs_prev) if w == "trails"})
+    won = sorted({_SCEN_LAB[s_] for (s_, c_), w in zip([(a, b) for a in scens for b in cols], vs_prev) if w == "beats"})
+    mean_pair = lambda cells, m: sum(g4(cells, s_, c_, m) for s_ in _E150_PAIRS for c_ in cols) / (len(_E150_PAIRS) * len(cols))
+    reuse = [r for r in rows if r["kind"].startswith("reuse")]
+    chance = [r for r in reuse if r["coh_min"] > thr0]
+    worse = sum(r["g_raw"] > r["g_ref"] for r in chance)
+    ratios = sig[pick]["ratios"]
+    rng = lambda kind: _range_txt([v for k, v in ratios.items() if kind in k], "{:.2f}")
+    pairs = [r for r in rows if r["M"] >= 2]
+    kept = {k: sum(r["n_raw"] == r["M"] and r[pick] > thr for r in pairs if r["kind"].startswith(k))
+               / max(1, sum(r["kind"].startswith(k) for r in pairs)) for k in ("reuse", "multipath")}
+    logs = {d: _json.loads((_DU_W / f"du_hof_150MHz_{d}_log.json").read_text(encoding="utf-8")) for d in ("synth", "datasim")}
+    def trained(d):
+        r = logs[d]["regimes"]["2"]
+        name, dom = r.get("pick", ""), ("Synthetic" if d == "synth" else "DataSim")
+        if "objective_rows" not in logs[d]:
+            return f"{dom}: not retrained"
+        if name.startswith("none"):
+            return f"{dom}: kept its coefficients (no candidate qualified)"
+        if r["best_gen"] == 0:
+            return f"{dom}: kept its coefficients, nothing beat them (validation objective {r['best_val_objective']:.3f})"
+        return f"{dom}: new coefficients at generation {r['best_gen']} (validation objective {r['best_val_objective']:.3f})"
+    ref = _json.loads(_DU_GATE2_REF.read_text(encoding="utf-8")) if _DU_GATE2_REF.exists() else None
+    g1 = _DU_W / "gate1_train" / "du_hof_150MHz_synth_log.json"     # the first training against the 0.56 gate
+    g1 = _json.loads(g1.read_text(encoding="utf-8"))["regimes"]["2"] if g1.exists() else None
+    g1_txt = (f"{', '.join(_SCEN_LAB.get(t.replace('/gated', ''), t) for t in g1['history'][0]['val_trails'])} trailing "
+              f"({g1['best_val_ratios']['reuse25/gated']:.3f}× on reuse ≥25°), so no candidate qualified"
+              if g1 else "reuse ≥25° trailing")
+    return _journey_slide(
+        title, "DUNCS",
+        f"The first gate (|ρ| > {thr0:g} at both angle sets) sat on its rule's edge: on more scenes it cost independent "
+        f"pairs. Re-tuned on four scene sets it keeps DU's own output only when |ρ| at the refined angles exceeds {thr:g}; "
+        "DU was then retrained against that deployed row.",
+        [
+            ("① Found — the first gate cost independent pairs",
+             f"Training DU against it, the validation held the deployed row against MFOCUSS + ML refine and found {g1_txt}. "
+             f"Scored on the four new scene sets, the {thr0:g} gate trails on {len(prev['trails_each'])} set types, all reuse ≥25°.",
+             COL_WARN, 0.5),
+            ("② Cause — chance coherence at T = 8",
+             f"|ρ| > {thr0:g} at both angle sets on {100 * len(chance) / max(1, len(reuse)):.1f} % of independent pairs. "
+             f"There DU's own output was the worse of the two on {100 * worse / max(1, len(chance)):.0f} %, so keeping it "
+             "costs those pairs.",
+             COL_WARN, 0.5),
+            ("③ Rule — re-tuned on four sets, none trailing",
+             f"{gt['n_per_pairing']:,} scenes per pairing (seeds {', '.join(map(str, gt['dev_seeds']))}; never the bench). "
+             f"Qualifies: pooled, no type above MFOCUSS + ML refine; alone, no set trails it. Picked: |ρ| at the refined "
+             f"angles > {sig[pick]['best_threshold']:g} (mean ratio {sig[pick]['mean_ratio']:.3f}; both angle sets: "
+             f"{sig['coh_min']['best_threshold']:g} → {sig['coh_min']['mean_ratio']:.3f}). Dev ratios: multipath {rng('multipath')}, "
+             f"reuse {rng('reuse')}. DU keeps its own output on {100 * kept['multipath']:.0f} % of multipath and "
+             f"{100 * kept['reuse']:.1f} % of independent pairs.",
+             THEMES["DUNCS"][1], 0.65),
+            ("④ Retrain — against the deployed row",
+             "The objective now scores DU's own output and its gated row; the always-refined row (the guard's) must not "
+             "trail. One source always refines, so its coefficients stay. " + "; ".join(trained(d) for d in ("synth", "datasim")) + ".",
+             THEMES["DUNCS"][1], 0.55),
+            ("⑤ Bench — against MFOCUSS and the first gate",
+             f"Against MFOCUSS + ML refine, {len(scens) * len(cols)} cells: {_words_txt(w0)} → {_words_txt(w1)}. Against the "
+             f"first gate's run: {_words_txt(vs_prev)} (wins: {', '.join(won) or 'none'}; losses: {', '.join(lost) or 'none'}). "
+             f"Mean pair GOSPA {mean_pair(pre, du):.2f} → {mean_pair(now, du):.2f}° "
+             f"(DU's own output {mean_pair(now, du + ' (raw)'):.2f}°, MFOCUSS {mean_pair(now, mf):.2f}°).",
+             _trend_col(w0, w1), 0.55),
+            ("⑥ Checked — Hof's MATLAB, then a verifier",
+             (" ".join(ref["summary"] + ([ref["verifier"]] if ref.get("verifier") else [])) if ref
+              else "[the agents' du_gate2_refcheck.json]"),
+             COL_OK, 0.5),
         ])
 
 _BATCH_ORDER = _E150.with_name("batch_order.json")              # written by deck/batch_order_check.py
@@ -8289,6 +8383,7 @@ def main():
         ("DU-MFOCUSS retrained on Hof's ML grid and spacing", add_du_retrain_slide),
         ("GUI check — expected vs shown, judged by a third agent", add_gui_check_slide),
         ("DU-MFOCUSS refines only where its sources do not look coherent", add_du_gate_slide),
+        ("DU's gate re-tuned on four scene sets, and DU retrained against it", add_du_gate2_slide),
         ("Training order — single and pair batches, interleaved", add_batch_order_slide),
         ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
         ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -8497,6 +8592,7 @@ def main():
             ("DU-MFOCUSS retrained on Hof's ML grid and spacing", add_du_retrain_slide),
             ("GUI check — expected vs shown, judged by a third agent", add_gui_check_slide),
             ("DU-MFOCUSS refines only where its sources do not look coherent", add_du_gate_slide),
+        ("DU's gate re-tuned on four scene sets, and DU retrained against it", add_du_gate2_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -8615,6 +8711,7 @@ def main():
             ("DU-MFOCUSS retrained on Hof's ML grid and spacing", add_du_retrain_slide),
             ("GUI check — expected vs shown, judged by a third agent", add_gui_check_slide),
             ("DU-MFOCUSS refines only where its sources do not look coherent", add_du_gate_slide),
+        ("DU's gate re-tuned on four scene sets, and DU retrained against it", add_du_gate2_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),

@@ -266,8 +266,8 @@
           <p>Drag a box to zoom (a flat box zooms the angle only) &middot; double-click for the full view</p>
           <div class="seedctl">
             <div class="seg" role="group" aria-label="Zoom the angle axis">
-              <button type="button" id="zoomIn" title="Halve the angle span about the view's centre">Zoom +</button>
-              <button type="button" id="zoomOut" title="Double the angle span about the view's centre">Zoom &minus;</button>
+              <button type="button" id="zoomIn" title="Halve the angle span about the true angles in view (else the view's centre)">Zoom +</button>
+              <button type="button" id="zoomOut" title="Double the angle span about the true angles in view (else the view's centre)">Zoom &minus;</button>
               <button type="button" id="zoomHome" title="Back to the full view">Full view</button>
             </div>
             <label for="seedNum">Seed</label>
@@ -337,6 +337,12 @@ const MARKERS_PER_CURVE = 12;   // markers spread along a curve (CDF, spectrum, 
 const MARKER_MAX = 150;     // up to this many seeds every per-seed point carries its marker; above, they would
                             // merge into a band, so the line carries MARKERS_PER_CURVE of them. The seeds are all
                             // still plotted -- nothing is truncated.
+const MARKER_TRY = [0, 0.25, -0.25, 0.5, -0.5];   // a marker that would overlap one already drawn (curves that run
+                            // together) moves along its curve by these fractions of its slot, else is left out
+const MARKERS_MIN_PER_CURVE = 3;   // ... but every curve keeps at least this many (the most clear of the others)
+const ESTIMATE_STACK_GAP_PX = 2;   // spectrum estimates at one spot (methods agreeing) are stacked at their angle, each
+                            // clear of the others by this much plus its halo, with a thin leader to the spot itself.
+                            // Nesting them (0.62x smaller inside each other) hid up to 6 of 7 (GUI check round 6, C1)
 const DUPLICATE_ROWS = ["ML-AP (alt. proj.)", "DU-MFOCUSS-guarded"];   // off on load: duplicates of a row above
 const RAW_ROWS = ["MUSIC (Hof raw)", "MFOCUSS (Hof raw)", "IAA (Hof raw)",   // each method's own output, before the
                   "DU-MFOCUSS (raw)"];   // count-aware ML refinement its + ML refine row ends in: on on load, beside it
@@ -364,6 +370,10 @@ const COMMON_MODE_MIN_SEEDS = 10; // fewer seeds where every deployed row detect
 const LABEL_PLATE = { alpha: 0.85, pad: 6, lineHeight: 1.2 };   // a chart-line label sits on a plate of the surface
                                   // colour, so the curves under it stay readable around it
 const GT_LABEL_STEP = 34;         // spectrum: a true-angle label that would overlap its neighbour moves up this far [px]
+const GT_PLATE_H = 30;            // ... its plate's height [px]; the labels sit above the band where estimates on the
+                                  // floor rest (ESTIMATE_MARKER_SCALE, ESTIMATE_HALO_PX), so neither covers the other
+const LABEL_GAP_PX = 8;           // a chart label's distance from the line it names, and from the frame [px]
+const TEXT_HALO_PX = 7;           // a label written over the curves is outlined in the surface colour this wide [px]
 const COMMON_MODE_MIN_SHARE = 0.5;   // a row detecting a source on less than this share of the seeds in view is left
                                   // out of the crowd (ML on coherent pairs): relative, so a short run drops no row
                                   // for one bad seed
@@ -720,6 +730,24 @@ function markerSvg(m, color, px = 14) {
 // Indices of n markers spread along a curve of `len` points, staggered by the curve's position k of `count`
 const spread = (len, n, k, count) => Array.from({ length: Math.min(n, len) },
   (_, j) => Math.min(len - 1, Math.floor((j + (k + 0.5) / Math.max(count, 1)) * len / Math.min(n, len))));
+// spread()'s slots, each moved along the curve (tries: fractions of a slot) to clear the markers already drawn on
+// this chart (placed: {x, y, r}, appended to); a slot with no clear spot is left out, but the curve keeps
+// MARKERS_MIN_PER_CURVE of its slots, the clearest. xy(i): point i of the curve [canvas px].
+function placeMarkers(len, n, k, count, xy, r, placed, tries = MARKER_TRY) {
+  const m = Math.min(n, len), out = [], left = [];
+  if (!m) return out;
+  const w = len / m;
+  const clear = i => { const [x, y] = xy(i); return placed.reduce((d, p) => Math.min(d, Math.hypot(x - p.x, y - p.y) - p.r - r), Infinity); };
+  const take = i => { const [x, y] = xy(i); out.push(i); placed.push({ x, y, r }); };
+  for (const b of spread(len, m, k, count)) {
+    const i = tries.map(o => b + Math.trunc(o * w)).find(i => i >= 0 && i < len && clear(i) > 0);   // toward b: never
+                                                                                                    // past half a slot
+    i == null ? left.push(b) : take(i);
+  }
+  left.sort((a, b) => clear(b) - clear(a));
+  while (out.length < Math.min(MARKERS_MIN_PER_CURVE, m) && left.length) take(left.shift());
+  return out;
+}
 
 /* ---------- chart ---------- */
 // Text on a plate of the surface colour, placed by the context's current textAlign / textBaseline and ink
@@ -784,6 +812,7 @@ function drawChart() {
 
   // series -- a seed where every source was missed (NaN) breaks the line rather than faking a value.
   // The baseline is drawn LAST so it sits on top of the others.
+  const placed = [];
   for (const s of [...SERIES.filter(x => x.m !== BASELINE), ...SERIES.filter(x => x.m === BASELINE)]) {
     const wk = s.m === BASELINE ? BASE_WIDTH : 1;
     g.strokeStyle = s.color; g.lineJoin = "round"; g.beginPath();
@@ -795,10 +824,13 @@ function drawChart() {
       pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true;
     }
     g.stroke();
-    // the method's marker on every seed while they stay separable, else MARKERS_PER_CURVE of them, staggered
-    const at = n <= MARKER_MAX ? [...Array(n).keys()] : spread(n, MARKERS_PER_CURVE, SERIES.indexOf(s), SERIES.length);
-    for (const i of at)
-      if (isFinite(s.per[i])) drawMarker(g, s.m, X(i), Y(Math.min(s.per[i], ymax)), MARKER_R * Math.sqrt(wk), s.color);
+    // the method's marker on every seed while they stay separable, else MARKERS_PER_CURVE of them, staggered;
+    // where curves run together (a dense band near 0) a marker that would overlap another is left out
+    const fin = [...Array(n).keys()].filter(i => isFinite(s.per[i])), r = MARKER_R * Math.sqrt(wk);
+    const xy = j => [X(fin[j]), Y(Math.min(s.per[fin[j]], ymax))];
+    const at = n <= MARKER_MAX ? placeMarkers(fin.length, fin.length, 0, 1, xy, r, placed, [0])
+                               : placeMarkers(fin.length, MARKERS_PER_CURVE, SERIES.indexOf(s), SERIES.length, xy, r, placed);
+    for (const j of at) drawMarker(g, s.m, ...xy(j), r, s.color);
   }
 
   // detection threshold: everything plotted sits at or below it by construction
@@ -881,18 +913,42 @@ function drawCdf(g, W, H, pl, pr, pt, pb, muted, line, soft) {
   g.textAlign = "right"; g.textBaseline = "bottom";      // the right end: the curves cross the median on the left
   platedText(g, "median", pr - 8, Y(0.5) - 4);
 
+  const cdfs = new Map(SERIES.map(s => [s, cdfOf(s.perAll.filter(isFinite))]));   // every error, missed or not
+  const drawOrder = [...SERIES.filter(x => x.m !== BASELINE), ...SERIES.filter(x => x.m === BASELINE)];
+  const placedCdf = [], marks = new Map();       // each curve's markers, placed before anything is drawn (the label
+  for (const s of drawOrder) {                   // below avoids them); a later curve's markers clear earlier ones
+    const c = cdfs.get(s), r = MARKER_R * Math.sqrt(s.m === BASELINE ? BASE_WIDTH : 1);
+    const vis = c.x.map((v, i) => i).filter(i => c.x[i] <= xmax);
+    const xy = j => [X(c.x[vis[j]]), Y(c.y[vis[j]])];
+    marks.set(s, { r, pts: placeMarkers(vis.length, MARKERS_PER_CURVE, SERIES.indexOf(s), SERIES.length, xy, r, placedCdf).map(xy) });
+  }
   // detection threshold: to its right, errors count as missed detections
   const tl = thrLine();
   if (tl && tl.v <= xmax) {
     g.strokeStyle = css("--bad"); g.lineWidth = 2; g.setLineDash([10, 6]);
     g.beginPath(); g.moveTo(X(tl.v), pt); g.lineTo(X(tl.v), pb); g.stroke(); g.setLineDash([]);
     g.fillStyle = css("--bad"); g.font = `${11 * 2}px "IBM Plex Mono", monospace`;
-    // at the foot of the line: right of the threshold most curves have risen
-    g.textAlign = "left"; g.textBaseline = "bottom"; platedText(g, tl.label, X(tl.v) + 8, pb - 8);
+    // beside the line, in the slot the fewest curves cross (a row that misses most sources creeps along the
+    // bottom, where the label used to sit): right side first, bottom up, then the left side
+    const w = g.measureText(tl.label).width, h = parseFloat(g.font) * LABEL_PLATE.lineHeight + LABEL_PLATE.pad;
+    const V = px => (px - pl) / (pr - pl) * xmax, F = (c, v) => c.x.filter(e => e <= v).length / Math.max(c.x.length, 1);
+    const crossings = (x0, yb) => {                   // curves and markers in the box [x0, x0 + w] x [yb - h, yb]
+      const fa = (pb - yb) / (pb - pt), fb = (pb - yb + h) / (pb - pt);
+      return SERIES.filter(s => F(cdfs.get(s), V(x0)) <= fb && F(cdfs.get(s), V(x0 + w)) >= fa).length
+        + placedCdf.filter(p => p.x + p.r > x0 && p.x - p.r < x0 + w && p.y + p.r > yb - h && p.y - p.r < yb).length;
+    };
+    const slots = [];
+    for (const side of ["left", "right"])          // textAlign: "left" = right of the line
+      for (let yb = pb - LABEL_GAP_PX; yb - h >= pt + LABEL_GAP_PX; yb -= h) {
+        const x = side === "left" ? X(tl.v) + LABEL_GAP_PX : X(tl.v) - LABEL_GAP_PX, x0 = side === "left" ? x : x - w;
+        if (x0 >= pl && x0 + w <= pr) slots.push({ side, x, yb, n: crossings(x0, yb) });
+      }
+    const best = slots.reduce((a, b) => (b.n < a.n ? b : a), slots[0] || { side: "left", x: X(tl.v) + LABEL_GAP_PX, yb: pb - LABEL_GAP_PX });
+    g.textAlign = best.side; g.textBaseline = "bottom"; platedText(g, tl.label, best.x, best.yb);
   }
 
-  for (const s of [...SERIES.filter(x => x.m !== BASELINE), ...SERIES.filter(x => x.m === BASELINE)]) {
-    const c = cdfOf(s.perAll.filter(isFinite));       // every error, missed or not
+  for (const s of drawOrder) {
+    const c = cdfs.get(s);
     g.strokeStyle = s.color; g.lineWidth = 3.0 * (s.m === BASELINE ? BASE_WIDTH : 1); g.lineJoin = "round";
     g.beginPath(); g.moveTo(X(0), Y(0));
     for (let i = 0; i < c.x.length; i++) {
@@ -902,8 +958,8 @@ function drawCdf(g, W, H, pl, pr, pt, pb, muted, line, soft) {
       if (c.x[i] > xmax) break;
     }
     g.stroke();
-    for (const i of spread(c.x.length, MARKERS_PER_CURVE, SERIES.indexOf(s), SERIES.length))
-      if (c.x[i] <= xmax) drawMarker(g, s.m, X(c.x[i]), Y(c.y[i]), MARKER_R * Math.sqrt(s.m === BASELINE ? BASE_WIDTH : 1), s.color);
+    const mk = marks.get(s);
+    for (const [x, y] of mk.pts) drawMarker(g, s.m, x, y, mk.r, s.color);
   }
 
   if (HOVER != null && HOVER >= 0) {
@@ -1146,12 +1202,15 @@ function endZoom() {
   }
   drawSpec();
 }
-// Zoom the angle axis by k about the view's centre (k < 1 zooms in), kept inside the grid
+// Zoom the angle axis by k (k < 1 zooms in) about the true angles in view (their midpoint), else the view's centre;
+// kept inside the grid
 function zoomSpec(k) {
   if (!SEEDRES) return;
   const v = specView(SEEDRES), g = SEEDRES.grid, lo = g[0], hi = g[g.length - 1];
   const span = Math.min((v.x1 - v.x0) * k, hi - lo);
-  const x0 = Math.max(lo, Math.min(hi - span, (v.x0 + v.x1 - span) / 2));
+  const gt = SEEDRES.gt.filter(a => a >= v.x0 && a <= v.x1);
+  const c = gt.length ? (Math.min(...gt) + Math.max(...gt)) / 2 : (v.x0 + v.x1) / 2;
+  const x0 = Math.max(lo, Math.min(hi - span, c - span / 2));
   SPEC_VIEW = {...v, x0, x1: x0 + span};
   drawSpec();
 }
@@ -1202,29 +1261,65 @@ function drawSpec() {
   g.textAlign = "center"; g.textBaseline = "top";
   g.fillText("power re. own peak  [dB]", 0, 0); g.restore();
 
-  // true angles
+  const names = DATA.meta.methods.filter(m => SEL.has(m) && r.methods[m]);
+  const order = [...names.filter(m => m !== BASELINE), ...names.filter(m => m === BASELINE)];   // baseline on top
+  // Estimate markers: the method's own marker, larger and on a surface halo; on the curve where there is one (an
+  // estimate whose curve value sits at the floor is lifted to rest on it whole: a half diamond reads as IAA's
+  // triangle), in the headroom band for a gridless method. Placed first, drawn last: no label may hide one.
+  const estimates = [];
+  for (const m of order) {
+    const rec = r.methods[m], wk = m === BASELINE ? BASE_WIDTH : 1;
+    for (const a of rec.est) {
+      const val = rec.spec ? at(rec.spec, a) : null;
+      const rr = ESTIMATE_MARKER_SCALE * MARKER_R * Math.sqrt(wk);
+      const y = val != null ? Math.min(Y(val), Y(v.y0) - rr - ESTIMATE_HALO_PX) : Y(SPEC_DB_TOP / 2);
+      estimates.push({ m, x: X(a), y, rr, color: m === BASELINE ? css("--ink") : COLOR[m] });
+    }
+  }
+  // estimates at one spot (methods agreeing) are stacked at their angle, away from the nearer frame edge (upward in
+  // the lower half), each clear of those already placed; the baseline's go first and keep their own spot. A moved
+  // marker keeps a thin leader to its spot, so its angle still reads exactly.
+  estimates.sort((a, b) => (b.m === BASELINE) - (a.m === BASELINE));
+  const placedEst = [];
+  const clash = (e, y) => placedEst.some(p => Math.hypot(p.x - e.x, p.y - y) < p.rr + e.rr + ESTIMATE_HALO_PX + ESTIMATE_STACK_GAP_PX);
+  for (const e of estimates) {
+    const dir = e.y > (pt + pb) / 2 ? -1 : 1, step = 2 * e.rr + ESTIMATE_HALO_PX + ESTIMATE_STACK_GAP_PX;
+    e.y0 = e.y;
+    while (clash(e, e.y)) e.y += dir * step;
+    placedEst.push(e);
+  }
+
+  // true angles: their label plates first, then the lines over them (a stacked plate no longer cuts a neighbour's line)
   clip();                                   // curves, markers and labels stay inside the zoomed frame
+  g.font = `${11 * 2}px "IBM Plex Mono", monospace`; g.textAlign = "left"; g.textBaseline = "top";
+  // Each label's plate goes UNDER the curves (a spike stays whole across it) and its text over them (no curve hides
+  // it). They sit above the band where an estimate on the floor rests, right of their line (left of it at the right
+  // edge), inside the frame; a true angle outside the zoomed view has none. Left to right; a label that would cover
+  // an estimate (stacked ones included) or an earlier label moves up GT_LABEL_STEP at a time until it clears them.
+  const floorBand = 2 * (ESTIMATE_MARKER_SCALE * MARKER_R * Math.sqrt(BASE_WIDTH) + ESTIMATE_HALO_PX);
+  const boxHit = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  const estBoxes = estimates.map(e => { const q = e.rr + ESTIMATE_HALO_PX; return { x0: e.x - q, x1: e.x + q, y0: e.y - q, y1: e.y + q }; });
+  const gtLab = [];
+  for (const a of [...r.gt].sort((p, q) => p - q).filter(a => a >= v.x0 && a <= v.x1)) {
+    const t = `GT ${a.toFixed(2)}°`, w = g.measureText(t).width;
+    let x = X(a) + LABEL_GAP_PX;
+    if (x + w + LABEL_GAP_PX > pr) x = X(a) - LABEL_GAP_PX - w;
+    x = Math.max(x, pl + LABEL_GAP_PX);
+    let y = pb - floorBand - GT_PLATE_H;
+    const box = y => ({ x0: x - 4, x1: x + w + 4, y0: y - 3, y1: y - 3 + GT_PLATE_H });
+    while (y - GT_LABEL_STEP >= pt && (estBoxes.some(b => boxHit(box(y), b)) || gtLab.some(l => boxHit(box(y), l.box)))) y -= GT_LABEL_STEP;
+    gtLab.push({ t, w, x, y, box: box(y) });
+  }
+  gtLab.forEach(l => { g.fillStyle = css("--surface"); g.fillRect(l.x - 4, l.y - 3, l.w + 8, GT_PLATE_H); });
   g.strokeStyle = css("--ok"); g.lineWidth = 2.5; g.setLineDash([12, 7]);
   for (const a of r.gt) { g.beginPath(); g.moveTo(X(a), pt); g.lineTo(X(a), pb); g.stroke(); }
   g.setLineDash([]);
-  g.font = `${11 * 2}px "IBM Plex Mono", monospace`; g.textAlign = "left"; g.textBaseline = "top";
-  // drawn again after the curves, on a plate, so a spike cannot hide the label (see below)
-  // left to right; a label that would run into the previous one is stacked one line up (close sources)
-  const gtLabels = () => {
-    let prevEnd = -Infinity, row = 0;
-    [...r.gt].sort((p, q) => p - q).forEach(a => {
-      const t = `GT ${a.toFixed(2)}°`, w = g.measureText(t).width, x = X(a) + 8;
-      row = x - 4 < prevEnd ? row + 1 : 0;
-      const y = pb - 40 - row * GT_LABEL_STEP;
-      g.fillStyle = css("--surface"); g.fillRect(x - 4, y - 3, w + 8, 30);
-      g.fillStyle = css("--ok"); g.fillText(t, x, y);
-      prevEnd = x + w + 4;
-    });
-  };
+  const gtLabels = () => gtLab.forEach(l => {
+    g.save(); g.lineJoin = "round"; g.lineWidth = TEXT_HALO_PX; g.strokeStyle = css("--surface"); g.strokeText(l.t, l.x, l.y);
+    g.restore(); g.fillStyle = css("--ok"); g.fillText(l.t, l.x, l.y);
+  });
 
-  const names = DATA.meta.methods.filter(m => SEL.has(m) && r.methods[m]);
-  const order = [...names.filter(m => m !== BASELINE), ...names.filter(m => m === BASELINE)];   // baseline on top
-  const estimates = [];                     // drawn last, after the GT labels: no label may hide an estimate
+  const placedSpec = [];                    // curve markers drawn so far: a later curve's markers clear them
   for (const m of order) {
     const rec = r.methods[m], wk = m === BASELINE ? BASE_WIDTH : 1;
     const color = m === BASELINE ? css("--ink") : COLOR[m];
@@ -1238,25 +1333,23 @@ function drawSpec() {
       g.stroke();
       // the method's marker along the visible part of its curve above the floor (a sparse spectrum lies on the
       // floor almost everywhere: markers there would only crowd the axis), staggered per method
-      const vis = rec.spec.map((val, k) => val != null && val > SPEC_DB_MIN && grid[k] >= v.x0 && grid[k] <= v.x1 ? k : -1)
+      const rc = MARKER_R * Math.sqrt(wk);           // whole above the floor: a marker touching it reads as cut
+      const vis = rec.spec.map((val, k) => val != null && Y(val) <= Y(v.y0) - rc && grid[k] >= v.x0 && grid[k] <= v.x1 ? k : -1)
         .filter(k => k >= 0);
-      for (const j of spread(vis.length, MARKERS_PER_CURVE, order.indexOf(m), order.length))
-        drawMarker(g, m, X(grid[vis[j]]), Y(rec.spec[vis[j]]), MARKER_R * Math.sqrt(wk), color);
-    }
-    // estimate markers: the method's own marker, larger and on a surface halo; on the curve where there is one,
-    // in the headroom band for a gridless method
-    for (const a of rec.est) {
-      const val = rec.spec ? at(rec.spec, a) : null;
-      const rr = ESTIMATE_MARKER_SCALE * MARKER_R * Math.sqrt(wk);
-      // on the curve; an estimate whose curve value sits at the floor (an atom below it) is lifted to rest on the
-      // floor whole, not drawn half-clipped (a half diamond reads as IAA's triangle)
-      const y = val != null ? Math.min(Y(val), Y(v.y0) - rr - ESTIMATE_HALO_PX) : Y(SPEC_DB_TOP / 2);
-      estimates.push(() => { drawMarker(g, m, X(a), y, rr + ESTIMATE_HALO_PX, css("--surface")); drawMarker(g, m, X(a), y, rr, color); });
+      const xy = j => [X(grid[vis[j]]), Y(rec.spec[vis[j]])];
+      for (const j of placeMarkers(vis.length, MARKERS_PER_CURVE, order.indexOf(m), order.length, xy, rc, placedSpec))
+        drawMarker(g, m, ...xy(j), rc, color);
     }
   }
   g.font = `${11 * 2}px "IBM Plex Mono", monospace`; g.textAlign = "left"; g.textBaseline = "top";
   gtLabels();
-  estimates.forEach(draw => draw());
+  // every halo first, then the leaders, then the markers: a short leader between two stacked markers is no longer
+  // covered by their halos (GUI check round 6.1)
+  estimates.forEach(e => drawMarker(g, e.m, e.x, e.y, e.rr + ESTIMATE_HALO_PX, css("--surface")));
+  for (const e of estimates.filter(e => e.y !== e.y0)) {
+    g.strokeStyle = e.color; g.lineWidth = 1.5; g.beginPath(); g.moveTo(e.x, e.y0); g.lineTo(e.x, e.y); g.stroke();
+  }
+  estimates.forEach(e => drawMarker(g, e.m, e.x, e.y, e.rr, e.color));
   if (SPEC_HOVER != null) {
     g.strokeStyle = css("--accent"); g.lineWidth = 2; g.setLineDash([6, 6]);
     g.beginPath(); g.moveTo(X(SPEC_HOVER), pt); g.lineTo(X(SPEC_HOVER), pb); g.stroke(); g.setLineDash([]);

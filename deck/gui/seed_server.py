@@ -58,10 +58,22 @@ COUNT_REFINE_NOTE = ("ML-refined from {base}'s {k} peak{s} (joint ML, each angle
                      "the refinement moved")
 LITE_NOTE = ("MAP of the network's own estimate (the prior) and the ML likelihood; "
              "the curve is that likelihood")
-GATE_KEPT_NOTE = ("its own output, unrefined: its sources look coherent (|rho| {r:.2f} at its own angles, {f:.2f} at the "
-                  "refined ones, both above {t:g}), where the ML refinement's optimum is biased")
+GATE_KEPT_NOTE = ("its own output, unrefined: its sources look coherent (|rho| {f} at the refined angles, above {t:g}; "
+                  "{r} at its own, not used), where the ML refinement's optimum is biased")
 GATE_ONE_SOURCE_NOTE = "refined: the gate always refines one source"
-GATE_REFINED_NOTE = "refined: its sources do not look coherent (|rho| {r:.2f} / {f:.2f}, not both above {t:g})"
+GATE_REFINED_NOTE = "refined: its sources do not look coherent (|rho| {f} at the refined angles, not above {t:g})"
+GATE_SHORT_NOTE = "refined: DU returned {k} of {M} angles, and the gate keeps only a full set"
+RHO_DECIMALS = 2                  # |rho| is printed to this many decimals, or to as many more as it takes (up to
+RHO_MAX_DECIMALS = 6              # this) to tell it from the threshold: 0.7449 must not print as "0.74, above 0.74"
+
+
+def rho_txt(v, t):
+    """|rho| for a gate note: RHO_DECIMALS, or enough more decimals that it reads on the right side of t."""
+    for d in range(RHO_DECIMALS, RHO_MAX_DECIMALS + 1):
+        txt = f"{v:.{d}f}"
+        if (float(txt) > t) == (v > t) and float(txt) != t:
+            return txt
+    return f"{v:.{RHO_MAX_DECIMALS}f}"
 BELOW_FLOOR_NOTE = ("{k} of its nearest peaks lie{s} below the chart's {floor:g} dB floor (a weak atom of a sparse "
                     "spectrum, still read out), so the chart does not draw {it}")
 GPU_LOST_EXIT = 75                # a serving child lost the GPU: the supervisor restarts it
@@ -344,14 +356,16 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
         cbase = E.COUNT_REFINED.get(m)
         gate = est.get(E.DU_GATE_KEY) if m == "DU-MFOCUSS" else None
         if gate and gate["kept_raw"]:                       # the gate kept DU's own output: nothing was refined
-            notes.append(GATE_KEPT_NOTE.format(r=gate["coh_raw"], f=gate["coh_refined"], t=gate["threshold"]))
+            notes.append(GATE_KEPT_NOTE.format(r=f"{gate['coh_raw']:.{RHO_DECIMALS}f}",
+                                               f=rho_txt(gate["coh_refined"], gate["threshold"]), t=gate["threshold"]))
         elif cbase:
             k = len(np.atleast_1d(est[cbase]))
             notes.append(COUNT_REFINE_NOTE.format(base=cbase, k=k, s="" if k == 1 else "s",
                                                   added="" if k >= M else f"; {M - k} added by projection"))
             if gate:
-                notes.append(GATE_REFINED_NOTE.format(r=gate["coh_raw"], f=gate["coh_refined"], t=gate["threshold"])
-                             if M >= 2 else GATE_ONE_SOURCE_NOTE)
+                n_raw = len(np.atleast_1d(est["DU-MFOCUSS (raw)"]))
+                notes.append(GATE_ONE_SOURCE_NOTE if M < 2 else GATE_SHORT_NOTE.format(k=n_raw, M=M) if n_raw < M else
+                             GATE_REFINED_NOTE.format(f=rho_txt(gate["coh_refined"], gate["threshold"]), t=gate["threshold"]))
         if len(e) < M:
             notes.append(short_note(*((spec[base or m]) or (None, None)), len(e), M))
         if spec[m] is not None:
