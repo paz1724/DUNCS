@@ -39,7 +39,8 @@ def map_joint_refine(x, mu, sig, A, grid, beta, win_rad, min_gap_rad, kappa=floa
     Args:
         x: snapshots [B, N, T] complex.  mu, sig: prior mean / std [B, M] (radians).
         A: dictionary [N, G] complex on `grid` [G] (radians, uniform).  beta: likelihood weight, scalar or [B].
-        win_rad: half-window searched around mu.  min_gap_rad: smallest pair separation allowed.
+        win_rad: half-window searched around mu.  min_gap_rad: smallest pair separation allowed, applied as a whole
+            number of grid steps (round(min_gap_rad / step), at least 1), so it does not depend on float rounding.
         kappa: also confine each source to mu +/- kappa*sigma (the prior's credible region).
         center: where the windows sit [B, M] (default mu; the prior stays at mu).  sort: sort a pair.
         grid0, step: grid[0] and its spacing as Python floats; reading them off a GPU tensor stalls it.
@@ -86,7 +87,10 @@ def map_joint_refine(x, mu, sig, A, grid, beta, win_rad, min_gap_rad, kappa=floa
     resid = (trR[:, None, None] - num / den).clamp_min(eps)
     cost = w * torch.log(resid) + prior[:, 0, :, None] + prior[:, 1, None, :]
     bad = ~(valid[:, 0, :, None] & valid[:, 1, None, :])
-    bad |= (th[:, 0, :, None] - th[:, 1, None, :]).abs() < min_gap_rad
+    # The gap on grid INDICES. Until 2026-11-23 it compared radians, and an exact min_gap pair passed or failed by
+    # float rounding (at 0.2 deg: 1,377 of 1,399 grid pairs failed), depending on how the grid floats were built.
+    gap_steps = max(1, int(round(min_gap_rad / step)))
+    bad |= (idx[:, 0, :, None] - idx[:, 1, None, :]).abs() < gap_steps
     cost = cost.masked_fill(bad, float("inf"))                                 # [B, 2K+1, 2K+1]
     flat = cost.flatten(1).argmin(dim=1)
     i, j = flat // (2 * K + 1), flat % (2 * K + 1)
@@ -140,7 +144,9 @@ class DoAFormerLite(DoAFormer):
                  # CPU in batches, but SLOWER on the GPU and for single scenes (twice the kernel launches).
                  # Off by default (= map_step_deg: one exhaustive pass), which is what the bench measured.
                  map_coarse_deg: float = 0.1,
-                 map_min_gap_deg: float = 0.2,     # smallest pair separation the MAP search may return
+                 map_min_gap_deg: float = 0.3,     # smallest pair separation the MAP search may return, in whole grid
+                                                   # steps (3 x 0.1 deg). Was 0.2 in a float test that rejected 1,377
+                                                   # of the 1,399 exact 0.2-deg pairs by rounding: 0.3 in effect
                  sigma_min_deg: float = 0.05,      # sigma head output range
                  sigma_max_deg: float = 30.0,
                  nll_weight: float = 1.0):         # weight of the sigma NLL against the angle loss
@@ -181,11 +187,13 @@ class DoAFormerLite(DoAFormer):
         i = ((mu - self.map_grid0) / self.map_step).round().long().clamp(0, self.map_grid.shape[0] - 1)
         A = self.map_A.T[i].transpose(1, 2)                                     # [B, N, 2]
         # inv_ex does not raise: two estimates on one grid angle make A^H A singular, and that pair's
-        # coherence is then undefined -- it counts as fully coherent, i.e. the network is trusted.
+        # coherence is then undefined -- it counts as fully coherent, i.e. the network is trusted. Set explicitly
+        # below: on 184 of the 1,401 grid angles inv_ex reports success there, and the old code gave rho = 0.
         Gi = torch.linalg.inv_ex(A.conj().transpose(1, 2) @ A)[0]
         P = Gi @ (A.conj().transpose(1, 2) @ R @ A) @ Gi
         d = P.diagonal(dim1=1, dim2=2).real.clamp_min(EPS)
         rho = P[:, 0, 1].abs() / torch.sqrt(d[:, 0] * d[:, 1])
+        rho = torch.where(i[:, 0] == i[:, 1], torch.ones_like(rho), rho)
         return torch.nan_to_num(rho, nan=1.0, posinf=1.0).clamp(0.0, 1.0)
 
     def _decode(self, x: torch.Tensor, memory: torch.Tensor, M: int) -> torch.Tensor:

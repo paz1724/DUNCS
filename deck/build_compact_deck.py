@@ -92,7 +92,9 @@ def chart_headline():
     off = np.linspace(-0.27, 0.27, len(rows))
     for k, m in enumerate(rows):
         mk(ax, x + off[k], [g4(s, c, m) for s in SCEN], m)
-    ax.plot(x, [CELLS[f"{s}|{c}|CRLB"][0] for s in SCEN], ls="--", color="#999999", lw=1.4, label="CRLB (RMS bound)")
+    # the stored CRLB is a per-source RMS; GOSPA adds a pair's two sources, so its bound is CRLB * sqrt(M)
+    ax.plot(x, [CELLS[f"{s}|{c}|CRLB"][0] * np.sqrt(2 if s in PAIRS else 1) for s in SCEN], ls="--", color="#999999",
+            lw=1.4, marker="x", label="CRLB·√M: the bound on GOSPA's scale")
     ax.set_xticks(x, [SCEN_LAB[s] for s in SCEN])
     ax.set_ylabel("GOSPA [deg], lower is better", fontsize=10)
     style_ax(ax)
@@ -151,7 +153,7 @@ def chart_gate():
     fig, ax = plt.subplots(figsize=(8.4, 3.9))
     mk(ax, x - 0.2, [g4(s, c, "DU-MFOCUSS (raw)") for s, c in cells], "DU-MFOCUSS (raw)")
     ax.plot(x, [g4(s, c, DU, pre) for s, c in cells], ls="none", marker="h", ms=8, mfc="#BBBBBB", mec="#888888",
-            label="DU, always refined (before)")
+            label="DU, always refined (before its 11-22 retrain)")
     mk(ax, x, [g4(s, c, DU) for s, c in cells], DU)
     mk(ax, x + 0.2, [g4(s, c, BASE) for s, c in cells], BASE)
     top = ax.get_ylim()[1]
@@ -263,6 +265,13 @@ def single_txt():
     return f"One source: the baseline at {a:.2f}× the bound on synthetic scenes; rows {lo:.1f}–{hi:.1f}× on DataSim"
 
 
+MULTI_CELLS = [(s, c) for s in PAIRS if s.startswith("multipath") for c in COLS]
+above_own = lambda cells=CELLS: sum(g4(s, c, DU, cells) > g4(s, c, "DU-MFOCUSS (raw)", cells) for s, c in MULTI_CELLS)
+mean_multi = lambda cells=CELLS: float(np.mean([g4(s, c, DU, cells) for s, c in MULTI_CELLS]))
+EDGE_ROWS = ("MUSIC (classical)", "MFOCUSS", "IAA")    # the rows that report the refinement itself
+mean_refined = lambda cells=CELLS: float(np.mean([g4(s, c, m, cells) for m in EDGE_ROWS for s in PAIRS for c in COLS]))
+
+
 def words(a, b, run=None, scens=SCEN):
     w = [B._pair_word(s, c, a, b, run) for s in scens for c in COLS]
     return w.count("beats"), w.count("ties with"), w.count("trails")
@@ -281,7 +290,7 @@ def s_title():
 
 
 def s_glance():
-    sl = slide("At a glance", "Overview", "Lower GOSPA is better; the dashed line is the Cramér–Rao bound")
+    sl = slide("At a glance", "Overview", "Lower GOSPA is better; the dashed line is the Cramér–Rao bound on GOSPA's scale")
     pic(sl, chart_headline(), 0.35, 1.15, w=8.3)
     du_b, du_t, du_l = words(DU, BASE)
     lite_b, lite_t, lite_l = words("DoAFormer-Lite", BASE)
@@ -383,7 +392,7 @@ def s_method_map():
         box(sl, 2.9, y, 3.6, 1.0, f"{h}\n{d}", c, size=12)
     box(sl, 7.2, 1.3, 2.7, 1.0, "count-aware\nML refinement", B.THEMES["Overview"][0], size=12)
     arrow(sl, 6.55, 1.8, 7.15, 1.8, B.THEMES["Overview"][0])
-    box(sl, 7.2, 3.15, 2.7, 1.0, "coherence gate:\nrefine or keep", acc, size=12)
+    box(sl, 7.2, 3.15, 2.7, 1.0, "prior search\nnear DU's angles", acc, size=12)
     arrow(sl, 6.55, 3.65, 7.15, 3.65, acc)
     for y in (1.8, 3.65):
         arrow(sl, 9.95, y, 10.55, 3.75, B.COL_TEXT)
@@ -395,7 +404,7 @@ def s_method_map():
 def s_hof():
     sl = slide("Classical rows are Hof's own code", "Overview", "Ported line for line, then checked against Hof's MATLAB on the bench's scenes")
     hp = J("hof_parity.json")
-    rc = J("du_gate2_refcheck.json")                 # today's: the retrained DU and the gate, against Hof's MATLAB
+    rc = J("du_prior_refcheck.json")                 # the latest: DU and its prior refinement, against Hof's MATLAB
     acc = C_ACC("Overview")
     box(sl, 0.6, 1.6, 3.6, 1.3, "Hof cArray (MATLAB)\nExcel_core_wrapper(\"DOA\")", acc, size=13, bold=True)
     box(sl, 8.9, 1.6, 3.8, 1.3, "Python bench\nsrc/methods_pack/hof_doa.py", acc, size=13, bold=True)
@@ -419,13 +428,16 @@ def s_refine():
     sl = slide("The count-aware ML refinement", "Overview", "Told two sources, Hof's spectral methods often return one peak")
     acc = C_ACC("Overview")
     flow(sl, 0.5, 1.5, 12.3, 1.1, ["method's own peaks\n(may be only 1)", "add the missing angle\nby projection",
-                                   "each angle climbs its lobe\nof the joint ML criterion", "exactly M angles"], acc, size=12)
+                                   "each angle climbs its lobe\nof the joint ML criterion",
+                                   f"M angles; one on the\n±{META['refine_drop_edge']['cone_edge_deg']:g}° edge is dropped"],
+         acc, size=12)
     pic(sl, chart_refine_effect(), 0.5, 2.9, w=7.7)
     pts(sl, 8.5, 3.0, 4.5, 3.9, [
         f"Hof's ML grid: {META.get('ml_grid_step_deg', 0.1):g}°, peaks ≥ {META.get('ml_min_peak_sep_deg', 3):g}° apart",
         "Reuse pairs: large gain for every method",
         "Multipath pairs: it lands on ML's biased optimum",
-        "So DU refines only where its sources look independent",
+        f"An angle on the ±{META['refine_drop_edge']['cone_edge_deg']:g}° edge: dropped, a miss",
+        "So DU searches near its own angles, with a prior",
     ], size=14)
 
 
@@ -454,38 +466,47 @@ def s_mfocuss_du():
 
 
 def s_gate():
-    g = J("du_refine_gate.json")
-    sig, pick = g["signals"], g["picked"]
-    thr = META.get("du_gate_coherence")
-    sl = slide("DU's coherence gate: refine only where sources look independent", "DUNCS",
-               "Coherent paths bias the ML refinement; the scene's own data reveal coherence")
+    g = J("du_prior_refine.json")
+    dep = META["du_deploy"]
+    sl = slide("DU's refinement with a prior: a MAP search near its own angles", "DUNCS",
+               "Coherent paths bias the ML refinement; a prior on DU's angles holds it back where they look coherent")
     acc = C_ACC("DUNCS")
-    box(sl, 0.5, 1.4, 2.2, 1.0, "DU's own\nangles", acc, size=12)
-    box(sl, 3.2, 1.4, 3.0, 1.0, f"|ρ|: waveform correlation\nat the refined angles", acc, size=12)
-    arrow(sl, 2.75, 1.9, 3.15, 1.9, acc)
-    box(sl, 7.0, 0.95, 2.6, 0.8, f"> {thr:g}\nkeep own output", B.COL_OK, size=12)
-    box(sl, 7.0, 2.05, 2.6, 0.8, "otherwise\nrefine", B.THEMES["Overview"][0], size=12)
-    arrow(sl, 6.25, 1.8, 6.95, 1.35, B.COL_OK); arrow(sl, 6.25, 2.0, 6.95, 2.45, B.THEMES["Overview"][0])
-    label(sl, 9.8, 1.1, 3.3, 1.6, f"tuned on {2 * g['n_per_pairing']:,} dev scenes\nin {len(g['dev_seeds'])} sets, "
-          "never the bench", size=12)
+    box(sl, 0.5, 1.4, 2.4, 1.0, f"pairs within ±{dep['win_deg']:g}°\nof DU's angles, DU's own,\nits ML refinement",
+        acc, size=11)
+    box(sl, 3.4, 1.4, 3.3, 1.0, "w(|ρ|)·N·T·ln tr[P⊥R]\n+ squared move", acc, size=12)
+    arrow(sl, 2.95, 1.9, 3.35, 1.9, acc)
+    box(sl, 7.2, 1.4, 2.4, 1.0, "the lowest:\nM angles", B.COL_OK, size=12)
+    arrow(sl, 6.75, 1.9, 7.15, 1.9, B.COL_OK)
+    label(sl, 9.8, 0.95, 3.3, 1.9, f"w: {dep['w_inc']:,.0f} deg² at |ρ| = 0, {dep['w_coh']:g} deg² at |ρ| = 1\n"
+          f"(|ρ| at the refined angles)"
+          + (f"; × {dep['echo_w']:.2f} where R̂ shows echoes (eigenvalue gap > {dep['echo_gap']:g})"
+             if "echo_gap" in dep else "")
+          + f"\ntuned on {g['n_per_pairing']:,} dev scenes per pairing, "
+          f"{len(g['dev_seeds'])} seed sets, never the bench", size=11)
     pic(sl, chart_gate(), 0.4, 3.0, w=8.0)
     b0, t0, l0 = words(DU, BASE, B._E150_PRE_DUGATE)
     b1, t1, l1 = words(DU, BASE)
     pre = J("eval_150_pre_dugate.json")["cells"]
     mean = lambda m, cells=CELLS: np.mean([g4(s, c, m, cells) for s in PAIRS for c in COLS])
     va = [B._run_word(s_, c_, DU, B._E150_PRE_DUGATE) for s_ in PAIRS for c_ in COLS]
-    mp_cells = [(s_, c_) for s_ in PAIRS if s_.startswith("multipath") for c_ in COLS]
-    above_raw = sum(g4(s_, c_, DU) > g4(s_, c_, "DU-MFOCUSS (raw)") for s_, c_ in mp_cells)
+    vg = [B._run_word(s_, c_, DU, B._E150_PRE_PRIOR) for s_ in PAIRS for c_ in COLS]
+    vo = [B._pair_word(s_, c_, DU, "DU-MFOCUSS (raw)") for s_, c_ in MULTI_CELLS]
+    thr = lambda run: B._json.loads(run.read_text(encoding="utf-8"))["meta"]["du_gate_coherence"]
     pts(sl, 8.6, 3.1, 4.5, 3.9, [
+        "Since always refining (before the 11-22 retrain):",
         f"vs MFOCUSS: {b0}/{t0}/{l0} → {b1}/{t1}/{l1} (beats/ties/trails)",
         f"Pairs, mean GOSPA {mean(DU, pre):.2f} → {mean(DU):.2f}°",
-        f"Multipath: large gains; still above DU's own output in {above_raw} of {len(mp_cells)}",
-        f"vs always refining: beats {va.count('beats')}, trails {va.count('trails')}",
-        f"First gate (both > {B._json.loads(B._E150_PRE_GATE2.read_text(encoding='utf-8'))['meta']['du_gate_coherence']:g}) "
-        "cost independent pairs",
-        f"Re-tuned: pairs {mean(DU, J('eval_150_pre_gate2.json')['cells']):.2f} → {mean(DU):.2f}°; multipath gives back",
+        f"vs that row: beats {va.count('beats')}, trails {va.count('trails')}",
+        f"Before: gates on |ρ| ({thr(B._E150_PRE_GATE2):g}, {thr(B._E150_PRE_MAPGATE):g}), then a MAP choice",
+        f"vs the MAP choice: beats {vg.count('beats')}, trails {vg.count('trails')}",
+        f"Multipath vs DU's own output: trails {vo.count('trails')} of {len(MULTI_CELLS)}",
         "One source: always refines",
     ], size=13)
+
+
+def lite_below():
+    """Pair cells where DoAFormer-Lite's GOSPA is below the CRLB on GOSPA's scale (per-source bound * sqrt(2))."""
+    return sum(g4(s, c, "DoAFormer-Lite") < CELLS[f"{s}|{c}|CRLB"][0] * np.sqrt(2) for s in PAIRS for c in COLS)
 
 
 def s_learned():
@@ -502,7 +523,8 @@ def s_learned():
         "DoAFormer is gridless; the others read a steering grid",
         "Strong on coherent pairs",
         "Lite: best pair GOSPA",
-        "Below the CRLB on multipath: biased, not a bound violation",
+        f"Lite below the bound (CRLB·√M) in {lite_below()} of {len(PAIRS) * len(COLS)} pair cells: biased, "
+        "not a bound violation",
     ], size=13)
 
 
@@ -531,7 +553,7 @@ def s_du_vs_mf():
     pts(sl, 9.3, 1.4, 3.8, 5.6, [
         f"Deployed rows: beats {b}, ties {t}, trails {l}",
         f"Own outputs: beats {rb}, ties {rt}, trails {rl}",
-        "Never trails: measured, cell by cell (with the gate)",
+        "Never trails: measured, cell by cell (with the prior search)",
         "Gains are on multipath",
     ], size=14)
 
@@ -613,6 +635,9 @@ def s_journeys():
         ["Nov 19", "MFOCUSS lost to MUSIC on multipath", "Pair λ 0.01 → 0.0003", "MFOCUSS ahead on multipath"],
         ["Nov 20", "One source reported twice", "Hof's 0.1° grid, 3° peak spacing", "525 close pairs → 0"],
         ["Nov 21", "2 of 6,000 scenes off Hof", "Peaks spaced on Hof's grid values", "0 of 6,000 mismatches"],
+        ["Nov 23", f"Refined angles on the ±{META['refine_drop_edge']['cone_edge_deg']:g}° edge",
+         "Drop them: report a miss", f"Refined pairs {mean_refined(J('eval_150_pre_edge.json')['cells']):.2f} → "
+                                     f"{mean_refined():.2f}°"],
     ])
     s_journey("Journey II: learned models", [
         ["Jul 28", "Flat loss curves", "Readout gradients fixed", "Models learn"],
@@ -625,6 +650,13 @@ def s_journeys():
         ["Nov 22", "Refinement hurt DU on multipath", "Coherence gate", "Multipath gains"],
         ["Nov 22", "Gate cost independent pairs", "Re-tuned on 4 sets; DU retrained against it",
          "No reuse losses; multipath gives back some"],
+        ["Nov 23", f"Gated DU above its own output in {above_own(J('eval_150_pre_mapgate.json')['cells'])} of "
+                   f"{len(MULTI_CELLS)} multipath cells", "MAP gate: the fit gain must pay for the move",
+         f"Multipath {mean_multi(J('eval_150_pre_mapgate.json')['cells']):.2f} → "
+         f"{mean_multi(J('eval_150_pre_prior.json')['cells']):.2f}°"],
+        ["Nov 23", "A two-way choice tops out", "MAP search near DU's angles (a prior)",
+         f"Multipath {mean_multi(J('eval_150_pre_prior.json')['cells']):.2f} → "
+         f"{mean_multi(J('eval_150_pre_edge.json')['cells']):.2f}°"],
     ])
 
 
@@ -657,8 +689,9 @@ def s_conclusions():
     B._add_card(sl, 8.4, 1.3, 4.5, 2.6, fill=B.COL_CARD_BG2)
     label(sl, 8.6, 1.4, 4.1, 0.5, "Open decisions", size=16, color=C_ACC("Final"), bold=True)
     pts(sl, 8.6, 1.95, 4.1, 1.9, [
-        "Multipath: gated row still above DU's own output",
-        "A coherence-aware refinement could close it",
+        f"Multipath: DU's row trails its own output in "
+        f"{sum(B._pair_word(s, c, DU, 'DU-MFOCUSS (raw)') == 'trails' for s, c in MULTI_CELLS)} of {len(MULTI_CELLS)} cells",
+        "Retraining DU against the prior search may close it",
         "Seed 112: Hof's 0° steering notch",
     ], size=14)
 
@@ -669,7 +702,7 @@ def s_appendix():
         ["Bench (400 scenes × 15 cells)", "python deck/eval_150.py 400  → data/simulations/results/eval_150.json"],
         ["Hof ports", "src/methods_pack/hof_doa.py (checked by deck/hof_parity.py)"],
         ["DU-MFOCUSS", "src/models_pack/du_hof_mfocuss.py, trained by deck/train_du_hof.py"],
-        ["DU's gate", "eval_150.du_gate, tuned by deck/du_refine_gate.py"],
+        ["DU's prior refinement", "eval_150.du_deploy, tuned by deck/du_prior_refine.py (+ du_echo_rule.py, 11-24)"],
         ["Verification GUI", "python deck/gui/open_gui.py  → http://localhost:8765/"],
         ["This deck", "python deck/build_compact_deck.py"],
         ["Long decks", "python deck/build_deck.py (derivations, journeys, every figure)"],

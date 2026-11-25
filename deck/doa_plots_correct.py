@@ -63,14 +63,15 @@ def specs(x, M):
     hof = lambda h, est: (to_grid(10 ** (h.last_spectrum / 10), h.last_grid), np.sort(est))
     # MUSIC, MFOCUSS and IAA end in the count-aware ML refinement, as their table rows do: the curve is
     # the Hof spectrum that seeded it, the markers the refined angles (eval_150.ml_refine_count).
-    ref = lambda h, raw: hof(h, E.ml_refine_count(x, raw, M))
+    ref = lambda h, raw, **kw: hof(h, E.ml_refine_count(x, raw, M, **kw))
     out = {"ML": hof(E.HOF["ml"], E.ml_doa(x, M)),
            "MUSIC_classical": ref(E.HOF["music"], E.classic_music(x, M)),
            "MFOCUSS": ref(E.HOF["mfocuss"], E.HOF["mfocuss"].mfocuss(x, M)),
            "IAA": ref(E.HOF["iaa"], E.HOF["iaa"].iaa(x, M))}
     mus_doa = deg(mus(xt, M)[0])                 # its spectrum is 1/||E_n^H a||: squared to power
     out["SubspaceNet_MUSIC"] = (to_grid(mus.diff_method.music_spectrum.cpu().numpy().ravel() ** 2, mg_deg), mus_doa)
-    out["DU_MFOCUSS"] = ref(du, du(x, M))
+    raw = du(x, M)                               # DU's deployed row: the prior search near its own angles, with
+    out["DU_MFOCUSS"] = hof(du, E.du_deploy(x, raw, E.ml_refine_count(x, raw, M, drop_edge=False), M)[0])   # all M refined
     out["DoAFormer"] = (np.full_like(GRID, np.nan), deg(dfm(xt, M)[0]))   # gridless: angle-only
     return out
 

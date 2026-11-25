@@ -180,7 +180,7 @@ def climb(p, j):
         j = k
 
 
-def ml_ap_doa(x, M, seeds=None, local=False):
+def ml_ap_doa(x, M, seeds=None, local=False, interior=False, monotone=False, order=False, log=None):
     """ALTERNATING-PROJECTION ML (Ziskind & Wax, IEEE T-ASSP 36(10):1553-1560, 1988).
 
     Same criterion as the exhaustive joint ML, but maximized ONE angle at a time with the others
@@ -201,6 +201,8 @@ def ml_ap_doa(x, M, seeds=None, local=False):
     climbs from the angle's current value to the top of its own lobe of the 1-D objective, instead of
     jumping to that objective's global maximum. A seed thus keeps the lobe it sits in, and no window
     is needed. This is the count-aware ML refinement (ml_refine_count) that ends the spectral methods.
+    log: a list to which every update appends its record -- step ("add" or "sweep"), sweep, k, frm, to, others and
+    f, the 1-D objective it read -- for deck/ml_refine_example.py's worked example (2026-11-24); None logs nothing.
 
     No two angles it reports are closer than Hof's ML reports peaks (apart()), and each is a peak of its own
     1-D objective (peaks()), as Hof's findpeaks spaces peaks. An angle whose lobe top lies within that distance
@@ -212,6 +214,26 @@ def ml_ap_doa(x, M, seeds=None, local=False):
     that rule is NOT copied: on the bench pair scenes it moved estimates sitting on the cone edge to other
     lobes and raised the refined rows' mean pair GOSPA, while ML-AP's fell (deck/ml_hof_grid_check.py ->
     ml_hof_grid.json). AP_MAX_ITER caps the sweeps: on coherent pairs many runs stop there before converging.
+
+    interior (2026-11-23, the count-aware refinement only): where an update PLACES an angle -- adding a missing
+    source, or moving one whose lobe top is too close to another -- it takes the largest INTERIOR peak of the
+    objective, as Hof's findpeaks would; an end sample is no peak, its lobe's top lies outside the cone. A climb
+    may still end on the cone edge, so a source near it keeps its estimate (the rule applied to climbs too is
+    the one that raised the refined rows' GOSPA, above). Before it, about 47 of each refined row's ~75 pair
+    angles on the cone edge were more than 10 deg from any source: MUSIC's and IAA's mostly added there, MFOCUSS's
+    mostly moved there. Only if no interior peak is apart from the others does the old rule decide. NOT ADOPTED:
+    on 12,000 distinct dev scenes (deck/refine_edge_check.py -> refine_edge_check_interior.json; two of its three
+    train/test pairings share test scenes, so a classical row's cell there counts once) every refined row's GOSPA
+    rose (pair mean ratio MUSIC 1.008, MFOCUSS 1.006, IAA 1.004), 4 of their 24 distinct pair cells trailed, and
+    MFOCUSS's far edge angles barely fell (90 -> 89):
+    most come from climbs and additions, which ML-2D's global optimum shares.
+
+    monotone (2026-11-23, the count-aware refinement only): a spacing jump -- the lobe top lies within Hof's
+    spacing of another angle, so the angle moves to the largest peak apart -- is taken only if it does not lower
+    the joint fit. With the other angles fixed the joint fit is a constant plus f_k (the identity above), so it
+    compares f_k at the peak and at the angle's current value; the angle stays if that is apart and higher.
+    Climbs and additions raise the fit by construction, so every update then does. NOT ADOPTED: on the same
+    dev scenes it tied in every cell of every refined row (refine_edge_check_monotone.json), so it buys nothing.
     """
     if M == 1 and seeds is None:
         return ml_doa(x, 1)
@@ -239,6 +261,21 @@ def ml_ap_doa(x, M, seeds=None, local=False):
         ok = np.ones(len(MG), bool)
         for t in others:
             ok &= apart(MG, t)
+        if monotone and start is not None and ok[start]:
+            j = climb(p, start)
+            if not ok[j]:                              # a spacing jump: only if it does not lower the fit
+                pk = [i for i in peaks(p) if ok[i]]
+                c = max(pk, key=lambda i: p[i]) if pk else np.flatnonzero(ok)[np.argmax(p[ok])]
+                if p[c] < p[start]:
+                    return float(MG[start])
+        if interior:
+            if start is not None:                      # a climb may end on the cone edge
+                j = climb(p, start)
+                if ok[j]:
+                    return float(MG[j])
+            pk = [i for i in peaks(p) if ok[i] and 0 < i < len(p) - 1]
+            if pk:
+                return float(MG[max(pk, key=lambda i: p[i])])
         j = climb(p, start) if start is not None else int(np.argmax(p))
         if ok[j]:
             return float(MG[j])
@@ -247,21 +284,55 @@ def ml_ap_doa(x, M, seeds=None, local=False):
 
     th = [] if seeds is None else [float(t) for t in np.sort(np.atleast_1d(seeds))[:M]]
     while len(th) < M:                                 # sequential initialization
-        th.append(pick(profile(perp(th)), th))
-    for _ in range(AP_MAX_ITER):                       # alternating refinement
+        p = profile(perp(th))
+        th.append(pick(p, th))
+        if log is not None:
+            log.append(dict(step="add", sweep=0, k=len(th) - 1, frm=None, to=th[-1], others=th[:-1], f=p))
+    for s in range(AP_MAX_ITER):                       # alternating refinement
         moved = 0.0
         for k in range(M):
             others = [th[j] for j in range(M) if j != k]
-            new = pick(profile(perp(others)), others, int(np.argmin(np.abs(MG - th[k]))) if local else None)
+            p = profile(perp(others))
+            new = pick(p, others, int(np.argmin(np.abs(MG - th[k]))) if local else None)
+            if log is not None:
+                log.append(dict(step="sweep", sweep=s + 1, k=k, frm=th[k], to=new, others=others, f=p))
             moved = max(moved, abs(new - th[k]))
             th[k] = new
         if moved < AP_TOL_DEG:
             break
-    return np.sort(th)
+    return np.asarray(th) if order else np.sort(th)    # order: seed k's angle at k, added angles after them
 
 
-def ml_refine_count(x, doa_deg, M):
-    """A spectral method's estimates, ML-refined to exactly M angles (ml_ap_doa seeded by them).
+REFINE_INTERIOR = False             # interior peaks only: not adopted on dev (ml_ap_doa, 2026-11-23)
+REFINE_MONOTONE = False             # spacing jumps only if they keep the fit (ml_ap_doa, 2026-11-23)
+REFINE_DROP_EDGE = True             # a pair angle on the cone edge is not reported (drop_cone_edge, 2026-11-23)
+REFINE_KEEP_EDGE = ("DU-MFOCUSS",)  # rows whose refinement is a candidate of du_deploy's prior search: all M angles
+CONE_EDGE_DEG = float(np.max(np.abs(MG)))
+
+
+def drop_cone_edge(est, M):
+    """The refined angles without those on the cone edge, for M >= 2 (2026-11-23). An end sample of MG is no peak
+    for Hof's findpeaks: the objective still rises past the cone, so no source is located inside it. The refinement
+    is then told M and reports fewer, as Hof's raw rows do. One source keeps its angle.
+
+    Why (the user: "fix", 2026-11-23): each refined row left ~75 of the bench's 4,800 pair scenes with an angle on
+    the +/-70 deg edge, ~47 of them over 10 deg from every source (no bench source lies beyond +/-65 deg); in
+    29-33 of those 47 ML-2D's global optimum puts an angle on the same edge, so the ML criterion itself picks it and
+    no refinement step removes it. Placing such angles on interior peaks instead (ml_ap_doa interior) raised GOSPA,
+    and taking a spacing jump only if it keeps the fit (monotone) tied. Dropping it: on 12,000 distinct dev scenes
+    (seeds 202-505, deck/refine_edge_check.py -> refine_edge_check_drop_edge.json) MUSIC, MFOCUSS and IAA beat the full
+    refinement in 5 of 8 distinct pair cells each, DU's refined output in 6 of 12, and none trails, pooled or on a seed
+    set alone. The cost: an angle on the edge near a real source (bench sources reach +/-65 deg) is dropped too. GOSPA
+    charges a missed source c^2/2, an angle far from it c^2: a miss is the honest report of no source in the cone."""
+    est = np.atleast_1d(np.asarray(est, float))
+    return est if M < 2 else est[~np.isclose(np.abs(est), CONE_EDGE_DEG)]
+
+
+def ml_refine_count(x, doa_deg, M, interior=None, monotone=None, drop_edge=None, order=False):
+    """A spectral method's estimates, ML-refined to M angles (ml_ap_doa seeded by them); for pairs an angle left on
+    the cone edge is then dropped (drop_cone_edge, since 2026-11-23; drop_edge=False keeps all M).
+    order=True (the seed runner, 2026-11-24): the angles in ml_ap_doa's order -- the k-th sorted seed's angle at k, then
+    the added ones -- so each estimate keeps the start it came from; the bench uses the sorted default.
 
     MUSIC, MFOCUSS and IAA read peaks off a 1-D spectrum. On this 0.92-wavelength aperture a pair
     15-25 deg apart is one lobe, so told M = 2 they often return ONE peak; and IAA's single peak sits
@@ -270,7 +341,10 @@ def ml_refine_count(x, doa_deg, M):
     sparse-then-parametric pipelines (RELAX) do. Climbing replaced a +/-half-beamwidth window
     (2026-11-01): from a false lobe the window stopped at its edge, where the climb reaches the source.
     """
-    return ml_ap_doa(x, M, seeds=np.atleast_1d(np.asarray(doa_deg, float)), local=True)
+    est = ml_ap_doa(x, M, seeds=np.atleast_1d(np.asarray(doa_deg, float)), local=True,
+                    interior=REFINE_INTERIOR if interior is None else interior,
+                    monotone=REFINE_MONOTONE if monotone is None else monotone, order=order)
+    return drop_cone_edge(est, M) if (REFINE_DROP_EDGE if drop_edge is None else drop_edge) else est
 
 
 # DU-MFOCUSS's deployed row refines only where its sources do not look coherent (2026-11-22). The refinement climbs
@@ -280,8 +354,19 @@ def ml_refine_count(x, doa_deg, M):
 # (seeds 202, 303, 404, 505; never the bench): the lowest mean GOSPA ratio to MFOCUSS + ML refine with no scene type
 # above it pooled, and none trailing it on any set alone. Until the evening of 2026-11-22: both coherences > 0.56,
 # picked on one set by the bootstrap rule; on more scenes it cost independent pairs (reuse >= 25 trailed on 4 set
-# types: |rho| > 0.56 by chance on ~7 % of independent pairs at T = 8).
-DU_GATE_COHERENCE = 0.74
+# types: |rho| > 0.56 by chance on ~7 % of independent pairs at T = 8). Until 2026-11-23: |rho| at the refined angles
+# > 0.74 kept DU's own output. On the bench its multipath rows still sat above DU's own output in 6 of 6 cells (5
+# trail, 1 ties by the paired bootstrap): where the refinement drifts, the waveforms at the drifted angles look
+# incoherent, so that gate refined exactly those scenes (5.8 -> 10.3 deg RMS GOSPA). No single signal separates the
+# cases (dev AUC 0.61-0.63).
+# Since 2026-11-23 the gate is a MAP choice between DU's own angles and the refined ones: the refinement's
+# log-likelihood gain, gain = N T ln(tr[P_perp R] at DU's angles / at the refined ones), must pay for its move,
+#     keep DU's own output  iff  move^2 > w(rho) * gain,   w = exp((1 - rho) ln W_INC + rho ln W_COH)  [deg^2],
+# rho = |rho| at the refined angles, move = the largest change of an angle. (A Gaussian prior of width sigma on DU's
+# angles and a likelihood weight beta give w = 2 sigma^2 beta.) Dev mean ratio 0.860 (was 0.902); on the grids
+# 10^(k/8) of deck/du_refine_gate.py.
+DU_GATE_W_INC = 10 ** (29 / 8)   # w at rho = 0, ~4217 deg^2: on an independent-looking pair any real gain pays
+DU_GATE_W_COH = 10 ** (-1 / 8)   # w at rho = 1, ~0.75 deg^2: on a coherent-looking pair a move needs a large gain
 DU_REFINED_KEY = "_DU-MFOCUSS always refined"    # estimate()'s private keys: not rows (METHODS), but the guard
 DU_GATE_KEY = "_DU-MFOCUSS gate"                 # and the seed runner read them
 
@@ -300,13 +385,103 @@ def coherence(x, ang):
 
 def du_gate(x, raw, refined, M):
     """(DU-MFOCUSS's deployed estimate, the gate's evidence). DU's own output is kept when the source count is at
-    least 2, DU returned that many angles, and the sources look coherent at the refined angles (|rho| >
-    DU_GATE_COHERENCE); the refined estimate otherwise. One source always refines. coh_raw (at DU's own angles) is
-    reported, not used."""
+    least 2, DU returned that many angles, and the refinement's fit gain does not pay for its move (move^2 >
+    w(rho) * gain, see DU_GATE_W_INC); the refined estimate otherwise. One source always refines. coh_raw (at DU's
+    own angles) is reported, not used. As deck/du_refine_gate.py computes the signals."""
     raw = np.sort(np.atleast_1d(np.asarray(raw, float)))
-    c_raw, c_ref = coherence(x, raw), coherence(x, refined)
-    keep = bool(M >= 2 and len(raw) == M and c_ref > DU_GATE_COHERENCE)
-    return (raw if keep else refined), dict(kept_raw=keep, coh_raw=c_raw, coh_refined=c_ref, threshold=DU_GATE_COHERENCE)
+    ref = np.sort(np.atleast_1d(np.asarray(refined, float)))
+    c_raw, c_ref = coherence(x, raw), coherence(x, ref)
+    move = float(np.max(np.abs(ref - raw))) if len(raw) == len(ref) and len(raw) else np.inf
+    fit = (resid(x, ref) / max(resid(x, raw), 1e-12)) ** 2
+    gain = x.size * float(np.log(1.0 / max(fit, 1e-12)))
+    w = float(np.exp((1 - c_ref) * np.log(DU_GATE_W_INC) + c_ref * np.log(DU_GATE_W_COH)))
+    keep = bool(M >= 2 and len(raw) == M and move ** 2 > w * gain)
+    return (raw if keep else refined), dict(kept_raw=keep, coh_raw=c_raw, coh_refined=c_ref, move=move, gain=gain, w=w)
+
+
+# Since the evening of 2026-11-23 the deployed row is DU's refinement with a PRIOR on its own angles (du_deploy, tuned
+# by deck/du_prior_refine.py on the same dev scenes and rule). For a pair it picks
+#     theta = argmin  w(rho) * N T ln tr[P_perp(theta) R]  +  sum_m (theta_m - raw_m)^2          [deg^2]
+# over the pairs of the ML grid MG within +/- DU_PRIOR_WIN_DEG of DU's own angles (first below second, apart()), plus
+# DU's own pair and its ML refinement; w as du_gate's, rho = |rho| at the refined angles. du_gate is its special case
+# with no grid pairs (and the largest move in place of the summed squares). Dev mean ratio 0.830 (du_gate 0.860);
+# worst type ratio to DU's own output 1.19 (du_gate 1.27). The pick sits at its rule's edge: reuse >= 25 Synth->Synth
+# pooled ratio 0.9995 (a tie); +/- 4 deg scored 0.831 with 0.997 there. On a sixth of the dev scenes all three
+# reuse >= 25 types sit near 1 (up to 1.007), as du_gate's do: the margin there is within sampling noise.
+DU_PRIOR_WIN_DEG = 6.0             # search half-width around DU's own angles
+DU_PRIOR_W_INC = 10 ** (27 / 8)    # w at rho = 0, ~2371 deg^2: an independent-looking pair follows the likelihood
+DU_PRIOR_W_COH = 10 ** (0 / 8)     # w at rho = 1, 1 deg^2: a coherent-looking pair stays near DU's angles
+DU_PRIOR_WIN_TOL = 1e-6            # grid angles are rounded to 0.1 deg: a window edge counts
+DU_PRIOR_POWER_FLOOR = 1e-12       # tr[P_perp R] >= this * tr R (a perfect fit is not -inf)
+DU_SAME_TOL_DEG = 1e-9             # an estimate this close to DU's own (or the refined) angles is that estimate
+# Since 2026-11-24 the prior is stronger where the scene shows power outside the M-source subspace, as unmodelled
+# echoes leave it (the user, on the GUI's multipath >= 15 Sim->Sim table: "du mfocuss is better without the refine";
+# then "Find a better signal" and "Adopt it"). There the ML fit is biased, and the refinement moved DU's angles off the
+# truth: on the bench DU + prior refine sat above DU's own output in the 4 DataSim multipath cells. Signal: R's
+# (M+1)-th eigenvalue over the mean of the smaller ones (echo_gap; about 3 with noise only). Where it exceeds
+# DU_ECHO_GAP, w is multiplied by DU_ECHO_W. Dev (deck/du_echo_rule.py on deck/du_prior_refine_own.py's 36,000 scenes,
+# seeds 202-505, never the bench): no type above MFOCUSS + ML refine pooled, no seed set trailing it; mean ratio 0.824
+# (0.830 before); above DU's own output only on DataSim multipath >= 15 (1.09 / 1.12; before 1.15 / 1.19, and >= 25
+# 1.03 / 1.05). No setting tested is at or below both DU's own output and MFOCUSS + ML refine on every type
+# (du_prior_refine_own.json): the rest of the loss sits on scenes whose echoes 8 snapshots cannot show.
+DU_ECHO_GAP = 5.6                  # echo_gap above this: the scene shows power outside the M-source subspace
+DU_ECHO_W = 10 ** (-5 / 8)         # ... and w is multiplied by this, ~0.237: a stronger prior on DU's own angles
+
+
+def echo_gap(x, M):
+    """lam[M] / mean(lam[M+1:]) of R = x x^H / T, eigenvalues descending: the first eigenvalue past M sources against
+    the rest (deck/du_echo_signal.py's s_gap); 0 when no eigenvalue is left past M + 1."""
+    R = (x @ x.conj().T) / x.shape[1]
+    lam = np.sort(np.real(np.linalg.eigvalsh(R)))[::-1]
+    return float(lam[M] / np.mean(lam[M + 1:])) if M + 1 < len(lam) else 0.0
+
+
+def fit_pairs(B1, B2, R):
+    """tr[(A^H A)^-1 A^H R A] for A = [b1 b2], every column b1 of B1 against every b2 of B2 (ml2d_criterion's closed
+    form)."""
+    g1, g2 = np.sum(np.abs(B1) ** 2, axis=0), np.sum(np.abs(B2) ** 2, axis=0)
+    m1 = np.real(np.sum(B1.conj() * (R @ B1), axis=0)); m2 = np.real(np.sum(B2.conj() * (R @ B2), axis=0))
+    G12, M12 = B1.conj().T @ B2, B1.conj().T @ R @ B2
+    num = m1[:, None] * g2[None, :] + g1[:, None] * m2[None, :] - 2 * np.real(np.conj(G12) * M12)
+    return num / np.maximum(g1[:, None] * g2[None, :] - np.abs(G12) ** 2, 1e-12)
+
+
+def du_deploy(x, raw, refined, M):
+    """(DU-MFOCUSS's deployed estimate, its evidence): the refinement with a prior on DU's own angles (see
+    DU_PRIOR_WIN_DEG). One source, or DU returning fewer than M angles: the ML refinement, as before. Evidence:
+    source ("own", "refined", "near": a grid pair near DU's angles, or "one source" / "short"), the move from DU's own
+    angles and the refinement's, the log-likelihood gain of each over DU's own pair, w and both coherences."""
+    raw = np.sort(np.atleast_1d(np.asarray(raw, float)))
+    ref = np.sort(np.atleast_1d(np.asarray(refined, float)))
+    c_raw, c_ref = coherence(x, raw), coherence(x, ref)
+    ev = dict(coh_raw=c_raw, coh_refined=c_ref, win=DU_PRIOR_WIN_DEG)
+    if M < 2 or len(raw) != M or len(ref) != M:
+        return refined, dict(ev, source="one source" if M < 2 else "short", kept_raw=False)
+    w = float(np.exp((1 - c_ref) * np.log(DU_PRIOR_W_INC) + c_ref * np.log(DU_PRIOR_W_COH)))
+    gap = echo_gap(x, M)
+    if gap > DU_ECHO_GAP:                              # echoes: a stronger prior on DU's own angles
+        w *= DU_ECHO_W
+    R = (x @ x.conj().T) / x.shape[1]
+    t = float(np.real(np.trace(R)))
+    L = lambda fit: x.size * np.log(np.maximum(t - fit, DU_PRIOR_POWER_FLOOR * t))
+    i1 = np.flatnonzero(np.abs(MG - raw[0]) <= DU_PRIOR_WIN_DEG + DU_PRIOR_WIN_TOL)
+    i2 = np.flatnonzero(np.abs(MG - raw[1]) <= DU_PRIOR_WIN_DEG + DU_PRIOR_WIN_TOL)
+    a1, a2 = MG[i1][:, None], MG[i2][None, :]
+    Lg = L(fit_pairs(A[:, i1], A[:, i2], R))
+    ok = (a1 < a2) & apart(a1, a2)
+    pair_L = lambda p: L(fit_pairs(steer(p[0])[:, None], steer(p[1])[:, None], R))[0, 0]
+    ang = np.concatenate([np.stack([np.broadcast_to(a1, Lg.shape)[ok], np.broadcast_to(a2, Lg.shape)[ok]], axis=1),
+                          raw[None], ref[None]])
+    Lc = np.concatenate([Lg[ok], [pair_L(raw), pair_L(ref)]])
+    Dc = np.sum((ang - raw) ** 2, axis=1)
+    j = np.lexsort((Dc, w * Lc + Dc))[0]               # the lowest cost; on a tie, the smaller move
+    est = ang[j]
+    same = lambda a, b: bool(np.max(np.abs(a - b)) <= DU_SAME_TOL_DEG)
+    source = "own" if same(est, raw) else "refined" if same(est, ref) else "near"
+    return est, dict(ev, source=source, kept_raw=source == "own", w=w, echo_gap=gap, echo=gap > DU_ECHO_GAP,
+                     move=float(np.max(np.abs(est - raw))),
+                     refined_move=float(np.max(np.abs(ref - raw))), gain=float(Lc[-2] - Lc[j]),
+                     refined_gain=float(Lc[-2] - Lc[-1]))
 
 
 EIG_EPS = 1e-12                      # diagonal loading for the sample-covariance eigendecomposition
@@ -423,7 +598,8 @@ COUNT_REFINED = {"MUSIC (classical)": "MUSIC (Hof raw)", "MFOCUSS": "MFOCUSS (Ho
 # a seed in a side lobe climbs that lobe instead: IAA on 2 of 400 recordings). The keys stay the rows' names
 # in the results files, where older runs and before/after slides use them too.
 ROW_LABEL = {"MUSIC (classical)": "MUSIC + ML refine", "MFOCUSS": "MFOCUSS + ML refine",
-             "IAA": "IAA + ML refine", "DU-MFOCUSS": "DU-MFOCUSS + gated refine"}   # DU: du_gate, since 2026-11-22
+             "IAA": "IAA + ML refine", "DU-MFOCUSS": "DU-MFOCUSS + prior refine"}   # DU: du_deploy, since 2026-11-23
+                                                                                     # (+ gated refine, du_gate, before)
 _RG = np.deg2rad(np.linspace(*map(float, SM.params.doa_range), int(_DFA["refine_grid"])))
 _RG_T = torch.as_tensor(_RG, dtype=torch.float64, device=device)
 _RA = torch.as_tensor(np.asarray(SM.steering_vec(_RG)), dtype=torch.complex128, device=device)
@@ -479,10 +655,10 @@ def estimate(x, M, dom, refine_deg=REFINE_DEG):
          "DoAFormer-Lite": md_(L["lite"], x, M),
          "DU-MFOCUSS (raw)": L["du"](x, M)}
     for row, base in COUNT_REFINED.items():
-        o[row] = ml_refine_count(x, o[base], M)
+        o[row] = ml_refine_count(x, o[base], M, drop_edge=False if row in REFINE_KEEP_EDGE else None)
     du_ref = o[DU_REFINED_KEY] = o["DU-MFOCUSS"]          # the guard picks between the two REFINED rows, as before
     o["DU-MFOCUSS-guarded"] = du_ref if resid(x, du_ref) <= resid(x, o["MFOCUSS"]) else o["MFOCUSS"]
-    o["DU-MFOCUSS"], o[DU_GATE_KEY] = du_gate(x, o["DU-MFOCUSS (raw)"], du_ref, M)
+    o["DU-MFOCUSS"], o[DU_GATE_KEY] = du_deploy(x, o["DU-MFOCUSS (raw)"], du_ref, M)
     for row, base in REFINED.items():
         o[row] = ml_refine(x, o[base], refine_deg)
     return o
@@ -527,18 +703,23 @@ RUN_NOTE = ("150 MHz; ML/MUSIC/MFOCUSS/IAA = Hof cArray ports (true M, +/-70 con
             "ML-2D, ML-AP and the count-aware ML refinement search Hof's ML grid (0.1 deg) and report only PEAKS of "
             "their criterion, no two within Hof's minDistDoaCluster_deg (3 deg), since 2026-11-20 "
             "(before: a 0.2-deg grid, 1 deg for ML-2D; no spacing rule, 2 deg for ML-2D). "
-            "DU-MFOCUSS's deployed row refines only where its sources do not look coherent (du_gate, |rho| <= "
-            "DU_GATE_COHERENCE at the refined angles; tuned on dev scenes) since 2026-11-22 (until its evening: |rho| <= "
-            "0.56 at its own or the refined angles); the guard still "
-            "picks between the two always-refined rows.")
+            "DU-MFOCUSS's deployed row is its refinement with a prior on its own angles (du_deploy: the MAP pair within "
+            "+/- 6 deg of DU's angles, or DU's own pair, or its ML refinement, minimising w(|rho|) * N T ln tr[P_perp R] "
+            "+ squared move; tuned on dev scenes) since the evening of 2026-11-23 (that afternoon: du_gate, a MAP choice "
+            "between DU's own and the refined angles; 2026-11-22: where its sources do not look coherent, |rho| <= 0.74 "
+            "at the refined angles; until that evening |rho| <= 0.56 at its own or the refined angles); the guard still "
+            "picks between the two always-refined rows. Since the night of 2026-11-23 a pair angle that the count-aware "
+            "refinement leaves on the +/-70 deg cone edge is not reported (drop_cone_edge; tested on dev scenes), so those "
+            "rows may report fewer than M; DU-MFOCUSS's prior search still gets all M refined angles as its candidate. Since 2026-11-24 DU-MFOCUSS's prior is stronger (w x 10^(-5/8)) where R's (M+1)-th eigenvalue exceeds 5.6 times the mean of the smaller ones, a sign of unmodelled echoes (deck/du_echo_rule.py, tuned on dev scenes).")
 
 
-def cell_scenes(scen, cname, n=N):
+def cell_scenes(scen, cname, n=N, parts=None):
     """Yield (gt, x, snr_db) for the first n realizations of one cell, in evaluation order.
 
     The ONLY source of evaluation scenes. The cell's generator is sequential, so realization i
     depends on every draw before it; the GUI's seed runner replays this same stream to rebuild
     seed i, which is what lets it check a rerun against the stored trace.
+    parts: a list; each scene appends make_scene's record of its ingredients (deck/ml_refine_example.py).
     """
     M, gap, rho, imb = SCEN[scen]
     _, dom, datasim = next(c for c in COLUMNS if c[0] == cname)
@@ -546,7 +727,10 @@ def cell_scenes(scen, cname, n=N):
     for _ in range(n):
         gt = draw_angles(rng, M, gap_deg=gap)
         pw = [float(rng.uniform(*POWER_IMBALANCE)), 1.0] if imb else None
-        x, snr_db = make_scene(steer, gt, rng, T=T, rho=rho, powers=pw, datasim=datasim)
+        rec = None if parts is None else {}
+        x, snr_db = make_scene(steer, gt, rng, T=T, rho=rho, powers=pw, datasim=datasim, parts=rec)
+        if parts is not None:
+            parts.append(rec)
         yield gt, x, snr_db
 
 
@@ -585,9 +769,16 @@ def main():
                        refined=REFINED,            # the "+ ML refine" rows and the method each refines
                        labels=ROW_LABEL,           # the name each count-refined row is shown under
                        ml_grid_step_deg=round(float(MG[1] - MG[0]), 6), ml_min_peak_sep_deg=ML_MIN_PEAK_SEP_DEG,
-                       du_gate_coherence=DU_GATE_COHERENCE)
+                       du_deploy={"rule": "argmin w(rho) * N T ln tr[P_perp R] + squared move [deg^2], within win of "
+                                          "DU's angles, or DU's own pair, or its ML refinement",
+                                  "w_inc": DU_PRIOR_W_INC, "w_coh": DU_PRIOR_W_COH, "win_deg": DU_PRIOR_WIN_DEG,
+                                  "echo_gap": DU_ECHO_GAP, "echo_w": DU_ECHO_W},
+                       refine_drop_edge={"on": REFINE_DROP_EDGE, "cone_edge_deg": CONE_EDGE_DEG,
+                                         "keep_all_m": list(REFINE_KEEP_EDGE)})
     if ADD_COUNT:                                  # the rows it rescores describe themselves
         out["meta"].pop("ap_refine_win_deg", None)   # the window the hill-climb replaced
+        out["meta"].pop("du_gate_coherence", None)   # the |rho| threshold the MAP gate replaced (2026-11-23)
+        out["meta"].pop("du_gate", None)             # the MAP gate the prior refinement replaced (2026-11-23 evening)
         out["meta"].update(note=RUN_NOTE, count_refined=COUNT_REFINED, beam_half_width_deg=BEAM_HALF_WIDTH_DEG)
     if ADD in ("ML-2D (joint)", "ML-AP (alt. proj.)"):     # their grid and spacing rule are in the note
         out["meta"].update(note=RUN_NOTE)
@@ -605,13 +796,14 @@ def main():
                 if only:
                     raw = lambda m: (lambda v: v[np.isfinite(v)])(stored[npz(f"{scen}|{cname}|__est|{m}")][i])
                     est = {k: ml_refine(x, raw(REFINED[k])) if k in REFINED
-                           else ml_refine_count(x, raw(COUNT_REFINED[k]), M) if k in COUNT_REFINED
+                           else ml_refine_count(x, raw(COUNT_REFINED[k]), M,
+                                                drop_edge=False if k in REFINE_KEEP_EDGE else None) if k in COUNT_REFINED
                            else ADDABLE[k](x, M, dom) for k in only if k != "DU-MFOCUSS-guarded"}
                     if "DU-MFOCUSS-guarded" in only:              # as estimate() picks it, from the refined rows
                         est["DU-MFOCUSS-guarded"] = (est["DU-MFOCUSS"] if resid(x, est["DU-MFOCUSS"]) <= resid(x, est["MFOCUSS"])
                                                      else est["MFOCUSS"])
                     if "DU-MFOCUSS" in est:                       # as estimate() deploys it: gated, after the guard
-                        est["DU-MFOCUSS"] = du_gate(x, raw("DU-MFOCUSS (raw)"), est["DU-MFOCUSS"], M)[0]
+                        est["DU-MFOCUSS"] = du_deploy(x, raw("DU-MFOCUSS (raw)"), est["DU-MFOCUSS"], M)[0]
                     if np.max(np.abs(stored[npz(f"{scen}|{cname}|__snr")][i] - snr_db)) > 0:
                         raise SystemExit(f"{scen}|{cname} seed {i + 1} is not the stored scene")
                 else:

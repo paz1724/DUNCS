@@ -84,6 +84,10 @@ def main():
                    "run": TABLE.stem,    # the seed runner's reruns are checked against THIS run
                    # rows that END in the count-aware ML refinement -> the Hof output each refines
                    "count_refined": {lab.get(k, k): v for k, v in table["meta"].get("count_refined", {}).items()},
+                   # DU's deployed row ends in a prior search, not in the refinement alone (2026-11-23)
+                   "du_row": lab.get("DU-MFOCUSS", "DU-MFOCUSS"), "du_deploy": table["meta"].get("du_deploy"),
+                   # a pair angle the refinement leaves on the cone edge is not reported (2026-11-23)
+                   "refine_drop_edge": table["meta"].get("refine_drop_edge"),
                    "note": table["meta"].get("note", "")}
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")

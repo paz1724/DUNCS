@@ -46,10 +46,11 @@ def _cell(args):
         M = len(gt)
         est = {}
         d = E.classic_music(x, M)
-        est["MUSIC|raw"], est["MUSIC|refined"] = d, E.ml_refine_count(x, d, M)
+        # the refinement as scanned (2026-11-19, before the bench dropped pair angles on the cone edge)
+        est["MUSIC|raw"], est["MUSIC|refined"] = d, E.ml_refine_count(x, d, M, drop_edge=False)
         for lam in LAMBDAS:
             d = mf.mfocuss(x, M, *mf.schedules(lam))
-            est[f"{lam:g}|raw"], est[f"{lam:g}|refined"] = d, E.ml_refine_count(x, d, M)
+            est[f"{lam:g}|raw"], est[f"{lam:g}|refined"] = d, E.ml_refine_count(x, d, M, drop_edge=False)
         out.append({k: (gospa_sets(v, gt), score_scene(v, gt)[1], len(gt)) for k, v in est.items()})
     return scen, col, out
 

@@ -142,9 +142,9 @@
   .chartwrap { position: relative; }
   #spec { cursor: crosshair; }
   canvas { display: block; width: 100%; height: auto; max-width: 100%; }
-  .readout { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 7px 9px; font-family: "IBM Plex Mono", monospace; font-size: 11.5px; box-shadow: var(--shadow); opacity: 0; transition: opacity .12s; max-width: 260px; }
+  .readout { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 7px 9px; font-family: "IBM Plex Mono", monospace; font-size: 11.5px; box-shadow: var(--shadow); opacity: 0; transition: opacity .12s; max-width: 360px; }
   .readout b { display: block; margin-bottom: 4px; font-weight: 600; color: var(--muted); font-size: 10.5px; letter-spacing: .05em; }
-  .readout div { display: flex; justify-content: space-between; gap: 12px; }
+  .readout div { display: flex; justify-content: space-between; gap: 12px; white-space: nowrap; }
 
   .tablescroll { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; font-size: 12.5px; min-width: 620px; }
@@ -165,6 +165,21 @@
   .match.bad { color: var(--bad); font-weight: 600; }
   tr.hasnote td { border-bottom: 0; }
   tr.noterow td { white-space: normal; text-align: left; color: var(--muted); font-size: 11.5px; padding-top: 0; padding-left: 26px; }
+  .seedctl select { width: auto; padding: 5px 7px; }
+  .refctl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+  .refctl input[type=range] { flex: 1; min-width: 220px; width: auto; }
+  .refctl .val { font-family: "IBM Plex Mono", monospace; font-size: 12.5px; min-width: 62px; }
+  .refcap { margin: 0 0 8px; font-size: 13px; color: var(--ink); min-height: 1.5em; }
+  .refgrid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 14px; align-items: start; margin-bottom: 12px; }
+  @media (max-width: 1100px) { .refgrid { grid-template-columns: 1fr; } }
+  .reflegend { display: flex; flex-wrap: wrap; gap: 3px 14px; font-size: 11.5px; color: var(--ink-2); margin-top: 6px; }
+  .reflegend span { display: inline-flex; align-items: center; gap: 5px; }
+  .reflegend i { display: inline-block; width: 22px; height: 0; border-top: 3px solid; vertical-align: middle; }
+  .reflegend i.dash { border-top-style: dashed; }
+  .reflegend b.band { display: inline-block; width: 16px; height: 11px; background: var(--surface-2); border: 1px solid var(--line); }
+  #refTbl tbody tr { cursor: pointer; }
+  #refTbl tbody tr:hover td { background: var(--surface-2); }
+  #refTbl tr.cur td { background: var(--ok-bg); }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 
@@ -286,6 +301,48 @@
         </div>
       </section>
 
+      <section class="panel" id="refPanel">
+        <div class="phead">
+          <h2>ML refinement &mdash; step by step</h2>
+          <p>The seed above through each count-aware ML refinement, one update at a time</p>
+          <div class="seedctl">
+            <label for="refRow">Row</label>
+            <select id="refRow"></select>
+            <button type="button" id="btnRefine" class="run">Trace refinement</button>
+          </div>
+        </div>
+        <div class="pbody">
+          <p class="seedstatus" id="refStatus">Set the scenario, domain and <b>Seed</b> above, then press <b>Trace refinement</b>.</p>
+          <div class="refctl">
+            <div class="seg" role="group" aria-label="Step through the updates">
+              <button type="button" id="refFirst" title="Step 0: the seeds">&#x23EE;</button>
+              <button type="button" id="refPrev" title="The previous update">&#x25C0;</button>
+              <button type="button" id="refNext" title="The next update">&#x25B6;</button>
+              <button type="button" id="refLast" title="The last update">&#x23ED;</button>
+            </div>
+            <input type="range" id="refStep" min="0" max="0" value="0" step="1" aria-label="Update">
+            <span class="val" id="refStepVal">&mdash;</span>
+            <div class="seg" role="group" aria-label="Objective chart view">
+              <button type="button" id="refViewAll" class="on" title="The whole ±70° cone, 20 dB deep">Whole cone</button>
+              <button type="button" id="refViewMove" title="Zoom on this update's start, end, a higher top and a jump's excluded lobe top; mdB when the span is tiny">Around the move</button>
+            </div>
+          </div>
+          <p class="refcap" id="refCaption"></p>
+          <div class="refgrid">
+            <div>
+              <canvas id="refF" width="1200" height="620" role="img" aria-label="The one-angle objective the current update read, against angle"></canvas>
+              <div class="reflegend" id="refFLegend"></div>
+            </div>
+            <div>
+              <canvas id="refMap" width="840" height="620" role="img" aria-label="The ML criterion's unexplained power over both angles, with the refinement's path"></canvas>
+              <div class="reflegend" id="refMapLegend"></div>
+            </div>
+          </div>
+          <div class="tablescroll"><table id="refTbl"><thead></thead><tbody></tbody></table></div>
+          <p class="note" id="refNote"></p>
+        </div>
+      </section>
+
       <section class="panel">
         <div class="phead">
           <h2>RMS, MD and GOSPA</h2>
@@ -315,7 +372,7 @@ const METHOD_COLOR = {
   "MUSIC + ML refine": "#8A2E5D", "MUSIC (Hof raw)": "#4E7A29", "MFOCUSS + ML refine": "#9E2B2B",
   "MFOCUSS (Hof raw)": "#2E7D8C", "IAA + ML refine": "#7A5C15", "IAA (Hof raw)": "#6D4C9F",
   "SubspaceNet-MUSIC": "#CC8317", "DoAFormer": "#51A0AD", "DoAFormer-Lite": "#643E0F",
-  "DU-MFOCUSS + gated refine": "#8970CE", "DU-MFOCUSS (raw)": "#4E328A", "DU-MFOCUSS-guarded": "#A27964"};
+  "DU-MFOCUSS + prior refine": "#8970CE", "DU-MFOCUSS (raw)": "#4E328A", "DU-MFOCUSS-guarded": "#A27964"};
 // Each method's MARKER, as in MATLAB's plots, so identity never rests on colour alone (with 15 rows no palette
 // keeps every pair apart for colour-blind readers). One shape per method family: filled for the row the bench
 // deploys, hollow for that method's own output before the ML refinement. Shapes: o circle, s square, d diamond,
@@ -326,7 +383,7 @@ const METHOD_MARKER = {
   "MFOCUSS + ML refine": ["d", true], "MFOCUSS (Hof raw)": ["d", false],
   "IAA + ML refine": ["^", true], "IAA (Hof raw)": ["^", false],
   "SubspaceNet-MUSIC": ["v", true], "DoAFormer": ["<", true], "DoAFormer-Lite": ["p", true],
-  "DU-MFOCUSS + gated refine": ["h", true], "DU-MFOCUSS (raw)": ["h", false], "DU-MFOCUSS-guarded": [">", true]};
+  "DU-MFOCUSS + prior refine": ["h", true], "DU-MFOCUSS (raw)": ["h", false], "DU-MFOCUSS-guarded": [">", true]};
 const MARKER_CYCLE = [["o", true], ["s", true], ["d", true], ["^", true], ["v", true], ["<", true], [">", true],
                       ["p", true], ["h", true], ["x", false], ["+", false], ["*", false]];
 const MARKER_R = 6;         // marker radius on the charts [canvas px]
@@ -378,6 +435,13 @@ const COMMON_MODE_MIN_SHARE = 0.5;   // a row detecting a source on less than th
                                   // out of the crowd (ML on coherent pairs): relative, so a short run drops no row
                                   // for one bad seed
 const SPEC_DB_MIN = -40;          // spectrum y floor [dB], the seed runner's clip level
+// the Seed inspector's last two columns, on hover (2026-11-25, the user: "what is |est-peak| column?")
+const SEED_TIP_PEAK = "Spectral rows: the drawn curve's local maximum nearest each estimate. Refined rows: "
+  + "the method's own estimate that the refinement or prior search started from.";
+const SEED_TIP_MOVE = "The largest distance between an estimate and its Nearest peak. 0: the estimate is a peak of "
+  + "the drawn curve. Refined rows: how far the refinement or DU's prior search moved it. An angle the projection "
+  + "added has no peak to start from (— (added)), so it is left out. Any other value: the row's note says why. "
+  + "—: no angle has a peak (a row without a spectrum).";
 const SPEC_DB_TOP = 4;            // headroom above 0 dB for the estimate markers
 const SPEC_TICKS_X = 6;           // aim for about this many angle ticks: 30° steps over the full ±90°
 const SPEC_TICKS_Y = 5;           // and this many dB ticks: 10 dB steps over the full range
@@ -562,7 +626,7 @@ function runChecks(ctx) {
   const fmt = l => l.slice(0, 4).map(d => `<code>${d[0]} = ${d[1]} (${(d[2] * 100).toFixed(0)}%)</code>`).join(", ")
                  + (l.length > 4 ? `, +${l.length - 4} more` : "");
   const expNote = (expected.length ? ` Expected, not counted: ${fmt(expected)}. With one source, the joint and alternating ML searches reduce to the beamscan, and classical MUSIC maximizes |u₁ᴴa|², the beamscan of the dominant eigenvector. The rows that end in the count-aware ML refinement (the + ML refine rows) climb to the top of their beamscan lobe on ML's own 0.1° grid: the maximum, unless a notch in the steering splits that top.` : "")
-    + (climbs.length ? ` Also expected: ${fmt(climbs)}. The + ML refine rows end in the count-aware ML refinement: from seeds in the same lobe it reaches the same joint-ML optimum (with one source, the top of the beamscan lobe), and it keeps a Hof estimate already on it. ML-2D and ML-AP search that same joint-ML criterion, so they agree wherever ML-AP converges. DU-MFOCUSS + gated refine keeps DU's own output where its sources look coherent, and refines elsewhere. DU-MFOCUSS-guarded picks one of two refined rows.` : "");
+    + (climbs.length ? ` Also expected: ${fmt(climbs)}. The + ML refine rows end in the count-aware ML refinement: from seeds in the same lobe it reaches the same joint-ML optimum (with one source, the top of the beamscan lobe), and it keeps a Hof estimate already on it. ML-2D and ML-AP search that same joint-ML criterion, so they agree wherever ML-AP converges. DU-MFOCUSS + prior refine is a MAP search near DU's own angles: the pair within ±6° of them, DU's own pair or its ML refinement, whichever minimises w(|rho|)·N·T·ln tr[P⊥R] + move². DU-MFOCUSS-guarded picks one of two refined rows.` : "");
   const pct = v => `${(v * 100).toFixed(0)}%`;
   out.push(dup.length ? {
     lvl: "bad", name: "Duplicate estimators",
@@ -708,7 +772,12 @@ function markerGeom(shape) {
 }
 // One method's marker at (x, y), radius r [canvas px]: hollow shapes are filled with the surface colour
 function drawMarker(g, m, x, y, r, color) {
-  const [shape, filled] = markerOf(m), geo = markerGeom(shape);
+  const [shape, filled] = markerOf(m);
+  drawShape(g, shape, filled, x, y, r, color);
+}
+// A marker shape by itself (the refinement view also marks things that are no method: truths, starts, tops)
+function drawShape(g, shape, filled, x, y, r, color) {
+  const geo = markerGeom(shape);
   g.save(); g.setLineDash([]); g.strokeStyle = color; g.lineWidth = Math.max(1.5, r / 3);
   g.beginPath();
   if (geo.circle) g.arc(x, y, r, 0, 2 * Math.PI);
@@ -719,7 +788,11 @@ function drawMarker(g, m, x, y, r, color) {
 }
 // The same marker as an inline SVG icon [CSS px], for the list, the tables and the readouts
 function markerSvg(m, color, px = 14) {
-  const [shape, filled] = markerOf(m), geo = markerGeom(shape), r = 0.36 * px, c = px / 2, f = v => (c + v * r).toFixed(2);
+  const [shape, filled] = markerOf(m);
+  return shapeSvg(shape, filled, color, px);
+}
+function shapeSvg(shape, filled, color, px = 14) {
+  const geo = markerGeom(shape), r = 0.36 * px, c = px / 2, f = v => (c + v * r).toFixed(2);
   const fill = geo.lines ? "none" : filled ? color : "var(--surface)";
   const body = geo.circle ? `<circle cx="${c}" cy="${c}" r="${r.toFixed(2)}"/>`
     : geo.poly ? `<polygon points="${geo.poly.map(([x, y]) => `${f(x)},${f(y)}`).join(" ")}"/>`
@@ -797,7 +870,8 @@ function drawChart() {
   }
   // x ticks
   g.textAlign = "center"; g.textBaseline = "top";
-  const xs = [1, Math.round(n * .25), Math.round(n * .5), Math.round(n * .75), n];
+  const xstep = Math.max(1, Math.round(niceStep(n, 4)));    // round seed counts, as the y ticks are round values
+  const xs = [...new Set([1, ...Array.from({length: Math.floor(n / xstep)}, (_, k) => (k + 1) * xstep)])];
   for (const t of xs) {
     const x = X(t - 1);
     g.strokeStyle = soft; g.lineWidth = 1.5;
@@ -1140,15 +1214,17 @@ function renderSeed() {
       ? `<span class="match ok">Rerun reproduces the stored ${what} for all ${all.length} algorithms.</span>`
       : `<span class="match bad">Rerun differs from the stored ${what} for ${all.length - same} of ${all.length} algorithms</span>: the bench data and the runner's code or checkpoints are not from the same run.`)
     + (all.length < ran.length ? ` ${ran.length - all.length} algorithm(s) have no stored values here and were not checked.` : "");
-  tb.querySelector("thead").innerHTML = `<tr><th>Algorithm</th><th>Estimate [°]</th><th>Error rerun [°]</th><th>Error stored [°]</th>
-    <th>Rerun = stored</th><th>Nearest peak [°] (level)</th><th>|est − peak| [°]</th></tr>`;
+  tb.querySelector("thead").innerHTML = `<tr><th>Algorithm</th><th>Estimate [°]</th><th>Error<br>rerun [°]</th><th>Error<br>stored [°]</th>
+    <th>Rerun<br>= stored</th><th title="${SEED_TIP_PEAK}">Nearest peak<br>[°] (level)</th>
+    <th title="${SEED_TIP_MOVE}">Moved off peak<br>|est − peak| [°]</th></tr>`;
   tb.querySelector("tbody").innerHTML = names.map(m => {
     const rec = r.methods[m], d = seedDiff(r, m);
     const st = (((DATA.errors[r.scen] || {})[r.col] || {})[m] || [])[r.i];
-    const off = rec.peaks && rec.est.length ? Math.max(...rec.est.map((v, k) => Math.abs(rec.peaks[k] - v))) : null;
+    const moves = rec.peaks && rec.est.length ? rec.est.map((v, k) => rec.peaks[k] == null ? null : Math.abs(rec.peaks[k] - v)).filter(v => v != null) : [];
+    const off = moves.length ? Math.max(...moves) : null;   // an angle the projection added has no start
     // a level under the chart's floor is drawn nowhere: say so instead of quoting an invisible -165 dB
     const lvl = db => db < SPEC_DB_MIN ? `< ${SPEC_DB_MIN} dB` : `${db.toFixed(1)} dB`;   // the note says what it means
-    const pk = rec.peaks && rec.est.length ? rec.peaks.map((p, k) => `${p.toFixed(2)} (${lvl(rec.peak_db[k])})`).join(", ") : "—";
+    const pk = rec.peaks && rec.est.length ? rec.peaks.map((p, k) => p == null ? "— (added)" : `${p.toFixed(2)} (${lvl(rec.peak_db[k])})`).join(",<br>") : "—";
     const color = m === BASELINE ? css("--ink") : COLOR[m];
     return `<tr${rec.note ? ' class="hasnote"' : ""}><td>${markerSvg(m, color)} ${m === BASELINE ? `<b>${m}</b>` : m}</td>
       <td class="num">${rec.est.length ? f(rec.est) : "none"}</td><td class="num">${rec.errs.map(x => x.toFixed(3)).join(", ")}</td>
@@ -1160,9 +1236,12 @@ function renderSeed() {
   $("seedNote").innerHTML = `Each curve is that algorithm's own readout spectrum for this one realization, in dB relative to its maximum; estimates are read only inside the ±${r.cone_deg}° source cone. `
     + `The estimates are drawn as markers on it, and the green dashed lines are the true angles. `
     + `<b>Nearest peak</b> is the local maximum of that curve closest to each estimate, on the algorithm's own grid, with its level re. the curve's top: 0 dB is the main peak, and a level shown as &lt; ${SPEC_DB_MIN} dB lies below the chart's floor, so that peak is not drawn. Every spectral method reads its estimates straight off its own grid's peaks, so <b>|est − peak|</b> is 0; anything else is explained in the note. `
-    + (Object.keys(DATA.meta.count_refined || {}).length ? `${Object.keys(DATA.meta.count_refined).join(", ")} draw their own method's spectrum (MFOCUSS's is a few sparse atoms), `
-       + `but their markers are the estimates after the count-aware ML refinement. For them <b>Nearest peak</b> is the method's own estimate the refinement started from, so <b>|est − peak|</b> is how far it moved. ` : "")
-    + `For a pair, ML-2D and ML-AP have no 1-D spectrum. They show the inverse of the smallest residual power over the partner angle, which peaks at the jointly chosen pair. `
+    + seedRefineNote()
+    + `When every row misses, read ${r.M === 1 ? "ML (beamscan)" : "ML-2D"}'s row first: the best-fitting `
+    + `${r.M === 1 ? "peak" : "2-D peak"} of the fit to R̂. If it misses too, either the data favour wrong angles or no `
+    + `${r.M === 1 ? "peak" : "2-D peak"} lies near the truths; <b>Trace refinement</b> below says which. `
+    + `For a pair, ML-2D and ML-AP have no 1-D spectrum. They show the inverse of the smallest residual power over the partner angle: `
+    + `it peaks at the best-fitting pair, which is ML-2D's pick unless that pair is no 2-D peak of the fit (the row's note then says so). `
     + `<b>Error stored</b> is this page's own per-seed value from the evaluation run. ✓ means the rerun reproduced it to ${MATCH_TOL}°, `
     + `and the estimates too when the run stored them. The status line also checks that the rerun drew the stored seed's truth and SNR.`;
   drawSpec();
@@ -1174,6 +1253,21 @@ function specView(r) {
   return SPEC_VIEW || {x0: r.grid[0], x1: r.grid[r.grid.length - 1], y0: SPEC_DB_MIN, y1: SPEC_DB_TOP};
 }
 // tick spacing near span / n, rounded to 1, 2, 3 or 5 x 10^k
+function seedRefineNote() {       // the rows ending in the count-aware ML refinement, and DU's, which ends in a prior search
+  const cr = Object.keys(DATA.meta.count_refined || {}), du = DATA.meta.du_row, dep = DATA.meta.du_deploy;
+  if (!cr.length) return "";
+  const ml = cr.filter(k => !(dep && k === du));
+  const de = DATA.meta.refine_drop_edge;
+  return (ml.length ? `${ml.join(", ")} draw their own method's spectrum (MFOCUSS's is a few sparse atoms), `
+      + `but their markers are the estimates after the count-aware ML refinement. `
+      + (de && de.on ? `With two sources, an angle the refinement leaves on the ±${de.cone_edge_deg}° cone edge `
+        + `is not reported, so these rows may return fewer angles than sources. `
+        + `${du} and DU-MFOCUSS-guarded take DU's refinement with every angle kept, so they can still show ±${de.cone_edge_deg}°. ` : "") : "")
+    + (dep && cr.includes(du) ? `${du} draws DU's own spectrum; its markers are the prior search's pick: DU's own `
+      + `pair, a pair within ±${dep.win_deg}° of it, or its ML refinement. ` : "")
+    + `For them <b>Nearest peak</b> is the method's own estimate the refinement or search started from, so `
+    + `<b>|est − peak|</b> is how far it moved; an angle the projection added has none (— (added)). `;
+}
 function niceStep(span, n) {
   const raw = span / n, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p;
   return (f < 1.5 ? 1 : f < 2.5 ? 2 : f < 4 ? 3 : f < 7.5 ? 5 : 10) * p;
@@ -1386,6 +1480,454 @@ function showSpecReadout(evt) {
 // Stored sorted estimates of one row in one cell (None-padded), or null when the run kept none.
 const estOf = (sc, col, m) => ((((DATA.est || {})[sc] || {})[col] || {})[m]) || null;
 
+/* ---------- ML refinement, step by step (2026-11-24) ---------- */
+// The user: "in the gui i want to investigate this ml refine process". The seed runner's /api/refine replays one
+// seed's count-aware ML refinements through the bench's own code (eval_150.ml_ap_doa with its update log on) and
+// checks each result against the bench's own row. Step 0 is the seeds; step k shows what update k read and did.
+const REF_DB_FLOOR = -20;          // the objective chart's floor in the whole-cone view [dB re the update's top]
+const REF_DB_TOP = 1;              // ... and its headroom [dB]
+const REF_MOVE_PAD_DEG = 2.5;      // "Around the move": this far beyond the update's start, end and higher top [deg]
+const REF_MDB_SPAN = 0.05;         // a y span below this many dB is labelled in mdB: the dips that stall a climb
+                                   // are tenths of a mdB deep
+const REF_Y_MARGIN = 0.15;         // the zoomed y range's margin, as a share of the values' span
+const REF_TICKS = 6;               // aim for about this many ticks per axis
+const REF_MAP_RAMP_Q = 0.5;        // the map's colour ramp runs from the best fit to this quantile of its window
+const REF_LEGEND_PX = 13;          // legend icons [CSS px]
+const REF_TOL = 1e-6;              // two angles closer than this are the same [deg]
+const REF_EPS_DECIMALS = 3;         // unexplained power [% of tr R] prints to this many decimals ...
+const REF_TABLE_EPS_DECIMALS = 4;   // the step table's "Unexplained after": at least this many decimals
+const REF_EPS_MAX_DECIMALS = 6;     // ... or more, up to the server's rounding, where unequal fits would print equal
+function refEpsDecimals(v) {
+  let d = REF_EPS_DECIMALS;
+  while (d < REF_EPS_MAX_DECIMALS && new Set(v.map(x => x.toFixed(d))).size < new Set(v).size) d++;
+  return d;
+}
+const REF_TICK_CSS_PX = 11.5;      // tick labels on screen [CSS px], whatever the canvas is scaled to
+const REF_LABEL_CSS_PX = 12.5;     // axis titles on screen [CSS px]
+const REF_HALO_PX = 4;             // a marker's surface halo on the map [canvas px]
+const REF_FIT_GAP_PCT = 0.05;      // the map's best admissible fit beats the end by more than this [% of tr R]: say so
+const REF_BAR_W = 22;              // the map's colour bar [canvas px]
+const REF_BAR_TXT = 130;           // ... and room right of the map for it and its two labels [canvas px]
+let REFRES = null;                 // last /api/refine result
+let REF_ROW = null;                // the traced row on show
+let REF_STEP = 0;                  // 0 = the seeds; k = after update k
+let REF_VIEW = "all";              // objective chart: "all" = the whole cone, "move" = around this update's move
+
+const REF_MAP_EQUAL_MAX = 2.5;     // the map keeps one degree equally long on both axes up to this span ratio;
+                                   // beyond, a strip that thin is unreadable, so it fills the frame
+const REF_TICK_PX = 120;           // at least this much room per axis tick [canvas px]
+const REF_MDB_MAX = 0.1;           // a dB difference below this prints in mdB, else in dB
+const refDeg = v => v.map(a => `${a.toFixed(1)}°`).join(", ");      // the ML grid's 0.1° resolution
+const refDb = d => Math.abs(d) < REF_MDB_MAX ? `${(1000 * d).toFixed(2)} mdB` : `${d.toFixed(2)} dB`;
+const refSorted = v => [...v].sort((p, q) => p - q);
+const refSame = (a, b) => a.length === b.length && refSorted(a).every((v, k) => Math.abs(v - refSorted(b)[k]) < REF_TOL);
+const refTitle = (r, m) => r.rows[m].deployed ? `${m}: its ML-refinement candidate` : m;
+function hexRgb(h) { const s = h.replace("#", ""); return [0, 2, 4].map(k => parseInt(s.slice(k, k + 2), 16)); }
+
+async function runRefine() {
+  const sc = $("selScen").value, col = $("selCol").value, total = DATA.meta.realizations;
+  const k = Math.max(1, Math.min(total, Math.round(+$("seedNum").value || 1)));
+  $("seedNum").value = k;
+  $("refStatus").textContent = `Tracing the ML refinements of seed ${k} of ${sc} · ${col} through deck/eval_150.py …`;
+  $("btnRefine").disabled = true;
+  try {
+    const api = await seedApi();
+    const r = await fetch(`${api}/api/refine?scen=${encodeURIComponent(sc)}&col=${encodeURIComponent(col)}&i=${k - 1}`);
+    const j = await r.json();
+    if (!r.ok) { const e = new Error(j.error || r.status); e.fromRunner = true; throw e; }
+    REFRES = j;
+    const rows = Object.keys(j.rows);
+    $("refRow").innerHTML = rows.map(m => `<option value="${m}">${refTitle(j, m)}</option>`).join("");
+    REF_ROW = rows.includes(REF_ROW) ? REF_ROW : rows[0];
+    $("refRow").value = REF_ROW;
+    REF_STEP = 0;
+  } catch (err) {
+    REFRES = null;
+    const msg = err && err.message ? err.message : String(err);
+    $("refStatus").innerHTML = err && err.fromRunner
+      ? `<span class="match bad">The seed runner failed to trace this seed</span>: <code>${msg}</code>`
+      : `Seed runner not reachable (<code>${msg}</code>). Start it with <code>python deck/gui/seed_server.py</code> `
+        + `and keep it running; then press <b>Trace refinement</b> again.`;
+  } finally {
+    $("btnRefine").disabled = false;
+  }
+  renderRefine();
+}
+
+function setRefStep(s) {
+  if (!REFRES || !REFRES.rows[REF_ROW]) return;
+  REF_STEP = Math.max(0, Math.min(REFRES.rows[REF_ROW].updates.length, s));
+  renderRefine();
+}
+
+function renderRefine() {
+  const tb = $("refTbl");
+  if (!REFRES || !REFRES.rows[REF_ROW]) {
+    tb.querySelector("thead").innerHTML = ""; tb.querySelector("tbody").innerHTML = "";
+    ["refCaption", "refFLegend", "refMapLegend", "refNote", "refRow"].forEach(id => $(id).innerHTML = "");
+    $("refStepVal").textContent = "—"; $("refStep").max = 0; $("refStep").value = 0;
+    drawRefF(); drawRefMap(); return;
+  }
+  const r = REFRES, t = r.rows[REF_ROW], ups = t.updates, n = ups.length, why = r.why;
+  $("refStep").max = n; $("refStep").value = REF_STEP;
+  $("refStepVal").textContent = `${REF_STEP} / ${n}`;
+  const added = ups.filter(u => u.how === "add").map(u => u.to);
+  const errs = (k) => why.ml2d_parts[k].errors.map(e => `${e.toFixed(1)}°`).join(" and ");
+  const between = why.echoes.filter(e => e.angle > Math.min(...r.gt) && e.angle < Math.max(...r.gt));
+  const one = r.M === 1, nE = why.echoes.length, sep = r.min_sep_deg;
+  const lastMove = s => s ? `the last move in sweep ${s}` : "no angle moved";
+  const dbLo = nE ? Math.min(...why.echoes.map(e => -e.rx_db)).toFixed(0) : "", dbHi = nE ? Math.max(...why.echoes.map(e => -e.rx_db)).toFixed(0) : "";
+  const ml2dTxt = one ? "the beamscan's top (ML)"
+    : `ML-2D's pick (the best-fitting pair at a local optimum of the fit, angles more than ${sep}° apart: a valley floor on the map)`;
+  // the best fit of any pair more than sep apart, over the whole grid (the server's why.best_fit, one for every row):
+  // where it beats ML-2D's pick it is no local optimum, else ML-2D would have taken it
+  const best = why.best_fit && why.best_fit.eps < why.eps_ml2d - REF_FIT_GAP_PCT ? why.best_fit : null;
+  const typed = Math.max(1, Math.min(DATA.meta.realizations, Math.round(+$("seedNum").value || 1)));   // as runRefine clamps it
+  const g = t.global_top;
+  // why the end is where it is: its errors (sorted pairing, as the bench scores), each ingredient alone, the coherence,
+  // and how this seed ranks for the exhaustive fit among the cell's stored seeds
+  const step = r.grid[1] - r.grid[0];
+  const endErr = refSorted(t.end).map((v, k) => Math.abs(v - refSorted(r.gt)[k]));
+  const rmsOf = v => Math.sqrt(v.reduce((s, e) => s + e * e, 0) / v.length);
+  const noiseRms = nE ? rmsOf(why.ml2d_parts["without the echoes"].errors) : null;
+  const echoRms = nE ? rmsOf(why.ml2d_parts["without the noise"].errors) : null;
+  const coh = why.coherence;
+  const mlName = one ? "ML" : "ML-2D";
+  // how far the end lies from ML-2D's pick (ML's top for one source), angle by angle
+  const offMl2d = Math.max(...refSorted(t.end).map((v, k) => Math.abs(v - refSorted(why.ml2d)[k])));
+  // fits print with enough decimals that unequal ones never read equal
+  const epsD = refEpsDecimals([why.eps_truth, why.eps_ml2d].concat(why.best_fit ? [why.best_fit.eps] : [], ...Object.values(r.rows).map(u =>
+    [u.eps_seeds, u.eps_end].concat(u.deployed ? [u.deployed.eps] : []))));     // the same precision on every row
+  const pct = v => `${v.toFixed(epsD)} %`;      // a no-break space: the number keeps its unit
+  const stored = ((DATA.errors[r.scen] || {})[r.col] || {})[one ? "ML (beamscan)" : "ML-2D (joint)"] || [];
+  const sc = stored.filter(Boolean);
+  const hard = stored[r.i] ? {rms: rmsOf(stored[r.i]), n: sc.length} : null;
+  if (hard) hard.below = sc.filter(v => rmsOf(v) < hard.rms).length;
+  $("refStatus").innerHTML = (typed && typed !== r.i + 1 ? `<span class="match bad">Showing seed ${r.i + 1}: press <b>Trace refinement</b> to trace seed ${typed}.</span><br>` : "")
+    + `<b>${refTitle(r, REF_ROW)}</b> · ${r.scen} · ${r.col} · seed ${r.i + 1} · GT ${refDeg(r.gt)} · `
+    + `SNR ${r.snr_db.toFixed(1)} dB · traced in ${r.elapsed_s.toFixed(1)} s. `
+    + (t.bench_match ? `<span class="match ok">${t.deployed ? "The traced candidate equals the bench's always-refined DU candidate for this seed."
+                                                          : "The traced result equals the bench's own row for this seed."}</span>`
+       : `<span class="match bad">The traced result differs from the bench's own row (${refDeg(t.bench)})</span>.`) + `<br>`
+    + `Seeds: ${t.raw}'s ${t.seeds.length} angle${t.seeds.length === 1 ? "" : "s"} ${refDeg(t.seeds)}`
+    + (added.length ? `; told M = ${r.M}, the projection adds ${refDeg(added)}` : "")
+    + `. Then ${t.n_sweeps} sweep${t.n_sweeps === 1 ? "" : "s"}`
+    + (!t.last_move_sweep ? `: no angle moved ${r.ap_tol_deg}° or more, so it stopped. `
+       : `, ${lastMove(t.last_move_sweep)}; it stopped because `
+         + (t.stopped_by === "no move" ? `no angle moved ${r.ap_tol_deg}° or more` : `it reached the ${r.ap_max_sweeps}-sweep cap`) + `. `)
+    + `End: ${refDeg(t.end)}`
+    + (refSame(t.end, why.ml2d) ? `, the same ${one ? "angle" : "angles"} as ${ml2dTxt}` : `; ${ml2dTxt}: ${refDeg(why.ml2d)}`)
+    + (t.dropped.length ? `. ${refDeg(t.dropped)} lies on the ±${r.cone_deg}° edge, so it is dropped, a miss`
+       : t.keep_edge && t.end.some(a => Math.abs(Math.abs(a) - r.cone_deg) < REF_TOL) ? `. This candidate keeps its edge angle` : "") + `. `
+    + (best ? `The best fit of any pair more than ${sep}° apart is ${refDeg(best.pair)}, leaving ${pct(best.eps)}; it is no `
+       + `local optimum of the fit, so neither the refinement nor ML-2D stops there. ` : "")
+    + `Jumping to each update's global top instead `
+    + (g.stopped_by === "sweep cap" ? `does not settle: at the ${r.ap_max_sweeps}-sweep cap it is at ${refDeg(g.end)}. `
+       : `ends at ${refSame(g.end, t.end) ? `the same ${one ? "angle" : "angles"}` : refDeg(g.end)}, ${lastMove(g.last_move_sweep)}. `)
+    + (t.deployed ? `DU's deployed row then takes the prior search's pick (${t.deployed.source}): ${refDeg(t.deployed.angles)}. ` : "")
+    + `<br>Unexplained power ${pct(t.eps_seeds)} → ${pct(t.eps_end)} of tr R̂; the true angles leave ${pct(why.eps_truth)}. `
+    + `GOSPA ${t.gospa_seeds.toFixed(2)} → ${t.gospa_kept.toFixed(2)}°.`
+    + `<br><b>Why the end is where it is.</b> `
+    + (endErr.every(e => e <= step / 2) ? `The end is the true angles, to the ML grid's ${step.toFixed(1)}°. `
+       : t.eps_end < why.eps_truth
+         ? (why.eps_ml2d < t.eps_end && offMl2d > REF_TOL
+            ? `The end fits R̂ better than the true angles do, but ${mlName}'s pick, ${refDeg(why.ml2d)}, fits better still `
+              + `(${pct(why.eps_ml2d)}): the refinement stopped ${offMl2d.toFixed(1)}° from it. `
+            : `The end fits R̂ better than the true angles do: the ML criterion prefers it to them. `)
+       : why.eps_truth < why.eps_ml2d
+         ? `The true angles fit R̂ better than the end` + (refSame(t.end, why.ml2d) ? `, which is ${mlName}'s pick` : ` and than ${mlName}'s pick`)
+           + `, yet no ${one ? "peak" : "2-D peak"} of the fit `
+           + `fits as well as they do, so neither search ends there. `
+         : `The true angles fit R̂ better than the end, and ${mlName}'s pick fits better still: the refinement stopped where `
+           + `no single angle could improve the fit. `)
+    + (t.eps_seeds < t.eps_end ? `The seeds fitted better (${pct(t.eps_seeds)}): a jump made the fit worse, since a climb `
+       + `or an added angle never does. ` : "")
+    + (nE ? `This scene carries ${nE} unmodelled echo${nE === 1 ? "" : "es"}, received `
+       + `${dbLo === dbHi ? dbLo : `${dbLo}–${dbHi}`} dB below the strongest path`
+       + (between.length ? `, ${between.length} between the truths (${refDeg(refSorted(between.map(e => e.angle)))})` : "")
+       + `. With the echoes alone (no receiver noise), ${mlName} ends ${errs("without the noise")} off; `
+       + `with the receiver noise alone (no echoes), ${errs("without the echoes")}: `
+       + (Math.abs(noiseRms - echoRms) < REF_TOL ? "neither moves this best fit more than the other. "
+          : `by RMS, ${noiseRms > echoRms ? "the noise moves this best fit more than the echoes do" : "the echoes move this best fit more than the noise does"} `
+            + `(${Math.max(noiseRms, echoRms).toFixed(1)}° vs ${Math.min(noiseRms, echoRms).toFixed(1)}°). `) : "")
+    + (coh ? `The two direct paths' waveforms correlate |ρ̂| = ${coh.sample.toFixed(2)} over these ${coh.snapshots} snapshots `
+       + `(the scene draws ρ = ${coh.rho})` + (coh.rho > 0 ? `. Near 1, R̂'s signal part is nearly rank one, so a spectral method `
+       + `may see one source. ` : `. `) : "")
+    + `For scale: this scene's CRB is ${why.crb.map(c => `${c.toFixed(1)}°`).join(" and ")} per source, a deterministic bound `
+    + `estimated from these snapshots${nE ? ", with the echoes counted as noise" : ""}. The reported angles' errors, as the bench scores them: `
+    + t.kept_errors.map((e, k) => t.kept_missed[k] ? `a miss for the source at ${r.gt[k].toFixed(1)}° (no angle left for it)`
+       : !t.kept_detected[k] ? `${e.toFixed(2)}° (a miss: beyond the bench's ${t.detect_deg.toFixed(1)}° detection threshold)`
+       : `${e.toFixed(2)}° (${(e / why.crb[k]).toFixed(2)} × its CRB)`).join(" and ") + `. `
+    + (t.deployed ? `All of this is about DU's always-refined candidate; the deployed pick, ${refDeg(t.deployed.angles)}, leaves `
+       + `${pct(t.deployed.eps)}` + (t.deployed.errors ? `, errors ${t.deployed.errors.map(e => `${e.toFixed(2)}°`).join(" and ")}` : "")
+       + `. ` : "")
+    + (hard ? `${one ? "ML (beamscan)" : "ML-2D"}'s error on this seed, RMS ${hard.rms.toFixed(2)}°, `
+       + (hard.below ? `is above that of ${hard.below} of the cell's ${hard.n} seeds.`
+          : `is the lowest of the cell's ${hard.n} seeds: no seed's is lower.`) : "");
+
+  // the caption: what this step shows
+  const held = u => u.others.length ? `; ${u.others.length > 1 ? "the other angles" : "the other angle"} held at ${refDeg(u.others)}, projected out` : "";
+  const dipTxt = u => `a higher top at ${u.global_top.toFixed(1)}° (+${refDb(u.higher_by_db)}) lies past a ${refDb(-u.dip_db)} dip`
+    + (u.past && u.past.length ? ` and the held angle at ${refDeg(u.past)}` : "");
+  if (!REF_STEP) {
+    $("refCaption").innerHTML = `<b>Step 0, the seeds:</b> ${t.raw}'s ${refDeg(t.seeds)}, drawn on f with nothing projected out (the beamscan). `
+      + `${t.map ? "This curve and the map's values are" : "This curve is"} the ML criterion, from R̂ alone and the same for every row; ${t.raw} only supplies the starting angles`
+      + (t.seeds.length < r.M ? `. Told M = ${r.M}, the refinement first adds ${r.M - t.seeds.length} angle${r.M - t.seeds.length === 1 ? "" : "s"} by projection.` : ".");
+  } else {
+    const u = ups[REF_STEP - 1], prev = REF_STEP > 1 ? ups[REF_STEP - 2].eps : t.eps_seeds;
+    const mv = u.frm == null ? null : Math.abs(u.to - u.frm);
+    // the seed's precision, or more where this update's before and after would print equal
+    const capD = Math.max(epsD, refEpsDecimals([prev, u.eps])), capPct = v => `${v.toFixed(capD)} %`;
+    $("refCaption").innerHTML = `<b>Update ${REF_STEP} of ${n}</b>`
+      + (u.how === "add" ? ` — add: f's top apart from the others is ${u.to.toFixed(1)}°`
+         : ` — sweep ${u.sweep}, angle ${u.k + 1}: `
+           + (u.how === "jump" ? `its lobe top ${u.climb_top.toFixed(1)}° is at most ${sep}° from another angle (the same source), so it jumps `
+                + `from ${u.frm.toFixed(1)}° to the largest peak of f more than ${sep}° away, ${u.to.toFixed(1)}°`
+                + (u.flank_top != null ? ` (f is higher at ${u.flank_top.toFixed(1)}°, just past the band, but that is a flank, not a peak)` : "")
+              : mv < r.ap_tol_deg ? `already on its lobe's top, ${u.to.toFixed(1)}°: no move`
+              : `climbs ${u.frm.toFixed(1)}° → ${u.to.toFixed(1)}° (${mv.toFixed(1)}°)`))
+      + held(u) + `. Unexplained ${capPct(prev)} → ${capPct(u.eps)}`
+      + (u.eps > prev + REF_TOL ? `: the fit gets worse (only a climb is sure to improve it).` : ".")
+      + (u.higher_by_db != null ? ` ${dipTxt(u).replace(/^a/, "A")}: a climb does not cross it.` : "");
+  }
+
+  // every update in a table: click a row to show it. Its fits: at least REF_TABLE_EPS_DECIMALS, more where
+  // two unequal values of the column would print equal
+  const tabD = Math.max(REF_TABLE_EPS_DECIMALS, refEpsDecimals([t.eps_seeds].concat(ups.map(u => u.eps))));
+  tb.querySelector("thead").innerHTML = `<tr><th>Step</th><th>Sweep</th><th>Angle</th><th>From [°]</th><th>To [°]</th>`
+    + `<th>Move [°]</th><th>How</th><th>Unexplained after [%]</th><th>Note</th></tr>`;
+  const rowsHtml = [`<tr data-s="0"${REF_STEP === 0 ? ' class="cur"' : ""}><td>0</td><td>—</td><td>—</td><td class="num">—</td>`
+    + `<td class="num">${refDeg(t.seeds)}</td><td class="num">—</td><td>seeds</td><td class="num">${t.eps_seeds.toFixed(tabD)}</td>`
+    + `<td style="text-align:left">${t.raw}'s own angles</td></tr>`];
+  ups.forEach((u, j) => {
+    const mv = u.frm == null ? null : Math.abs(u.to - u.frm), still = mv != null && mv < r.ap_tol_deg;
+    const note = u.how === "add" ? "f's top apart from the angles found"
+      : u.how === "jump" ? `its lobe top ${u.climb_top.toFixed(1)}° was at most ${sep}° from another angle`
+      : u.higher_by_db != null ? (still ? "no move; " : "") + dipTxt(u)
+      : still ? "no move" : "";
+    rowsHtml.push(`<tr data-s="${j + 1}"${REF_STEP === j + 1 ? ' class="cur"' : ""}><td>${j + 1}</td><td>${u.step === "add" ? "—" : u.sweep}</td>`
+      + `<td>${u.k + 1}</td><td class="num">${u.frm == null ? "—" : u.frm.toFixed(1)}</td><td class="num">${u.to.toFixed(1)}</td>`
+      + `<td class="num">${mv == null ? "—" : mv.toFixed(1)}</td><td>${u.how}</td><td class="num">${u.eps.toFixed(tabD)}</td>`
+      + `<td style="text-align:left">${note}</td></tr>`);
+  });
+  tb.querySelector("tbody").innerHTML = rowsHtml.join("");
+
+  // legends: an entry only for what this step draws inside the chart's current view
+  const color = COLOR[REF_ROW] || css("--ink");
+  const lg = (icon, text) => `<span>${icon}${text}</span>`;
+  const u = REF_STEP ? ups[REF_STEP - 1] : null;
+  const fv = refFView(r, t, u), inV = a => a != null && a >= fv.x0 - REF_TOL && a <= fv.x1 + REF_TOL;
+  $("refFLegend").innerHTML = [
+    lg(`<i style="border-color:${u ? color : css("--muted")}"></i>`, u ? `f, the ML criterion: the power an angle there would add, `
+        + (u.others.length ? `the held angle${u.others.length > 1 ? "s" : ""} projected out` : "nothing held")
+      : `f, the ML criterion with nothing projected out; not ${t.raw}'s own spectrum`),
+    !u && t.seeds.some(inV) ? lg(markerSvg(t.raw, COLOR[t.raw] || css("--muted"), REF_LEGEND_PX), "the seeds") : "",
+    u && inV(u.frm) ? lg(shapeSvg("o", false, css("--ink-2"), REF_LEGEND_PX), "where the angle starts") : "",
+    u && inV(u.to) ? lg(markerSvg(REF_ROW, color, REF_LEGEND_PX), "where it goes") : "",
+    u && u.tops.some(a => Math.abs(a - u.to) > REF_TOL && inV(a)) ? lg(shapeSvg("d", false, css("--muted"), REF_LEGEND_PX), "other peaks it may take") : "",
+    u && u.how === "jump" && inV(u.climb_top) ? lg(shapeSvg("x", false, css("--warn"), REF_LEGEND_PX), "the lobe top too close (the jump's cause)") : "",
+    u && u.others.some(o => o + sep > fv.x0 && o - sep < fv.x1) ? lg(`<b class="band"></b>`, `the other angles, ±${sep}°`) : "",
+    r.gt.some(inV) ? lg(`<i class="dash" style="border-color:${css("--ok")}"></i>`, "the true angles") : ""].filter(Boolean).join("");
+  const firstS = t.seeds.length === 2 ? 0 : ups.findIndex(q => q.angles.length === 2) + 1;
+  $("refMapLegend").innerHTML = t.map ? [
+    lg(`<i style="border-color:${color}"></i>`, "the path so far"),
+    lg(markerSvg(t.raw, COLOR[t.raw] || css("--muted"), REF_LEGEND_PX), t.seeds.length < r.M ? "start (after the add)" : "start: the seeds"),
+    REF_STEP >= firstS ? lg(markerSvg(REF_ROW, color, REF_LEGEND_PX), "this step") : "",
+    lg(markerSvg("ML-2D (joint)", COLOR["ML-2D (joint)"] || css("--ink"), REF_LEGEND_PX), "ML-2D's pick"),
+    lg(`<i style="width:14px;height:14px;border:3px solid ${css("--muted")};border-radius:50%"></i>`, "the global-top variant's end"),
+    lg(shapeSvg("+", false, css("--ok"), REF_LEGEND_PX), "the true pair"),
+    lg(`<b class="band" style="background:${css("--accent")}"></b>`, "full colour: the best fit; fading to the background: worse"),
+    lg(`<b class="band" style="background:${css("--line")}"></b>`, `pairs closer than ${sep}° (not admissible)`)].filter(Boolean).join("") : "";
+  $("refNote").innerHTML = `The ML refinement fits the M angles that leave the least of the received power unexplained, `
+    + `tr[P⊥R̂] / tr R̂ (deterministic ML). It moves one angle at a time: with the other angles projected out, f(θ) is the power `
+    + `a source at θ would add, so raising f raises the joint fit. A <b>climb</b> walks up f from where the angle is to the top of `
+    + `its own lobe, so a seed keeps its lobe; a top at most ${sep}° from another angle is taken for the same source, so the angle `
+    + `<b>jumps</b> to the largest PEAK of f more than ${sep}° away, which can fit worse. A missing source is <b>added</b> at f's top `
+    + `apart from those found. A sweep updates every angle once; the refinement stops when no angle moves ${r.ap_tol_deg}° or more, `
+    + `or after ${r.ap_max_sweeps} sweeps. `
+    + (r.drop_edge ? `With two sources, an angle left on the ±${r.cone_deg}° edge is then dropped (DU's candidate keeps it). ` : "")
+    + `f is drawn in dB re its top over the angles it may take; AT an angle projected out it is 0/0, so the curve has a gap there. `
+    + `<b>Around the move</b> zooms on the update (its start, end, a higher top, and a jump's excluded lobe top), in mdB when the `
+    + `span is tiny: the dips that stop a climb can be tenths of a mdB deep. The map (two sources) colours the unexplained power `
+    + `over both angles, in full colour where the fit is best. ML-2D takes the best pair at a local optimum of the fit (a valley `
+    + `floor on the map) more than ${sep}° apart, so a better fit that is no local optimum, e.g. on the edge of the grey band, is `
+    + `not taken. Every number here is the bench's own code rerun on this seed.`;
+  drawRefF(); drawRefMap();
+}
+
+// A tick label with the typographic minus: the ASCII hyphen nearly vanishes when the 2x canvas is shown downscaled
+const minus = s => s.replace(/^-/, "−");
+// A font of css px on screen, whatever width the canvas is shown at (its own pixels are 2-3x the CSS ones)
+function refFont(cv, px, family) {
+  const k = cv.clientWidth ? cv.width / cv.clientWidth : 2;
+  return `${Math.round(px * k)}px ${family === "mono" ? '"IBM Plex Mono", monospace' : '"IBM Plex Sans", sans-serif'}`;
+}
+// A shape on a halo of the surface colour, so it shows on any map colour
+function haloShape(g, shape, filled, x, y, r, color) {
+  drawShape(g, shape, false, x, y, r + REF_HALO_PX, css("--surface"));
+  drawShape(g, shape, filled, x, y, r, color);
+}
+
+function refEmpty(g, cv, text) {
+  g.fillStyle = css("--muted"); g.font = refFont(cv, REF_LABEL_CSS_PX, "sans");
+  g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, cv.width / 2, cv.height / 2);
+}
+
+// Axes for the refinement charts, in the spectrum chart's style. equal: one degree is as long on both axes (the
+// map), the frame shrunk to fit. Returns the value -> canvas px maps and the frame actually used.
+function refAxes(g, cv, v, xl, yl, equal = false, extraR = 0) {
+  let pl = PLOT_PAD_L, pr = cv.width - 28 - extraR, pt = 26, pb = cv.height - 62;
+  const ratio = (v.x1 - v.x0) / (v.y1 - v.y0);
+  if (equal && ratio <= REF_MAP_EQUAL_MAX && ratio >= 1 / REF_MAP_EQUAL_MAX) {
+    const k = Math.min((pr - pl) / (v.x1 - v.x0), (pb - pt) / (v.y1 - v.y0));
+    const w = k * (v.x1 - v.x0), h = k * (v.y1 - v.y0);
+    pl += (pr - pl - w) / 2; pr = pl + w; pt += (pb - pt - h) / 2; pb = pt + h;
+  }
+  const X = a => pl + (pr - pl) * (a - v.x0) / (v.x1 - v.x0), Y = b => pt + (pb - pt) * (v.y1 - b) / (v.y1 - v.y0);
+  // tick labels in the darker ink: the minus of a negative tick is one pixel row on a 1x screen and vanished in muted
+  const ink = css("--ink-2"), soft = css("--line-soft");
+  g.font = refFont(cv, REF_TICK_CSS_PX, "mono");
+  const fit = px => Math.max(2, Math.min(REF_TICKS, Math.floor(px / REF_TICK_PX)));   // no more ticks than room
+  const dy = niceStep(v.y1 - v.y0, fit(pb - pt)), dx = niceStep(v.x1 - v.x0, fit(pr - pl));
+  for (let k = Math.ceil(v.y0 / dy - 1e-9); k * dy <= v.y1 + 1e-9; k++) {
+    g.strokeStyle = soft; g.lineWidth = 1.5; g.beginPath(); g.moveTo(pl, Y(k * dy)); g.lineTo(pr, Y(k * dy)); g.stroke();
+    g.fillStyle = ink; g.textAlign = "right"; g.textBaseline = "middle"; g.fillText(minus((k * dy).toFixed(tickDecimals(dy))), pl - 12, Y(k * dy));
+  }
+  for (let k = Math.ceil(v.x0 / dx - 1e-9); k * dx <= v.x1 + 1e-9; k++) {
+    g.strokeStyle = soft; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(k * dx), pt); g.lineTo(X(k * dx), pb); g.stroke();
+    const t = minus(`${(k * dx).toFixed(tickDecimals(dx))}°`), half = g.measureText(t).width / 2;
+    g.fillStyle = ink; g.textAlign = "center"; g.textBaseline = "top";         // kept whole inside the canvas
+    g.fillText(t, Math.max(half + 2, Math.min(cv.width - half - 2, X(k * dx))), pb + 12);
+  }
+  g.strokeStyle = css("--line"); g.lineWidth = 2; g.strokeRect(pl, pt, pr - pl, pb - pt);
+  g.font = refFont(cv, REF_LABEL_CSS_PX, "sans"); g.fillStyle = ink; g.textAlign = "center"; g.textBaseline = "top";
+  g.fillText(xl, (pl + pr) / 2, pb + 40);
+  g.save(); g.translate(26, (pt + pb) / 2); g.rotate(-Math.PI / 2); g.fillText(yl, 0, 0); g.restore();
+  return {X, Y, pl, pr, pt, pb};
+}
+
+// The objective chart's view: the whole cone, or around this update's move (its start, end, a higher top and a
+// jump's excluded lobe top), y in dB re f's top, mdB when f's own span there is tiny. Shared with the legend.
+function refFView(r, t, u) {
+  const grid = r.grid, f = u ? u.f : r.f0, lo0 = grid[0], hi0 = grid[grid.length - 1];
+  const key = u ? [u.frm, u.to, u.higher_by_db != null ? u.global_top : null, u.how === "jump" ? u.climb_top : null]
+                    .filter(a => a != null) : t.seeds;
+  let x0 = lo0, x1 = hi0, y0 = REF_DB_FLOOR, y1 = REF_DB_TOP, scale = 1, unit = "dB";
+  if (REF_VIEW === "move" && key.length) {
+    x0 = Math.max(lo0, Math.min(...key) - REF_MOVE_PAD_DEG); x1 = Math.min(hi0, Math.max(...key) + REF_MOVE_PAD_DEG);
+    const vals = f.filter((val, k) => val != null && grid[k] >= x0 - REF_TOL && grid[k] <= x1 + REF_TOL);
+    const lo = Math.min(...vals), hi = Math.max(...vals), span = Math.max(hi - lo, 1e-9);
+    y0 = lo - REF_Y_MARGIN * span; y1 = hi + REF_Y_MARGIN * span;
+    if (hi - lo < REF_MDB_SPAN) { scale = 1000; unit = "mdB"; }        // f's own span, not the padded range
+  }
+  return {x0, x1, y0, y1, scale, unit};
+}
+
+// The one-angle objective the current update read (step 0: the beamscan and the seeds)
+function drawRefF() {
+  const cv = $("refF"), g = cv.getContext("2d");
+  g.clearRect(0, 0, cv.width, cv.height);
+  if (!REFRES || !REFRES.rows[REF_ROW]) return refEmpty(g, cv, "No refinement traced yet");
+  const r = REFRES, t = r.rows[REF_ROW], grid = r.grid, u = REF_STEP ? t.updates[REF_STEP - 1] : null;
+  const f = u ? u.f : r.f0, others = u ? u.others : [];
+  const lo0 = grid[0], step = grid[1] - grid[0];
+  const {x0, x1, y0, y1, scale, unit} = refFView(r, t, u);
+  const v = {x0, x1, y0: y0 * scale, y1: y1 * scale};
+  const {X, Y, pl, pr, pt, pb} = refAxes(g, cv, v, "angle  [deg]", `f re. its top  [${unit}]`);
+  const at = a => f[Math.max(0, Math.min(f.length - 1, Math.round((a - lo0) / step)))];
+  const yOf = a => { const val = at(a); return val == null ? pt : Math.max(pt, Math.min(pb, Y(val * scale))); };
+  g.save(); g.beginPath(); g.rect(pl, pt, pr - pl, pb - pt); g.clip();
+  for (const o of others) {          // an angle projected out, and the band around it this update may not take
+    g.fillStyle = css("--surface-2"); g.fillRect(X(o - r.min_sep_deg), pt, X(o + r.min_sep_deg) - X(o - r.min_sep_deg), pb - pt);
+    g.strokeStyle = css("--muted"); g.lineWidth = 2; g.setLineDash([4, 6]);
+    g.beginPath(); g.moveTo(X(o), pt); g.lineTo(X(o), pb); g.stroke(); g.setLineDash([]);
+  }
+  g.strokeStyle = css("--ok"); g.lineWidth = 2.5; g.setLineDash([12, 7]);
+  for (const a of r.gt) { g.beginPath(); g.moveTo(X(a), pt); g.lineTo(X(a), pb); g.stroke(); }
+  g.setLineDash([]);
+  const color = COLOR[REF_ROW] || css("--ink");
+  g.strokeStyle = u ? color : css("--muted"); g.lineWidth = 3; g.lineJoin = "round"; g.beginPath();
+  let pen = false;
+  f.forEach((val, k) => {
+    if (val == null) { pen = false; return; }
+    const px = X(grid[k]), py = Y(val * scale);
+    pen ? g.lineTo(px, py) : g.moveTo(px, py); pen = true;
+  });
+  g.stroke();
+  const R0 = ESTIMATE_MARKER_SCALE * MARKER_R;
+  if (u && u.frm != null && Math.abs(u.to - u.frm) > REF_TOL) {      // the move, start to end (clipped to the frame)
+    const xa = X(u.frm), ya = yOf(u.frm), xb = X(u.to), yb = yOf(u.to), ang = Math.atan2(yb - ya, xb - xa), hd = 16;
+    g.strokeStyle = css("--ink-2"); g.lineWidth = 2; g.beginPath(); g.moveTo(xa, ya); g.lineTo(xb, yb);
+    g.moveTo(xb, yb); g.lineTo(xb - hd * Math.cos(ang - 0.4), yb - hd * Math.sin(ang - 0.4));
+    g.moveTo(xb, yb); g.lineTo(xb - hd * Math.cos(ang + 0.4), yb - hd * Math.sin(ang + 0.4)); g.stroke();
+  }
+  g.restore();
+  // markers after the clip: one on the ±70° edge stays whole; one outside the zoomed view is not drawn
+  const vis = a => a >= v.x0 - REF_TOL && a <= v.x1 + REF_TOL;
+  if (!u) {
+    for (const a of t.seeds) if (vis(a)) drawMarker(g, t.raw, X(a), yOf(a), R0, COLOR[t.raw] || css("--muted"));
+  } else {
+    for (const a of u.tops) if (Math.abs(a - u.to) > REF_TOL && vis(a)) drawShape(g, "d", false, X(a), yOf(a), MARKER_R, css("--muted"));
+    if (u.frm != null && vis(u.frm)) drawShape(g, "o", false, X(u.frm), yOf(u.frm), R0, css("--ink-2"));
+    // a jump: the lobe top it could not take, over the start (they are often a step or two apart)
+    if (u.how === "jump" && vis(u.climb_top)) drawShape(g, "x", false, X(u.climb_top), yOf(u.climb_top), R0, css("--warn"));
+    if (vis(u.to)) drawMarker(g, REF_ROW, X(u.to), yOf(u.to), R0, color);
+  }
+}
+
+// The ML criterion's unexplained power over both angles (two sources), and the path of the updates
+function drawRefMap() {
+  const cv = $("refMap"), g = cv.getContext("2d");
+  g.clearRect(0, 0, cv.width, cv.height);
+  if (!REFRES || !REFRES.rows[REF_ROW]) return refEmpty(g, cv, "");
+  const r = REFRES, t = r.rows[REF_ROW];
+  if (!t.map) return refEmpty(g, cv, r.M === 1 ? "One source: no partner angle, no map" : "No map");
+  const mp = t.map, nx = mp.x.length, ny = mp.y.length;
+  const v = {x0: mp.x[0], x1: mp.x[nx - 1], y0: mp.y[0], y1: mp.y[ny - 1]};
+  const {X, Y, pl, pr, pt, pb} = refAxes(g, cv, v, "angle 1  [deg]", "angle 2  [deg]", true, REF_BAR_W + REF_BAR_TXT);
+  const vals = mp.eps.flat().filter(e => e != null).sort((a, b) => a - b);
+  const lo = vals[0], hi = vals[Math.floor(REF_MAP_RAMP_Q * (vals.length - 1))];
+  const c0 = hexRgb(css("--accent")), c1 = hexRgb(css("--surface"));
+  const ramp = e => { const s = Math.max(0, Math.min(1, (e - lo) / Math.max(hi - lo, 1e-12)));
+    return `rgb(${c0.map((c, k) => Math.round(c + s * (c1[k] - c))).join(",")})`; };
+  const hw = nx > 1 ? Math.abs(X(mp.x[1]) - X(mp.x[0])) / 2 : 1, hh = ny > 1 ? Math.abs(Y(mp.y[1]) - Y(mp.y[0])) / 2 : 1;
+  for (let iy = 0; iy < ny; iy++) for (let ix = 0; ix < nx; ix++) {
+    const e = mp.eps[iy][ix];
+    g.fillStyle = e == null ? css("--line") : ramp(e);      // the pairs closer than Hof's spacing: not admissible
+    g.fillRect(X(mp.x[ix]) - hw, Y(mp.y[iy]) - hh, 2 * hw + 1, 2 * hh + 1);
+  }
+  // the path: every state with both angles (step 0 if there were two seeds), the part up to this step in bold
+  const states = (t.seeds.length === 2 ? [{s: 0, a: t.seeds}] : [])
+    .concat(t.updates.map((u, j) => ({s: j + 1, a: u.angles})).filter(q => q.a.length === 2));
+  const color = COLOR[REF_ROW] || css("--ink");
+  const line = (pts, c, w) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath();
+    pts.forEach((q, k) => k ? g.lineTo(X(q.a[0]), Y(q.a[1])) : g.moveTo(X(q.a[0]), Y(q.a[1]))); g.stroke(); };
+  g.save(); g.beginPath(); g.rect(pl, pt, pr - pl, pb - pt); g.clip();
+  line(states, css("--muted"), 1.5);
+  const done = states.filter(q => q.s <= REF_STEP);
+  line(done, color, 3.5);
+  done.forEach(q => { g.fillStyle = color; g.beginPath(); g.arc(X(q.a[0]), Y(q.a[1]), 3, 0, 2 * Math.PI); g.fill(); });
+  g.restore();
+  // markers after the clip (one on the ±70° edge stays whole), from the bottom up: the global-top variant's end as a
+  // bare ring (no fill hides a cell), the true pair on a halo, the start, this step, and ML-2D's stroke × on top
+  const R0 = ESTIMATE_MARKER_SCALE * MARKER_R;
+  g.save(); g.strokeStyle = css("--muted"); g.lineWidth = 3; g.beginPath();
+  g.arc(X(t.global_xy[0]), Y(t.global_xy[1]), R0 * 1.3, 0, 2 * Math.PI); g.stroke(); g.restore();
+  haloShape(g, "+", false, X(t.truth_xy[0]), Y(t.truth_xy[1]), R0, css("--ok"));
+  if (states.length) drawMarker(g, t.raw, X(states[0].a[0]), Y(states[0].a[1]), R0, COLOR[t.raw] || css("--muted"));
+  if (done.length) { const q = done[done.length - 1]; drawMarker(g, REF_ROW, X(q.a[0]), Y(q.a[1]), R0, color); }
+  haloShape(g, "x", false, X(t.ml2d_xy[0]), Y(t.ml2d_xy[1]), R0, COLOR["ML-2D (joint)"] || css("--ink"));
+  // the colour bar: unexplained power [% of tr R]
+  const bx = pr + 28, by0 = pt, by1 = pb;
+  for (let k = 0; k <= 100; k++) {
+    const e = hi - (hi - lo) * k / 100;
+    g.fillStyle = ramp(e); g.fillRect(bx, by0 + (by1 - by0) * k / 100, REF_BAR_W, (by1 - by0) / 100 + 1);
+  }
+  g.strokeStyle = css("--line"); g.lineWidth = 1.5; g.strokeRect(bx, by0, REF_BAR_W, by1 - by0);
+  g.font = refFont(cv, REF_TICK_CSS_PX, "mono"); g.fillStyle = css("--ink-2"); g.textAlign = "left"; g.textBaseline = "middle";
+  g.fillText(`${hi.toFixed(2)}%+`, bx + REF_BAR_W + 6, by0 + 8); g.fillText(`${lo.toFixed(3)}%`, bx + REF_BAR_W + 6, by1 - 8);
+}
+
 /* ---------- wiring ---------- */
 function refresh() {
   const ctx = build();
@@ -1463,7 +2005,12 @@ async function boot() {
   ["selScen", "selCol"].forEach(id => $(id).addEventListener("change", () => {
     if (SEEDRES) {                    // the inspector held another cell's seed: drop it rather than show it here
       SEEDRES = null; SPEC_VIEW = null;
-      $("seedStatus").innerHTML = `Cell changed: press <b>Run seed</b> to rerun seed ${$("seedNum").value} of this cell.`;
+      $("seedStatus").innerHTML = `Cell changed: press <b>Run seed</b> to rerun the seed in <b>Seed</b>, in this cell.`;
+    }
+    if (REFRES) {                     // ... and so did the refinement view
+      REFRES = null;
+      $("refStatus").innerHTML = `Cell changed: press <b>Trace refinement</b> to trace the seed in <b>Seed</b>, in this cell.`;
+      renderRefine();
     }
     refresh();
   }));
@@ -1504,7 +2051,27 @@ async function boot() {
   $("thrTable").addEventListener("change", refresh);
   $("thrTableLbl").textContent = `The tables' rule: half the separation, ≤ ${DATA.meta.detect_cap_deg}°`;
   $("thrDeg").addEventListener("input", e => { $("thrVal").textContent = (+e.target.value).toFixed(1); refresh(); });
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { drawChart(); drawSpec(); });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { drawChart(); drawSpec(); renderRefine(); });
+  $("btnRefine").addEventListener("click", runRefine);
+  $("seedNum").addEventListener("input", () => { if (REFRES) renderRefine(); });   // warn: another seed typed
+  $("refRow").addEventListener("change", e => { REF_ROW = e.target.value; REF_STEP = 0; renderRefine(); });
+  $("refStep").addEventListener("input", e => setRefStep(+e.target.value));
+  $("refFirst").addEventListener("click", () => setRefStep(0));
+  $("refPrev").addEventListener("click", () => setRefStep(REF_STEP - 1));
+  $("refNext").addEventListener("click", () => setRefStep(REF_STEP + 1));
+  $("refLast").addEventListener("click", () => setRefStep(Infinity));
+  const setRefView = m => {
+    REF_VIEW = m;
+    $("refViewAll").classList.toggle("on", m === "all"); $("refViewMove").classList.toggle("on", m === "move");
+    renderRefine();                      // the legend follows the view
+  };
+  window.addEventListener("resize", () => { if (REFRES) { drawRefF(); drawRefMap(); } });   // fonts follow the CSS width
+  $("refViewAll").addEventListener("click", () => setRefView("all"));
+  $("refViewMove").addEventListener("click", () => setRefView("move"));
+  $("refTbl").querySelector("tbody").addEventListener("click", e => {
+    const tr = e.target.closest("tr[data-s]"); if (tr) setRefStep(+tr.dataset.s);
+  });
+  renderRefine();
   $("seedNum").max = DATA.meta.realizations;
   $("btnSeed").addEventListener("click", runSeed);
   $("seedNum").addEventListener("keydown", e => { if (e.key === "Enter") runSeed(); });

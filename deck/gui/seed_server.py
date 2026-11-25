@@ -28,6 +28,7 @@ DISPLAY_GRID_DEG = np.round(np.arange(-90.0, 90.0 + 1e-9, 0.1), 1)   # one x axi
 DB_FLOOR = -40.0                  # spectra are clipped here [dB re. the spectrum's maximum]
 MATCH_TOL_DEG = 2e-3              # rerun vs stored error [deg]: float noise between runs passes, a pick that moved
                                   # one grid step (>= 0.0625 deg) does not
+ERR_CLIP_DEG = 90.0               # errors are stored clipped here, as eval_150 stores them (np.clip(errs_all, 0, 90))
 READOUT_DECIMALS = 9              # estimates, errors, truth and SNR go out to 1e-9: the page rounds them ONCE, for
                                   # display (at 4 decimals here and 3 there, equal values printed differently)
 VERIFY_SEEDS = 20                 # seeds per cell in --verify: the first ones, where replay is cheapest
@@ -42,6 +43,12 @@ OUTSIDE_NOTE = ("returned {n} of {M} angles: its strongest value sits at {a:.1f}
                 "the peaks are read in, so the missing source is a miss")
 FILTERED_NOTE = ("returned {n} of {M} angles: its spectrum holds {k} peaks at least {d:g}° apart in the cone, "
                  "and the readout's weak-peak filter dropped the weaker")
+EDGE_DROP_NOTE = ("returned {n} of {M} angles: the ML refinement left {k} on the ±{c:g}° cone edge, where the "
+                  "criterion still rises past the cone, so the refinement finds no peak for it inside the cone; "
+                  "dropped as a miss")
+ADDED_PEAK = None                  # an angle the projection added has no start: its Nearest peak shows "—"
+ML2D_NOTE = ("ML-2D takes the best-fitting pair that is a 2-D peak of the fit; the curve profiles the best fit of "
+             "any pair over {sep:g}° apart, so a peak of it beside an estimate need not belong to a 2-D peak")   # J7 row 7
 AP_NOTE = ("alternating projection stopped off the joint optimum this profile peaks at: it ends "
            "where no single angle can improve, or after its sweep limit")
 REFINE_NOTE = ("{base}'s estimate{s} moved to the ML (beamscan) maximum within ±{deg:g}° ({k} of {n}); "
@@ -53,27 +60,51 @@ MOVE_TOL_DEG = 1e-9               # ml_refine's deg->rad->deg round trip leaves 
 REFINE_KEPT_NOTE = ("refine_deg = {deg:g}°, but {base}'s estimates were kept: another estimate lies within "
                     "{sep:g}°, where one beamscan lobe holds both")
 REFINE_OFF_NOTE = "refine_deg = 0: the same as {base}"
-COUNT_REFINE_NOTE = ("ML-refined from {base}'s {k} peak{s} (joint ML, each angle climbing to the top of its own lobe"
-                     "{added}); the curve is the spectrum those peaks came from, so |est − peak| is how far "
-                     "the refinement moved")
-LITE_NOTE = ("MAP of the network's own estimate (the prior) and the ML likelihood; "
-             "the curve is that likelihood")
-GATE_KEPT_NOTE = ("its own output, unrefined: its sources look coherent (|rho| {f} at the refined angles, above {t:g}; "
-                  "{r} at its own, not used), where the ML refinement's optimum is biased")
-GATE_ONE_SOURCE_NOTE = "refined: the gate always refines one source"
-GATE_REFINED_NOTE = "refined: its sources do not look coherent (|rho| {f} at the refined angles, not above {t:g})"
-GATE_SHORT_NOTE = "refined: DU returned {k} of {M} angles, and the gate keeps only a full set"
-RHO_DECIMALS = 2                  # |rho| is printed to this many decimals, or to as many more as it takes (up to
-RHO_MAX_DECIMALS = 6              # this) to tell it from the threshold: 0.7449 must not print as "0.74, above 0.74"
+COUNT_REFINE_NOTE = ("ML-refined from {base}'s {k} peak{s} (joint ML by alternating projection: each angle climbs its "
+                     "own lobe in turn, and can end far from its seed{added}); the curve is the spectrum those peaks "
+                     "came from, so |est − peak| is how far the refinement moved")
+LITE_NOTE = ("MAP of the network's own estimate (the prior) and the ML likelihood; the curve is that likelihood, "
+             "so |est − peak| is how far the prior holds the estimate off the likelihood's peak, not a move")
+PRIOR_TAIL = ("|rho| {f} at the refined angles, w = {w} deg²{echo}; cost w·N·T·ln tr[P⊥R] + move² over the pairs within "
+              "±{win}° of DU's angles, DU's own pair and its ML refinement")
+ECHO_ON = " (echo gap {g} > {t:g}: w × {k:.3g}, a stronger prior on DU's angles)"    # eval_150.du_deploy, 2026-11-24
+ECHO_OFF = " (echo gap {g} ≤ {t:g})"
+ECHO_DECIMALS = 1                 # the echo gap prints to this many decimals, more if it would then read as the threshold
+PRIOR_OWN_NOTE = ("its own output: the prior search kept DU's angles (the ML refinement would move an angle {rmv}° "
+                  "for a fit gain of {rg}; " + PRIOR_TAIL + ")")
+PRIOR_NEAR_NOTE = ("near: the prior search moved an angle {mv}° from DU's own, for a fit gain of {g} (the ML refinement: "
+                   "{rmv}°, gain {rg}; " + PRIOR_TAIL + ")")
+PRIOR_SAME_NOTE = ("its own output: the ML refinement leaves DU's angles where they are, and no pair within ±{win}° "
+                   "costs less (" + PRIOR_TAIL + ")")
+PRIOR_REFINED_NOTE = "refined: the prior search picked the ML refinement, fit gain {g} for its {mv}° move (" + PRIOR_TAIL + ")"
+GATE_ONE_SOURCE_NOTE = "refined: one source always refines"
+GATE_SHORT_NOTE = "refined: DU returned {k} of {M} angles, and the prior search needs a full set"
+GATE_DECIMALS = 2                 # moves and |rho| print to this many decimals
+SIG_DIGITS = 3                    # fit gains and w (1 ... 2371 deg^2) print to at least this many significant digits
 
 
-def rho_txt(v, t):
-    """|rho| for a gate note: RHO_DECIMALS, or enough more decimals that it reads on the right side of t."""
-    for d in range(RHO_DECIMALS, RHO_MAX_DECIMALS + 1):
-        txt = f"{v:.{d}f}"
-        if (float(txt) > t) == (v > t) and float(txt) != t:
-            return txt
-    return f"{v:.{RHO_MAX_DECIMALS}f}"
+def sig_txt(v):
+    """v to at least SIG_DIGITS significant digits in plain decimals, no exponent: 2371, 615, 27.8, 1.60, 0.00123."""
+    if v == 0 or not np.isfinite(v):
+        return f"{v:.{GATE_DECIMALS}f}"
+    return f"{v:.{max(0, SIG_DIGITS - 1 - int(np.floor(np.log10(abs(v)))))}f}"
+
+
+def gap_txt(g):
+    """The echo gap to ECHO_DECIMALS, or to more where it would round to the threshold: 5.63 > 5.6, not 5.6 > 5.6."""
+    d = ECHO_DECIMALS
+    while round(g, d) == E.DU_ECHO_GAP and g != E.DU_ECHO_GAP:
+        d += 1
+    return f"{g:.{d}f}"
+
+
+def prior_note(tmpl, ev):
+    """A note on DU's deployed row from eval_150.du_deploy's evidence."""
+    echo = ("" if "echo_gap" not in ev else
+            (ECHO_ON if ev["echo"] else ECHO_OFF).format(g=gap_txt(ev["echo_gap"]), t=E.DU_ECHO_GAP, k=E.DU_ECHO_W))
+    return tmpl.format(mv=f"{ev['move']:.{GATE_DECIMALS}f}", g=sig_txt(ev["gain"]),
+                       rmv=f"{ev['refined_move']:.{GATE_DECIMALS}f}", rg=sig_txt(ev["refined_gain"]),
+                       f=f"{ev['coh_refined']:.{GATE_DECIMALS}f}", w=sig_txt(ev["w"]), win=f"{ev['win']:g}", echo=echo)
 BELOW_FLOOR_NOTE = ("{k} of its nearest peaks lie{s} below the chart's {floor:g} dB floor (a weak atom of a sparse "
                     "spectrum, still read out), so the chart does not draw {it}")
 GPU_LOST_EXIT = 75                # a serving child lost the GPU: the supervisor restarts it
@@ -195,7 +226,7 @@ except Exception:
 if ARGS.need_gpu and E.device.type != "cuda":
     print("[seed-runner] no usable GPU", flush=True)
     sys.exit(GPU_WAIT_EXIT)
-from deck.doa_scenes import score_scene
+from deck.doa_scenes import score_scene, gospa_sets, SNR_REF_ELEMENT, UNMATCHED_ERR_DEG, detection_threshold
 from src.methods_pack.hof_doa import matlab_findpeaks
 
 COLS = {c[0].replace("→", "-to-"): c for c in E.COLUMNS}      # bench name -> eval column
@@ -250,7 +281,7 @@ def spectra(x, M, dom, est, refine_deg):
            "DoAFormer": None,
            # DoAFormer-Lite reads its angles off the ML likelihood (with its own estimate as the prior),
            # so its curve is that likelihood: the beamscan for one source, the joint-ML profile for a pair.
-           "DoAFormer-Lite": ml if M == 1 else joint_profile(x, E.BC, E.CG),
+           "DoAFormer-Lite": ml if M == 1 else joint_profile(x, E.A, E.MG),      # Hof's ML grid, as ML-2D (was 1 deg)
            "DU-MFOCUSS (raw)": hof(L["du"])}
     # A count-refined row draws its own method's spectrum (MFOCUSS's sparse atoms, MUSIC's pseudo-spectrum):
     # the peaks ml_refine_count started from. Its markers are the refined estimates, off those peaks by
@@ -302,6 +333,30 @@ def to_display_db(grid, p):
     return [None if not np.isfinite(v) else round(float(v), 2) for v in db]
 
 
+def refine_origins(x, seeds, e, M):
+    """For each estimate in e: the index of the sorted start it came from in the count-aware ML refinement, or None
+    for an angle the projection added; plus the full refinement's dropped angles as (start index or None, angle).
+    None for all if e is not that refinement's output (e.g. DU's own or near pick): the caller falls back."""
+    b = np.sort(np.atleast_1d(seeds).astype(float))[:M]
+    th = E.ml_refine_count(x, b, M, drop_edge=False, order=True)       # th[k] came from b[k]; the rest were added
+    idx = [int(np.argmin(np.abs(th - v))) if len(th) else -1 for v in e]
+    if len(th) == 0 or any(abs(th[k] - v) > MOVE_TOL_DEG for k, v in zip(idx, e)):
+        return None, []
+    kept = set(idx)
+    dropped = [(k if k < len(b) else None, float(th[k])) for k in range(len(th)) if k not in kept]
+    return [k if k < len(b) else None for k in idx], dropped
+
+
+def start_move(x, seeds, M):
+    """The largest move in the count-aware ML refinement of M starts, each angle against the start it came from
+    (ml_ap_doa's order, every angle kept); None with fewer than M starts. du_deploy's evidence sorts both sets."""
+    b = np.sort(np.atleast_1d(seeds).astype(float))[:M]
+    if M < 2 or len(b) < M:
+        return None
+    th = E.ml_refine_count(x, b, M, drop_edge=False, order=True)
+    return float(np.max(np.abs(th[:len(b)] - b)))
+
+
 def short_note(g, p, n, M):
     """Why a method returned n < M angles, read off the spectrum it picked them from (g, p linear)."""
     if g is None:
@@ -327,10 +382,10 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
     spec, took_du = spectra(x, M, dom, est, refine_deg)
     methods = {}
     for m in E.METHODS:
-        e = np.atleast_1d(est[m]).astype(float)
+        e = np.sort(np.atleast_1d(est[m]).astype(float))     # sorted, like the per-truth errors beside them
         _, _, _, errs = score_scene(e, gt)
         rec = {"est": [round(float(v), READOUT_DECIMALS) for v in e],
-               "errs": [round(float(v), READOUT_DECIMALS) for v in np.clip(errs, 0, 90)],
+               "errs": [round(float(v), READOUT_DECIMALS) for v in np.clip(errs, 0, ERR_CLIP_DEG)],
                "spec": None, "peaks": None, "peak_db": None}
         notes = []                                          # every reason that applies, in order
         if m == "DU-MFOCUSS-guarded":
@@ -355,9 +410,13 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
                 notes.append(REFINE_EDGE_NOTE.format(k=f"{edge} of them" if len(e) > 1 else "it", deg=refine_deg))
         cbase = E.COUNT_REFINED.get(m)
         gate = est.get(E.DU_GATE_KEY) if m == "DU-MFOCUSS" else None
-        if gate and gate["kept_raw"]:                       # the gate kept DU's own output: nothing was refined
-            notes.append(GATE_KEPT_NOTE.format(r=f"{gate['coh_raw']:.{RHO_DECIMALS}f}",
-                                               f=rho_txt(gate["coh_refined"], gate["threshold"]), t=gate["threshold"]))
+        if gate:                                          # the refinement's move, each angle against its own start
+            sm = start_move(x, est["DU-MFOCUSS (raw)"], M)    # (as Nearest peak pairs them), not on sorted angles
+            gate = gate if sm is None else {**gate, "refined_move": sm,
+                                            "move": sm if gate["source"] == "refined" else gate["move"]}
+        if gate and gate["source"] in ("own", "near"):    # the prior search kept DU's angles or moved near them
+            notes.append(prior_note(PRIOR_NEAR_NOTE if gate["source"] == "near" else
+                                    PRIOR_SAME_NOTE if gate["refined_move"] == 0 else PRIOR_OWN_NOTE, gate))
         elif cbase:
             k = len(np.atleast_1d(est[cbase]))
             notes.append(COUNT_REFINE_NOTE.format(base=cbase, k=k, s="" if k == 1 else "s",
@@ -365,8 +424,18 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
             if gate:
                 n_raw = len(np.atleast_1d(est["DU-MFOCUSS (raw)"]))
                 notes.append(GATE_ONE_SOURCE_NOTE if M < 2 else GATE_SHORT_NOTE.format(k=n_raw, M=M) if n_raw < M else
-                             GATE_REFINED_NOTE.format(f=rho_txt(gate["coh_refined"], gate["threshold"]), t=gate["threshold"]))
-        if len(e) < M:
+                             prior_note(PRIOR_REFINED_NOTE, gate))
+        # a count-refined row ends with M angles; fewer means drop_cone_edge removed some (not DU's: REFINE_KEEP_EDGE)
+        dropped = M - len(e) if E.REFINE_DROP_EDGE and M >= 2 and (
+            (cbase and m not in E.REFINE_KEEP_EDGE) or (m == "DU-MFOCUSS-guarded" and not took_du)) else 0
+        start = cbase or (E.COUNT_REFINED["DU-MFOCUSS" if took_du else "MFOCUSS"] if m == "DU-MFOCUSS-guarded" else None)
+        origins, gone = refine_origins(x, est[start], e, M) if start else (None, [])
+        if dropped:
+            b0 = np.sort(np.atleast_1d(est[start]).astype(float))[:M]
+            which = (f"{dropped} angles" if dropped > 1 or len(gone) != 1 else
+                     "the angle it added" if gone[0][0] is None else f"the angle that started at {b0[gone[0][0]]:.1f}°")
+            notes.append(EDGE_DROP_NOTE.format(n=len(e), M=M, k=which, c=E.CONE_EDGE_DEG))
+        elif len(e) < M:
             notes.append(short_note(*((spec[base or m]) or (None, None)), len(e), M))
         if spec[m] is not None:
             g, p = spec[m]
@@ -375,16 +444,17 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
             # A refined row draws its method's spectrum, and its estimates moved off it: its "peak" is the method's
             # own estimate the refinement started from (each sits on a peak of that spectrum), so |est - peak| is the
             # move. The nearest peak to the moved estimate could be any bump, e.g. a -165 dB atom.
-            start = cbase or (E.COUNT_REFINED["DU-MFOCUSS" if took_du else "MFOCUSS"] if m == "DU-MFOCUSS-guarded" else None)
             b = np.sort(np.atleast_1d(est[start]).astype(float)) if start else np.array([])
-            if len(b):
+            if start and origins is not None:           # the start each estimate came from (ml_ap_doa's order);
+                bp = nearest_peaks(g, p, b) if len(b) else []      # with no starts every angle was added
+                pk = [bp[k] if k is not None else (ADDED_PEAK, ADDED_PEAK) for k in origins]
+            elif len(b):                                # not the refinement's output: sorted pairing, else nearest
                 bp = nearest_peaks(g, p, b)
-                # the k-th start ends as the k-th estimate (both sorted); a start the projection added has none
                 pk = ([bp[k] for k in np.argsort(np.argsort(e))] if len(b) == len(e)
                       else [bp[int(np.argmin(np.abs(b - v)))] for v in e])
-            rec["peaks"] = [round(a, READOUT_DECIMALS) for a, _ in pk]
-            rec["peak_db"] = [round(db, 2) for _, db in pk]
-            low = sum(db < DB_FLOOR for _, db in pk)
+            rec["peaks"] = [round(a, READOUT_DECIMALS) if a is not None else None for a, _ in pk]
+            rec["peak_db"] = [round(db, 2) if db is not None else None for _, db in pk]
+            low = sum(db is not None and db < DB_FLOOR for _, db in pk)
             if low:
                 notes.append(BELOW_FLOOR_NOTE.format(k=low, s="s" if low == 1 else "", floor=DB_FLOOR,
                                                      it="it" if low == 1 else "them"))
@@ -394,8 +464,9 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
             # count-refined row (and the guard keeping one) is off its method's peaks by the refinement.
             # DoAFormer-Lite's MAP estimate is off the likelihood's peak by design: LITE_NOTE already says so
             if (not (base and refine_deg) and not cbase and m not in ("DU-MFOCUSS-guarded", "DoAFormer-Lite") and len(e)
-                    and max(abs(a - v) for (a, _), v in zip(pk, e)) > FALLBACK_STEPS * step):
-                notes.append(AP_NOTE if m == "ML-AP (alt. proj.)" else FALLBACK_NOTE)
+                    and max(abs(a - v) for (a, _), v in zip(pk, e) if a is not None) > FALLBACK_STEPS * step):
+                notes.append(AP_NOTE if m == "ML-AP (alt. proj.)" else
+                             ML2D_NOTE.format(sep=E.ML_MIN_PEAK_SEP_DEG) if m == "ML-2D (joint)" else FALLBACK_NOTE)
         notes = [n_ for n_ in notes if n_]
         rec["note"] = "; ".join(notes)
         methods[m] = rec
@@ -416,6 +487,199 @@ def run_seed(scen, col, i, refine_deg=E.REFINE_DEG):
     out["methods"] = {E.ROW_LABEL.get(m, m): r for m, r in out["methods"].items()}   # the names the GUI shows
     out.update(scen=scen, col=col, i=i, refine_deg=refine_deg, elapsed_s=round(time.time() - t0, 2))
     return out
+
+
+# ---- The count-aware ML refinement, one update at a time (2026-11-24) ----
+# The user: "in the gui i want to investigate this ml refine process". /api/refine replays one seed's refinements
+# through the bench's own code: eval_150.estimate() gives every row's seeds and result, and eval_150.ml_ap_doa(log=...)
+# with ml_refine_count's arguments records each update (the 1-D objective it read and where the angle went).
+REFINE_F_DECIMALS = 5             # f in dB to 1e-5 dB: a dip that stalls a climb can be a tenth of a mdB deep
+REFINE_EPS_DECIMALS = 6           # the unexplained power [% of tr R]
+REFINE_MAP_PAD_DEG = 4.0          # the fit map's window: this far beyond the path, the truths and ML-2D
+REFINE_MAP_MAX_N = 221            # ... at most this many angles per axis (every k-th of the ML grid beyond)
+REFINE_MAP_DECIMALS = 4
+DU_ROW = "DU-MFOCUSS"             # its refinement is a candidate of the prior search (eval_150.du_deploy)
+
+
+def eps_pct(R, angles):
+    """The ML criterion's residual: the share of tr R the angles' steering vectors leave unexplained [%]."""
+    a = np.atleast_1d(np.asarray(angles, float))
+    if not len(a):
+        return 100.0
+    B = np.stack([E.steer(t) for t in a], axis=1)
+    return float(100 * (1 - np.real(np.trace(B @ np.linalg.pinv(B) @ R)) / np.real(np.trace(R))))
+
+
+def apart_mask(others):
+    ok = np.ones(len(E.MG), bool)
+    for t in others:
+        ok &= E.apart(E.MG, t)
+    return ok
+
+
+def f_db(p, others):
+    """An update's 1-D objective in dB re its top over the angles it may take. AT an angle projected out, f is 0/0
+    (the code clamps it to 0; beside it f is finite), so that sample goes out as None."""
+    ok = apart_mask(others)
+    db = 10 * np.log10(np.maximum(p, 1e-300) / (p[ok].max() if ok.any() else p.max()))
+    at = np.zeros(len(E.MG), bool)
+    for t in others:
+        at |= np.isclose(E.MG, t)
+    return [None if a else round(float(v), REFINE_F_DECIMALS) for v, a in zip(db, at)]
+
+
+def refine_trace(x, R, M, seeds, keep_edge):
+    """Every update of the count-aware ML refinement from these seeds (ml_refine_count's arguments), its cone-edge
+    rule, and the same refinement jumping to each objective's global top instead (local=False)."""
+    b = np.sort(np.atleast_1d(np.asarray(seeds, float)))[:M]
+    log = []
+    th = E.ml_ap_doa(x, M, seeds=b, local=True, interior=E.REFINE_INTERIOR, monotone=E.REFINE_MONOTONE,
+                     order=True, log=log)
+    kept = np.asarray(th, float) if keep_edge else E.drop_cone_edge(th, M)
+    cur, ups = [float(v) for v in b], []
+    for l in log:
+        p = np.asarray(l["f"], float)
+        ok = apart_mask(l["others"])
+        drawn = np.ones(len(E.MG), bool)                    # every sample but those AT a projected-out angle (0/0)
+        for o in l["others"]:
+            drawn &= ~np.isclose(E.MG, o)
+        jt = int(np.flatnonzero(ok)[np.argmax(p[ok])]) if ok.any() else int(np.argmax(p))
+        u = {"step": l["step"], "sweep": l["sweep"], "k": l["k"], "frm": l["frm"], "to": float(l["to"]),
+             "others": [float(v) for v in l["others"]], "global_top": float(E.MG[jt]),
+             "tops": [float(E.MG[j]) for j in E.peaks(p) if ok[j]], "f": f_db(p, l["others"])}
+        if l["step"] == "add":
+            cur.append(float(l["to"]))
+            u["how"] = "add"
+        else:
+            jc = E.climb(p, int(np.argmin(np.abs(E.MG - l["frm"]))))
+            u["climb_top"] = float(E.MG[jc])
+            u["how"] = "climb" if np.isclose(E.MG[jc], l["to"]) else "jump"
+            if u["how"] == "climb" and jt != jc and p[jt] > p[jc]:          # a higher top lies past a dip
+                lo, hi = sorted((jc, jt))
+                u["higher_by_db"] = float(10 * np.log10(p[jt] / p[jc]))
+                # the dip as drawn: the lowest f between the two tops, the 0/0 sample at a held angle excepted;
+                # a held angle between them (with its +/- spacing band) blocks the way too
+                u["dip_db"] = float(10 * np.log10(p[lo:hi + 1][drawn[lo:hi + 1]].min() / p[jc]))
+                u["past"] = [float(o) for o in l["others"] if E.MG[lo] < o < E.MG[hi]]
+            if u["how"] == "jump" and p[jt] > p[int(np.argmin(np.abs(E.MG - l["to"])))] and jt != int(np.argmin(np.abs(E.MG - l["to"]))):
+                u["flank_top"] = float(E.MG[jt])      # f is higher there than at the peak it took: a flank, no peak
+            cur[l["k"]] = float(l["to"])
+        u["angles"] = list(cur)
+        u["eps"] = round(eps_pct(R, cur), REFINE_EPS_DECIMALS)
+        ups.append(u)
+    sweeps = sorted({u["sweep"] for u in ups if u["step"] == "sweep"})
+    moved = lambda s: max(abs(u["to"] - u["frm"]) for u in ups if u["sweep"] == s)
+    log_g = []
+    th_g = E.ml_ap_doa(x, M, seeds=b, local=False, interior=E.REFINE_INTERIOR, monotone=E.REFINE_MONOTONE,
+                       order=True, log=log_g)
+    sw_g = sorted({l["sweep"] for l in log_g if l["step"] == "sweep"})
+    moved_g = [s for s in sw_g if max(abs(l["to"] - l["frm"]) for l in log_g if l["sweep"] == s) >= E.AP_TOL_DEG]
+    stop_g = "no move" if not sw_g or sw_g[-1] not in moved_g else "sweep cap"     # it can cycle, never settling
+    return {"seeds": [float(v) for v in b], "eps_seeds": round(eps_pct(R, b), REFINE_EPS_DECIMALS),
+            "updates": ups, "end": [float(v) for v in th], "kept": [float(v) for v in kept],
+            "dropped": [float(v) for v in th if not np.any(np.isclose(kept, v))],
+            "n_sweeps": len(sweeps), "last_move_sweep": max([s for s in sweeps if moved(s) >= E.AP_TOL_DEG], default=0),
+            "stopped_by": "no move" if not sweeps or moved(sweeps[-1]) < E.AP_TOL_DEG else "sweep cap",
+            "global_top": {"end": [float(v) for v in th_g], "n_sweeps": len(sw_g),
+                           "last_move_sweep": moved_g[-1] if moved_g else 0, "stopped_by": stop_g}}
+
+
+def refine_map(F, trR, pts_x, pts_y):
+    """The ML criterion's residual [% of tr R] over a window of the ML grid holding the given points: x = the
+    refinement's angle 1, y = its angle 2; None where the pair is within Hof's spacing (not admissible)."""
+    def axis(pts):
+        lo = max(E.MG[0], min(pts) - REFINE_MAP_PAD_DEG)
+        hi = min(E.MG[-1], max(pts) + REFINE_MAP_PAD_DEG)
+        idx = np.flatnonzero((E.MG >= lo - 1e-9) & (E.MG <= hi + 1e-9))
+        return idx[::int(np.ceil(len(idx) / REFINE_MAP_MAX_N))]
+    ix, iy = axis(pts_x), axis(pts_y)
+    U = 100 * (1 - F[np.ix_(ix, iy)].T / trR)                 # rows: angle 2, columns: angle 1
+    ok = E.apart(E.MG[iy][:, None], E.MG[ix][None, :])
+    return {"x": [float(v) for v in E.MG[ix]], "y": [float(v) for v in E.MG[iy]],
+            "eps": [[round(float(v), REFINE_MAP_DECIMALS) if o else None for v, o in zip(r, q)] for r, q in zip(U, ok)]}
+
+
+@torch.no_grad()
+def run_refine(scen, col, i):
+    """One seed's count-aware ML refinements, every update, for each row that ends in one (and DU's candidate)."""
+    if scen not in E.SCEN or col not in COLS:
+        raise ValueError(f"unknown cell {scen}|{col}")
+    if not 0 <= i < E.N:
+        raise ValueError(f"no seed {i + 1}: this run has seeds 1..{E.N}")
+    t0 = time.time()
+    plist = []
+    for gt, x, snr_db in E.cell_scenes(scen, COLS[col][0], i + 1, parts=plist):
+        pass
+    parts, gt_raw = plist[i], np.atleast_1d(np.asarray(gt, float))   # make_scene's order: its echoes index it
+    gt = np.sort(gt_raw)
+    M = len(gt)
+    est = E.estimate(x, M, COLS[col][1])
+    R = (x @ x.conj().T) / x.shape[1]
+    trR = float(np.real(np.trace(R)))
+    ml2d = np.sort(np.atleast_1d(E.ml2d_doa(x, M)).astype(float))
+    F = E.ml2d_criterion(x) if M == 2 else None
+    rows = {}
+    for row, base in E.COUNT_REFINED.items():
+        keep = row in E.REFINE_KEEP_EDGE
+        t = refine_trace(x, R, M, est[base], keep)
+        bench = np.sort(np.atleast_1d(est[E.DU_REFINED_KEY] if row == DU_ROW else est[row]).astype(float))
+        t.update(row=E.ROW_LABEL.get(row, row), raw=E.ROW_LABEL.get(base, base), keep_edge=keep,
+                 bench=[float(v) for v in bench],
+                 bench_match=bool(len(bench) == len(t["kept"]) and np.allclose(bench, np.sort(t["kept"]), atol=MOVE_TOL_DEG)),
+                 gospa_seeds=float(gospa_sets(t["seeds"], gt)), gospa_kept=float(gospa_sets(t["kept"], gt)),
+                 eps_end=round(eps_pct(R, t["end"]), REFINE_EPS_DECIMALS))
+        # the reported angles' errors per (sorted) truth, scored as the bench scores them; a truth left
+        # without an angle (one dropped on the cone edge) gets score_scene's sentinel: a miss
+        ke = np.asarray(score_scene(np.asarray(t["kept"], float), gt)[3], float)
+        t["kept_errors"] = [float(v) for v in np.clip(ke, 0, ERR_CLIP_DEG)]
+        t["kept_missed"] = [bool(v == UNMATCHED_ERR_DEG) for v in ke]
+        t["detect_deg"] = detection_threshold(gt)          # score_scene's own: beyond it, a matched angle is a miss too
+        t["kept_detected"] = [bool(v <= t["detect_deg"]) for v in ke]
+        if M == 2:
+            states = [u["angles"] for u in t["updates"] if len(u["angles"]) == 2]
+            states = ([t["seeds"]] if len(t["seeds"]) == 2 else []) + states
+            a1, a2 = (np.asarray([s[k] for s in states]) for k in (0, 1))
+            pair = lambda v: [float(v[np.argmin(np.abs(v - a1[-1]))]), float(v[np.argmax(np.abs(v - a1[-1]))])]
+            # the truths, ML-2D's pair and the global-top variant's end on the map's axes (each a set: pair it)
+            t["truth_xy"], t["ml2d_xy"] = pair(gt), pair(ml2d)
+            t["global_xy"] = pair(np.asarray(t["global_top"]["end"], float))
+            t["map"] = refine_map(F, trR, list(a1) + [t["truth_xy"][0], t["ml2d_xy"][0], t["global_xy"][0]],
+                                  list(a2) + [t["truth_xy"][1], t["ml2d_xy"][1], t["global_xy"][1]])
+        if row == DU_ROW:                                     # DU's deployed row: the prior search's pick
+            gate = est.get(E.DU_GATE_KEY) or {}
+            dep = np.sort(np.atleast_1d(est[row]).astype(float))
+            t["deployed"] = {"angles": [float(v) for v in dep], "source": gate.get("source"),
+                             "eps": round(eps_pct(R, dep), REFINE_EPS_DECIMALS),
+                             "errors": [float(v) for v in np.abs(dep - gt)] if len(dep) == M else None}
+        rows[t["row"]] = t
+    # why the end may not be the truths: the scene's ingredients (make_scene parts) and its CRB
+    why = {"eps_truth": round(eps_pct(R, gt), REFINE_EPS_DECIMALS), "crb": [float(v) for v in E.crb_scene(x, gt, M)],
+           "ml2d": [float(v) for v in ml2d], "eps_ml2d": round(eps_pct(R, ml2d), REFINE_EPS_DECIMALS), "echoes": []}
+    if M == 2:      # the best fit of any admissible pair on the whole ML grid (no peak asked): ML-2D's rival
+        bi = np.unravel_index(np.argmax(np.where(E._ML2D_PAIRS, F, -np.inf)), F.shape)
+        why["best_fit"] = {"pair": sorted(float(E.MG[k]) for k in bi),
+                           "eps": round(100 * (1 - float(F[bi]) / trR), REFINE_EPS_DECIMALS)}
+        # how alike the two direct paths' waveforms are over these snapshots, and the rho the scene draws them with
+        s0, s1 = parts["waves"]
+        why["coherence"] = {"rho": float(E.SCEN[scen][2]), "snapshots": int(x.shape[1]),
+                            "sample": float(np.abs(np.vdot(s1, s0)) / (np.linalg.norm(s0) * np.linalg.norm(s1)))}
+    if parts["echoes"]:
+        pmax = float(np.max(parts["powers"]))
+        g_ref = lambda a: float(np.abs(np.asarray(E.steer(a))[SNR_REF_ELEMENT]) ** 2)
+        # each echo's power as received at the reference element, in dB re the strongest direct path
+        why["echoes"] = [{"source": float(gt_raw[si]), "angle": float(a),
+                          "rx_db": float(10 * np.log10(g ** 2 * g_ref(a) / g_ref(gt_raw[si]) / pmax))}
+                         for si, a, g in parts["echoes"]]
+        for name, xv in (("without the echoes", parts["direct"] * parts["gain"] * parts["phase"] + parts["noise"]),
+                         ("without the noise", (parts["direct"] + parts["echo"]) * parts["gain"] * parts["phase"])):
+            pv = np.sort(np.atleast_1d(E.ml2d_doa(xv, M)).astype(float))
+            why.setdefault("ml2d_parts", {})[name] = {"pair": [float(v) for v in pv],
+                                                      "errors": [float(v) for v in np.abs(pv - gt)]}
+    return {"scen": scen, "col": col, "i": i, "M": M, "gt": [float(v) for v in gt], "snr_db": float(snr_db),
+            "grid": [float(v) for v in E.MG], "cone_deg": float(E.CONE_EDGE_DEG), "min_sep_deg": float(E.ML_MIN_PEAK_SEP_DEG),
+            "ap_tol_deg": float(E.AP_TOL_DEG), "ap_max_sweeps": int(E.AP_MAX_ITER), "drop_edge": bool(E.REFINE_DROP_EDGE),
+            "f0": f_db(np.real(np.sum(E.A.conj() * (R @ E.A), axis=0)) / E.An2, []),
+            "rows": rows, "why": why, "elapsed_s": round(time.time() - t0, 2)}
 
 
 def verify(cells, n_seeds, traces=TRACES):
@@ -443,7 +707,7 @@ def verify(cells, n_seeds, traces=TRACES):
                     diff = max(diff, float(np.max(np.abs(se - re_))) if len(se) == len(re_) and len(se) else
                                (0.0 if len(se) == len(re_) else np.inf))
                     n_est += 1
-                pk = rec["peaks"]
+                pk = [a for a in (rec["peaks"] or []) if a is not None]    # an added angle has no start
                 off = (float(np.max([np.min(np.abs(np.asarray(pk) - v)) for v in rec["est"]]))
                        if pk and rec["est"] else float("nan"))
                 w = worst.setdefault(m, [0.0, 0.0, 0])
@@ -492,6 +756,11 @@ class Handler(BaseHTTPRequestHandler):
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 with RUN_LOCK:
                     res = run_seed(q["scen"], q["col"], int(q["i"]), float(q.get("refine", E.REFINE_DEG)))
+                self._send(200, json.dumps(res))
+            elif u.path == "/api/refine":          # one seed's ML refinements, update by update
+                q = {k: v[0] for k, v in parse_qs(u.query).items()}
+                with RUN_LOCK:
+                    res = run_refine(q["scen"], q["col"], int(q["i"]))
                 self._send(200, json.dumps(res))
             elif u.path in ("/", "/index.html"):
                 self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")

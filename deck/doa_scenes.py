@@ -147,7 +147,7 @@ def _apply_envelope_delay(A, s, angles_deg, bw_hz=SIGNAL_BW_HZ):
 
 
 def make_scene(steer, angles_deg, rng, *, T=8, rho=0.0, powers=None, datasim=False,
-               refl_coherence=DATASIM_REFL_COHERENCE):
+               refl_coherence=DATASIM_REFL_COHERENCE, parts=None):
     """Build one received snapshot matrix x [N, T] from explicit signals (no global RNG).
 
     Args:
@@ -160,6 +160,11 @@ def make_scene(steer, angles_deg, rng, *, T=8, rho=0.0, powers=None, datasim=Fal
         refl_coherence: correlation of each echo's waveform with its own direct path; see
             DATASIM_REFL_COHERENCE. 0 = delayed/decorrelated echo (default), 1 = zero-delay echo
             that fuses with the direct path into a single displaced wavefront.
+        parts: a dict to fill with the scene's ingredients, for deck/ml_refine_example.py (2026-11-24):
+            "echoes" [(source index, angle, amplitude)], "powers" (each direct path's), and "direct", "echo",
+            "gain", "phase", "noise" with x = (direct + echo) * gain * phase + noise, and "waves", the direct paths'
+            waveforms [M, T] (their coherence, for the GUI's refinement view, 2026-11-25). Recording draws nothing:
+            x is the same. None records nothing.
     Returns:
         x [N, T] complex, and the drawn SNR label in dB: per element, at the reference element of the
         main (strongest) source (see SNR_REF_ELEMENT).
@@ -187,6 +192,7 @@ def make_scene(steer, angles_deg, rng, *, T=8, rho=0.0, powers=None, datasim=Fal
         s = s * np.sqrt(np.asarray(powers, float))[:, None]
 
     clean = _apply_envelope_delay(A, s, angles_deg) if EXACT_DELAY else A @ s
+    direct, echo_sum, echoes = clean, np.zeros_like(clean), []               # parts' record only
     if datasim:                                                               # calibrated multipath
         for si, a in enumerate(angles_deg):
             k = int(rng.integers(DATASIM_NREFL[0], DATASIM_NREFL[1] + 1))
@@ -204,7 +210,11 @@ def make_scene(steer, angles_deg, rng, *, T=8, rho=0.0, powers=None, datasim=Fal
                          + np.sqrt(max(0.0, 1.0 - refl_coherence ** 2)) * wave((1, T)))
                 # the echo shares its direct path's scale, so gm stays its amplitude relative to it
                 echo = np.asarray(steer(ref))[:, None] / ref_gain[si]
-                clean = clean + (gm * np.exp(2j * np.pi * rng.random()) * echo) * s_ref
+                term = (gm * np.exp(2j * np.pi * rng.random()) * echo) * s_ref
+                clean = clean + term
+                if parts is not None:
+                    echo_sum = echo_sum + term
+                    echoes.append((si, ref, float(gm)))
 
     # ---- SNR: per element, at the reference element of the main source ----
     # Hof's convention (see SNR_REF_ELEMENT): signal db2mag(SNR) * A * s with |a_ref| = 1, unit noise.
@@ -212,8 +222,13 @@ def make_scene(steer, angles_deg, rng, *, T=8, rho=0.0, powers=None, datasim=Fal
     snr_db = rng.uniform(*SNR_DB_RANGE)
     p = np.ones(M) if powers is None else np.asarray(powers, float)
     signal = clean * 10 ** (snr_db / 20.0) / np.sqrt(np.max(p))
-    signal = signal * np.exp(1j * np.deg2rad(PHASE_NOISE_DEG) * rng.standard_normal((N, T)))
-    return signal + cn((N, T)), snr_db
+    phase = np.exp(1j * np.deg2rad(PHASE_NOISE_DEG) * rng.standard_normal((N, T)))
+    signal = signal * phase
+    noise = cn((N, T))
+    if parts is not None:
+        parts.update(echoes=echoes, direct=direct, echo=echo_sum, gain=10 ** (snr_db / 20.0) / np.sqrt(np.max(p)),
+                     phase=phase, noise=noise, powers=p, waves=s)
+    return signal + noise, snr_db
 
 
 def detection_threshold(gt_deg, cap_deg=10.0):

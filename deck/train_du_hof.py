@@ -9,7 +9,8 @@ Its forward pass prunes atoms and reads hard peaks, so it has no useful gradient
 trained with CMA-ES, one set for single sources and one for pairs. The search scores the rows the bench
 reports for DU-MFOCUSS on each scene type the bench scores (single; reuse15/25; multipath15/25), as the ratio
 of RMS GOSPA to MFOCUSS's on the same scenes: DU's own output ("raw", against MFOCUSS's own) and its deployed row
-("gated", eval_150.du_gate, against MFOCUSS + ML refine). It minimizes the mean ratio, plus the largest ratio's
+("gated", eval_150.du_deploy -- since 2026-11-23 the refinement with a prior; eval_150.du_gate before -- against
+MFOCUSS + ML refine). It minimizes the mean ratio, plus the largest ratio's
 excess over 1 (a type and row where it would lose to MFOCUSS). The always-refined row, which only the guard reads,
 is scored too and must not trail MFOCUSS + ML refine on validation, but is not optimized.
 Until 2026-11-22 the objective's second row was the always-refined one; the gate (tuned 2026-11-22) keeps DU's own
@@ -99,8 +100,8 @@ def _score(args):
     out = []
     for x, gt, kind in scenes:
         raw = du(x, len(gt), theta)
-        ref = E.ml_refine_count(x, raw, len(gt))
-        gated = E.du_gate(x, raw, ref, len(gt))[0]
+        ref = E.ml_refine_count(x, raw, len(gt), drop_edge=False)   # du_deploy's candidate: all M
+        gated = E.du_deploy(x, raw, ref, len(gt))[0]
         out.append((kind, *(gospa_sets(e, gt) for e in (raw, ref, gated))))
     return out
 

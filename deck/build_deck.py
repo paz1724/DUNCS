@@ -4849,7 +4849,7 @@ _TRADEOFF_ROWS = [   # (row title, colour, methods summarized, what the method I
     ("DoAFormer", THEMES["SubspaceNet"][1], ("DoAFormer",),
      "Gridless transformer set predictor; its own output, no ML polish."),
     ("DU-MFOCUSS", THEMES["DUNCS"][1], ("DU-MFOCUSS",),
-     "The MFOCUSS row unrolled, with a learned factor on its own \u03bb and p per layer; zero coefficients reproduce the MFOCUSS row exactly. It ends in MFOCUSS's ML refinement only where its sources do not look coherent: a gate on the waveform correlation."),
+     "The MFOCUSS row unrolled, with a learned factor on its own \u03bb and p per layer; zero coefficients reproduce the MFOCUSS row exactly. It ends in a MAP search near its own angles: the pair within 6° of them, its own pair or MFOCUSS's ML refinement, whichever fits best for its move."),
     ("DU-MFOCUSS-guarded", THEMES["DUNCS"][1], ("DU-MFOCUSS-guarded",),
      "Per-sample better-of(always-refined DU, MFOCUSS) by reconstruction residual: no ground truth needed. It predates DU's gate and does not use it."),
 ]
@@ -5030,7 +5030,7 @@ def _doa_correct_what(case):
         du_mf = max(abs(df(i, "DU_MFOCUSS") - df(i, "MFOCUSS")) for i in range(len(sc)))
         return [
             "SINGLE source at the green-dashed GT. Spectra: ML (beamscan) \u00b7 classical MUSIC \u00b7 MFOCUSS \u00b7 IAA \u00b7 SubspaceNet-MUSIC \u00b7 DU-MFOCUSS. DoAFormer is gridless, so it shows angle markers only.",
-            "EVERY marker is the estimate the tables score: Hof's ML; MUSIC, MFOCUSS, IAA and DU-MFOCUSS after the count-aware ML refinement; each other network's own forward(). The legend's DF error is the tables' one-to-one matched error, averaged over the sources (a missing source counts 90\u00b0).",
+            "EVERY marker is the estimate the tables score: Hof's ML; MUSIC, MFOCUSS and IAA after the count-aware ML refinement (a pair angle on the ±70° edge dropped); DU-MFOCUSS after its prior search; each other network's own forward(). The legend's DF error is the tables' one-to-one matched error, averaged over the sources (a missing source counts 90\u00b0).",
             f"In these two scenes the seven estimates spread over up to {spread:.2f}\u00b0 (DF {min(allv):.1f}\u2013{max(allv):.1f}\u00b0).",
             "READ THE WIDTH, NOT JUST THE PEAK: MUSIC and SubspaceNet-MUSIC are sharp because a noise-subspace null is sharp. ML is broad because it is beam-limited. MFOCUSS and DU-MFOCUSS are spikes: the atoms that survived pruning.",
             f"MFOCUSS's spike is Hof's surviving atom; its marker is that atom after the ML refinement. Table GOSPA: {_E150_CELLS[f'single|{_E150_C0}|MFOCUSS'][4]:.2f}\u00b0 against a {_E150_CELLS[f'single|{_E150_C0}|CRLB'][0]:.2f}\u00b0 CRLB.",
@@ -6212,6 +6212,9 @@ _E150_PRE_DUGATE = _E150.with_name("eval_150_pre_dugate.json")         # after t
 _DU_GATE = _E150.with_name("du_refine_gate.json")                      # deck/du_refine_gate.py: the gate's dev tuning
 _DU_GATE1 = _E150.with_name("du_refine_gate_pre_gate2.json")            # its first tuning (0.56, both angles)
 _E150_PRE_GATE2 = _E150.with_name("eval_150_pre_gate2.json")            # the bench under that first gate
+_DU_GATE_PRE_FIT = _E150.with_name("du_refine_gate_pre_fit.json")       # its second tuning (|rho| at the refined angles)
+_E150_PRE_MAPGATE = _E150.with_name("eval_150_pre_mapgate.json")        # the bench under that gate, before the MAP gate
+_E150_PRE_PRIOR = _E150.with_name("eval_150_pre_prior.json")            # the bench under the MAP gate, before the prior
 _DU_LOGS_PRE_HOFGRID = {d: Path(rf"C:/GitHub/DUNCS/data/weights/pre_hofgrid/du_hof_150MHz_{d}_log.json")
                         for d in ("synth", "datasim")}         # the 2026-11-19 DU, trained on the 0.2-deg refinement
 _DU_RETRAIN_REF = _E150.with_name("du_retrain_refcheck.json")   # the reference and verifier agents' verdicts
@@ -6353,6 +6356,13 @@ def add_du_retrain_slide():
         ])
 
 _GUI_CHECK = _E150.with_name("gui_check.json")      # the three-agent GUI check's rounds (gui-check skill)
+_CARD_CHARS_PER_LINE = 185                          # a journey card's 9.2-in body at 8.5 pt holds about this many
+_CARD_LINE_IN, _CARD_PAD_IN = 0.17, 0.12            # ... per line, plus its top and bottom padding [in]
+
+
+def _card_h(text, base):
+    """A journey card's height for a free-text body that grows over rounds: at least base."""
+    return max(base, _CARD_PAD_IN + _CARD_LINE_IN * -(-len(text) // _CARD_CHARS_PER_LINE))
 
 
 def add_gui_check_slide():
@@ -6363,6 +6373,8 @@ def add_gui_check_slide():
     g = _json.loads(_GUI_CHECK.read_text(encoding="utf-8"))
     r1, rl = g["rounds"][0], g["rounds"][-1]
     st = r1["by_status"]
+    fixed = (lambda t: t[:1].upper() + t[1:])("; ".join(g["fixed"])) + "."
+    found, still = " ".join(g["found_outside"]), " ".join(g["open"])
     rnd = lambda r: (f"Round {r['round']}: {r['verdict']}. {r['matched']:,} of {r['keys']:,} records matched, "
                      f"{r['mismatched']:,} mismatched, {r['one_sided']:,} one-sided; {r['rows']} table rows.")
     return _journey_slide(
@@ -6380,18 +6392,12 @@ def add_gui_check_slide():
              f"{r1['table_matched']:,} of {r1['table_values']:,} table values; {r1['published_differ']} published cell differed, "
              f"through {r1['published_differ_cause']}.",
              COL_WARN, 0.55),
-            ("③ Fixed in the GUI",
-             (lambda t: t[:1].upper() + t[1:])("; ".join(g["fixed"])) + ".",
-             THEMES["Results"][1], 0.62),
-            ("④ Found on the way",
-             " ".join(g["found_outside"]),
-             COL_WARN, 0.62),
+            ("③ Fixed in the GUI", fixed, THEMES["Results"][1], _card_h(fixed, 0.62)),
+            ("④ Found on the way", found, COL_WARN, _card_h(found, 0.62)),
             ("⑤ " + ("Round " + str(rl["round"]) + " — the fixed GUI" if len(g["rounds"]) > 1 else "Round 2 — pending"),
              rnd(rl) if len(g["rounds"]) > 1 else "[round 2 not run yet]",
              COL_OK if rl["verdict"] == "PASS" and len(g["rounds"]) > 1 else COL_WARN, 0.45),
-            ("⑥ Open — for a decision",
-             " ".join(g["open"]),
-             COL_SUB, 0.55),
+            ("⑥ Open — for a decision", still, COL_SUB, _card_h(still, 0.55)),
         ])
 
 def add_du_gate_slide():
@@ -6468,19 +6474,22 @@ def add_du_gate2_slide():
     title = "DU's gate re-tuned on four scene sets, and DU retrained against it"
     if not (_DU_GATE.exists() and _DU_GATE1.exists() and _E150_PRE_GATE2.exists()):
         return _journey_slide(title, "DUNCS", "[run du_refine_gate.py, train_du_hof.py, then eval_150.py --add-count]", [])
-    gt = _json.loads(_DU_GATE.read_text(encoding="utf-8"))
-    rows = _json.loads(_DU_GATE.with_name("du_refine_gate_rows.json").read_text(encoding="utf-8"))
+    # Pinned to its round (2026-11-23): its tuning and its bench, which the MAP gate's round replaced
+    tuned = _DU_GATE_PRE_FIT if _DU_GATE_PRE_FIT.exists() else _DU_GATE
+    run2 = _E150_PRE_MAPGATE if _E150_PRE_MAPGATE.exists() else None
+    gt = _json.loads(tuned.read_text(encoding="utf-8"))
+    rows = _json.loads(tuned.with_name(tuned.name.replace("du_refine_gate", "du_refine_gate_rows")).read_text(encoding="utf-8"))
     sig, pick, prev = gt["signals"], gt["picked"], gt["previous_gate"]
     thr0 = _json.loads(_E150_PRE_GATE2.read_text(encoding="utf-8"))["meta"].get("du_gate_coherence")
-    thr = _E150_META.get("du_gate_coherence")
+    thr = (_json.loads(run2.read_text(encoding="utf-8"))["meta"] if run2 else _E150_META).get("du_gate_coherence")
     cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
     scens = tuple(_E150_SOURCES)
     du, mf = "DU-MFOCUSS", "MFOCUSS"
-    pre, now = _run_cells(_E150_PRE_GATE2), _E150_CELLS
+    pre, now = _run_cells(_E150_PRE_GATE2), _run_cells(run2)
     g4 = lambda cells, s_, c_, m: cells[f"{s_}|{c_}|{m}"][4]
     vs_mf = lambda run=None: [_pair_word(s_, c_, du, mf, run) for s_ in scens for c_ in cols]
-    w0, w1 = vs_mf(_E150_PRE_GATE2), vs_mf()
-    vs_prev = [_run_word(s_, c_, du, _E150_PRE_GATE2) for s_ in scens for c_ in cols]
+    w0, w1 = vs_mf(_E150_PRE_GATE2), vs_mf(run2)
+    vs_prev = [_run_word(s_, c_, du, _E150_PRE_GATE2, run2) for s_ in scens for c_ in cols]
     lost = sorted({_SCEN_LAB[s_] for (s_, c_), w in zip([(a, b) for a in scens for b in cols], vs_prev) if w == "trails"})
     won = sorted({_SCEN_LAB[s_] for (s_, c_), w in zip([(a, b) for a in scens for b in cols], vs_prev) if w == "beats"})
     mean_pair = lambda cells, m: sum(g4(cells, s_, c_, m) for s_ in _E150_PAIRS for c_ in cols) / (len(_E150_PAIRS) * len(cols))
@@ -6547,6 +6556,474 @@ def add_du_gate2_slide():
               else "[the agents' du_gate2_refcheck.json]"),
              COL_OK, 0.5),
         ])
+
+
+_DU_MAPGATE_REF = _E150.with_name("du_mapgate_refcheck.json")   # the reference and verifier agents' verdicts on this round
+
+
+def add_du_gate3_slide():
+    """2026-11-23: DU's gate becomes a MAP choice between its own angles and the refined ones."""
+    import numpy as _np
+    from doa_scenes import gospa_sets
+    title = "DU's gate becomes a MAP choice: the fit gain must pay for the move"
+    # Pinned to its round (2026-11-23 evening): its bench is the one the prior refinement replaced
+    run3 = _E150_PRE_PRIOR if _E150_PRE_PRIOR.exists() else None
+    meta3 = _json.loads(run3.read_text(encoding="utf-8"))["meta"] if run3 else _E150_META
+    if not (_DU_GATE.exists() and _DU_GATE_PRE_FIT.exists() and _E150_PRE_MAPGATE.exists() and "du_gate" in meta3):
+        return _journey_slide(title, "DUNCS", "[run du_refine_gate.py, then eval_150.py --add-count]", [])
+    gt = _json.loads(_DU_GATE.read_text(encoding="utf-8"))
+    sig, pick, lim, auc = gt["signals"], gt["picked"], gt["map_limit"], gt["auc_own_better"]
+    gate, old = meta3["du_gate"], _E150_PRE_MAPGATE
+    thr = _json.loads(old.read_text(encoding="utf-8"))["meta"]["du_gate_coherence"]
+    cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
+    scens = tuple(_E150_SOURCES)
+    du, own, mf = "DU-MFOCUSS", "DU-MFOCUSS (raw)", "MFOCUSS"
+    pre, now = _run_cells(old), _run_cells(run3)
+    g4 = lambda cells, s_, c_, m: cells[f"{s_}|{c_}|{m}"][4]
+    multi = [s_ for s_ in _E150_PAIRS if s_.startswith("multipath")]
+    mp = [(s_, c_) for s_ in multi for c_ in cols]
+    above = lambda cells: sum(g4(cells, s_, c_, du) > g4(cells, s_, c_, own) for s_, c_ in mp)
+    mean = lambda cells, sc: sum(g4(cells, s_, c_, du) for s_ in sc for c_ in cols) / (len(sc) * len(cols))
+    # the multipath scenes the |rho| gate refined: DU's own output against the gate's, per scene, from its traces
+    tr = _np.load(old.with_name(old.stem + "_traces.npz"))
+    g_own, g_gate = [], []
+    for s_, c_ in mp:
+        k = f"{s_}__{c_.replace('→', '-to-')}____"
+        for e_own, e_gate, t in zip(tr[k + "est__" + own], tr[k + "est__" + du], tr[k + "az"]):
+            if not _np.array_equal(e_own, e_gate, equal_nan=True):
+                g_own.append(gospa_sets(e_own[_np.isfinite(e_own)], t))
+                g_gate.append(gospa_sets(e_gate[_np.isfinite(e_gate)], t))
+    g_own, g_gate = _np.array(g_own), _np.array(g_gate)
+    rms = lambda v: float(_np.sqrt(_np.mean(v ** 2)))
+    n_mp = len(mp) * len(tr[f"{mp[0][0]}__{mp[0][1].replace('→', '-to-')}____az"])
+    w0 = [_pair_word(s_, c_, du, mf, old) for s_ in scens for c_ in cols]
+    w1 = [_pair_word(s_, c_, du, mf, run3) for s_ in scens for c_ in cols]
+    vs_prev = [_run_word(s_, c_, du, old, run3) for s_ in scens for c_ in cols]
+    at = [(a, b) for a in scens for b in cols]
+    won = sorted({_SCEN_LAB[s_] for (s_, c_), w in zip(at, vs_prev) if w == "beats"})
+    lost = sorted({_SCEN_LAB[s_] for (s_, c_), w in zip(at, vs_prev) if w == "trails"})
+    ratios = sig[pick]["ratios"]
+    rng = lambda kind: _range_txt([v for k, v in ratios.items() if kind in k], "{:.2f}")
+    ref = _json.loads(_DU_MAPGATE_REF.read_text(encoding="utf-8")) if _DU_MAPGATE_REF.exists() else None
+    return _journey_slide(
+        title, "DUNCS",
+        f"The |ρ| > {thr:g} gate still left DU above its own output on multipath. Now DU keeps its own angles unless "
+        "the refinement's gain in fit pays for how far it moves them, as a MAP choice between the two.",
+        [
+            ("① Found — multipath still above DU's own output",
+             f"Under the |ρ| gate, DU's deployed row was above its own output in {above(pre)} of {len(mp)} multipath "
+             f"cells. On the {len(g_own):,} of {n_mp:,} multipath scenes it refined, GOSPA went {rms(g_own):.1f} → "
+             f"{rms(g_gate):.1f}° (RMS); the refinement was the worse one on "
+             f"{100 * _np.mean(g_gate > g_own):.0f} % of them.",
+             COL_WARN, 0.6),
+            ("② Cause — no single signal tells them apart",
+             f"The gate refined the multipath scenes whose refined angles looked incoherent, and there the refinement "
+             f"had mostly moved away. On the dev scenes no signal alone picks the scenes where DU's own output is the "
+             f"better: AUC {_range_txt(list(auc.values()), '{:.2f}')} (0.5 = chance) for |ρ| at either angle set, the "
+             "fit gain and the move.",
+             COL_WARN, 0.6),
+            ("③ Tried — the fit gain, alone or with |ρ|",
+             f"Same dev rule. Fit gain alone: mean ratio {sig['fit']['mean_ratio']:.3f}; with |ρ| at DU's own angles: "
+             f"{sig['coh_and_fit']['mean_ratio']:.3f}; the |ρ| gate: {sig['coh_ref']['mean_ratio']:.3f}. Neither "
+             "adopted.",
+             THEMES["DUNCS"][1], 0.45),
+            ("④ Rule — a MAP choice",
+             f"Keep DU's own angles iff move² > w(|ρ|)·N·T·ln(residual at DU's angles / at the refined ones); "
+             f"w = {gate['w_inc']:,.0f} deg² at |ρ| = 0, {gate['w_coh']:.2f} deg² at |ρ| = 1 (|ρ| at the refined "
+             f"angles). Dev mean ratio {sig['coh_ref']['mean_ratio']:.3f} → {sig[pick]['mean_ratio']:.3f}; multipath "
+             f"{rng('multipath')}, reuse {rng('reuse')}; no set trails. {gt['n_per_pairing']:,} scenes per pairing, "
+             "never the bench.",
+             THEMES["DUNCS"][1], 0.6),
+            ("⑤ Bench — against MFOCUSS and the |ρ| gate",
+             f"Against MFOCUSS + ML refine, {len(at)} cells: {_words_txt(w0)} → {_words_txt(w1)}. Against the |ρ| "
+             f"gate's run: {_words_txt(vs_prev)} (wins: {', '.join(won) or 'none'}; losses: {', '.join(lost) or 'none'}). "
+             f"Mean pair GOSPA {mean(pre, _E150_PAIRS):.2f} → {mean(now, _E150_PAIRS):.2f}°; multipath "
+             f"{mean(pre, multi):.2f} → {mean(now, multi):.2f}°. Above DU's own output in {above(now)} of {len(mp)} "
+             f"multipath cells (was {above(pre)}).",
+             _trend_col(w0, w1), 0.6),
+            ("⑥ Limit — a two-way choice tops out",
+             f"On the dev scenes, {lim['settings_at_or_below_both']} settings keep every type at or below both MFOCUSS + "
+             f"ML refine and DU's own output; the best worst ratio to DU's own output is "
+             f"{lim['min_worst_ratio_to_own']:.2f}. Closing the rest needs a refinement with a prior on DU's angles.",
+             COL_WARN, 0.5),
+            ("⑦ Checked — Hof's MATLAB, then a verifier",
+             (" ".join(ref["summary"] + ([ref["verifier"]] if ref.get("verifier") else [])) if ref
+              else "[the agents' du_mapgate_refcheck.json]"),
+             COL_OK, 0.66),
+        ])
+
+
+_DU_PRIOR = _E150.with_name("du_prior_refine.json")            # deck/du_prior_refine.py: the prior refinement's dev tuning
+_DU_PRIOR_REF = _E150.with_name("du_prior_refcheck.json")      # the reference and verifier agents' verdicts on this round
+
+
+def add_du_prior_slide():
+    """2026-11-23, evening: DU's deployed row becomes its refinement with a prior on its own angles."""
+    title = "DU's refinement with a prior: a MAP search near its own angles"
+    if not (_DU_PRIOR.exists() and _E150_PRE_PRIOR.exists() and "du_deploy" in _E150_META):
+        return _journey_slide(title, "DUNCS", "[run du_prior_refine.py, then eval_150.py --add-count]", [])
+    pr = _json.loads(_DU_PRIOR.read_text(encoding="utf-8"))
+    lim = _json.loads(_DU_GATE.read_text(encoding="utf-8"))["map_limit"]
+    dep, old = _E150_META["du_deploy"], _E150_PRE_PRIOR
+    key = pr["picked"]
+    pick, gate = pr["settings"][key], pr["map_gate"]
+    rho_key, win = key.split("|")
+    other = {k: v for k, v in pr["settings"].items() if not k.startswith(rho_key + "|") and v["qualifies"]}
+    best_other = min(v["mean_ratio"] for v in other.values()) if other else float("nan")
+    by_win = ", ".join(f"±{k.split('|')[1]}° {v['mean_ratio']:.3f}" for k, v in pr["settings"].items()
+                       if k.startswith(rho_key + "|") and v["qualifies"])
+    cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
+    scens = tuple(_E150_SOURCES)
+    du, own, mf = "DU-MFOCUSS", "DU-MFOCUSS (raw)", "MFOCUSS"
+    run = _E150_PRE_EDGE if _E150_PRE_EDGE.exists() else _E150     # this round's own run (before the edge drop)
+    pre, now = _run_cells(old), _run_cells(run)
+    g4 = lambda cells, s_, c_, m: cells[f"{s_}|{c_}|{m}"][4]
+    multi = [s_ for s_ in _E150_PAIRS if s_.startswith("multipath")]
+    mp = [(s_, c_) for s_ in multi for c_ in cols]
+    mean = lambda cells, sc: sum(g4(cells, s_, c_, du) for s_ in sc for c_ in cols) / (len(sc) * len(cols))
+    at = [(a, b) for a in scens for b in cols]
+    w0 = [_pair_word(s_, c_, du, mf, old) for s_, c_ in at]
+    w1 = [_pair_word(s_, c_, du, mf, run) for s_, c_ in at]
+    vs_prev = [_run_word(s_, c_, du, old, run) for s_, c_ in at]
+    o0 = [_pair_word(s_, c_, du, own, old) for s_, c_ in mp]
+    o1 = [_pair_word(s_, c_, du, own, run) for s_, c_ in mp]
+    lost = sorted({_SCEN_LAB[s_] for (s_, c_), w in zip(at, vs_prev) if w == "trails"})
+    still = [f"{_SCEN_LAB[s_]} {c_}" for (s_, c_), w in zip(mp, o1) if w == "trails"]
+    edge = min(pick["ratios"].items(), key=lambda kv: 1 - kv[1] if "single" not in kv[0] else 9)
+    rng = lambda kind: _range_txt([v for k, v in pick["ratios"].items() if kind in k], "{:.2f}")
+    ref = _json.loads(_DU_PRIOR_REF.read_text(encoding="utf-8")) if _DU_PRIOR_REF.exists() else None
+    return _journey_slide(
+        title, "DUNCS",
+        "The MAP gate chose between two answers, DU's own and its ML refinement. A search near DU's angles with a "
+        "prior can also land between them; the gate is its special case.",
+        [
+            ("① Limit — a two-way choice tops out",
+             f"On the dev scenes no MAP-gate setting keeps every type at or below both MFOCUSS + ML refine and DU's own "
+             f"output; the best worst ratio to DU's own output is {lim['min_worst_ratio_to_own']:.2f}.",
+             COL_WARN, 0.45),
+            ("② Rule — a MAP search near DU's angles",
+             f"θ = argmin w(|ρ|)·N·T·ln tr[P⊥(θ)R] + Σ(θ − θ_DU)² over the pairs of Hof's 0.1° grid within "
+             f"±{dep['win_deg']:g}° of DU's angles ({_E150_META['ml_min_peak_sep_deg']:g}° apart), DU's own pair and its ML "
+             f"refinement. w = "
+             f"{dep['w_inc']:,.0f} deg² at |ρ| = 0, {dep['w_coh']:g} deg² at |ρ| = 1 (|ρ| at the refined angles). A "
+             "prior of width σ and a weight β enter only as w = 2σ²β.",
+             THEMES["DUNCS"][1], 0.6),
+            ("③ Tuned — the same dev scenes and rule",
+             f"Mean ratio to MFOCUSS + ML refine: MAP gate {gate['mean_ratio']:.3f} → {pick['mean_ratio']:.3f}; by "
+             f"window {by_win}; |ρ| at DU's own angles at best {best_other:.3f}. Multipath {rng('multipath')}, reuse "
+             f"{rng('reuse')}; no set trails. Worst ratio to DU's own output {gate['worst_ratio_to_own']:.2f} → "
+             f"{pick['worst_ratio_to_own']:.2f}. At the rule's edge: {edge[0].replace('->', '→').replace('|', ' ')} "
+             f"{edge[1]:.4f} ({'a tie' if pick['words'][edge[0]] == 'ties' else pick['words'][edge[0]]}).",
+             THEMES["DUNCS"][1], 0.65),
+            ("④ Bench — against MFOCUSS and the MAP gate",
+             f"Against MFOCUSS + ML refine, {len(at)} cells: {_words_txt(w0)} → {_words_txt(w1)}. Against the MAP "
+             f"gate's run: {_words_txt(vs_prev)} (losses: {', '.join(lost) or 'none'}). Mean pair GOSPA "
+             f"{mean(pre, _E150_PAIRS):.2f} → {mean(now, _E150_PAIRS):.2f}°; multipath {mean(pre, multi):.2f} → "
+             f"{mean(now, multi):.2f}°.",
+             _trend_col(w0, w1), 0.5),
+            (f"⑤ Remaining — DU's own output on {len(still)} cells",
+             f"Against DU's own output on the {len(mp)} multipath cells: {_words_txt(o0)} → {_words_txt(o1)}. Still "
+             f"trailing: {', '.join(still) or 'none'}.",
+             COL_WARN if still else COL_OK, 0.45),
+            ("⑥ Checked — Hof's MATLAB, then a verifier",
+             (" ".join(ref["summary"] + ([ref["verifier"]] if ref.get("verifier") else [])) if ref
+              else "[the agents' du_prior_refcheck.json]"),
+             COL_OK, 0.66),
+        ])
+
+_E150_PRE_EDGE = _E150.with_name("eval_150_pre_edge.json")      # the bench under the prior refinement, before the edge drop
+_EDGE_CHECK = {v: _E150.with_name(f"refine_edge_check_{v}.json") for v in ("interior", "monotone", "drop_edge")}
+_EDGE_REF = _E150.with_name("refine_edge_refcheck.json")         # the reference and verifier agents' verdicts on it
+_EDGE_ROWS = ("MUSIC (classical)", "MFOCUSS", "IAA")             # the rows that report the refinement itself
+_EDGE_KEEP = _E150.with_name("refine_edge_keep.json")            # deck/refine_edge_keep.py: keep or drop, on dev
+_EDGE_KEEP_NPZ = _E150.with_name("refine_edge_keep_scenes.npz")  # ... its per-scene record of the edge cases
+
+
+_EDGE_KEEP_DP = 3          # decimals of a printed keep threshold, rounded UP: a threshold sits on a data value, and
+                           # rounding down would let the printed rule keep that tied case
+
+
+def _edge_keep_rule(key):
+    """A refine_edge_keep.py rule key ("kind|window|threshold") in words; the rule is strict (power above t)."""
+    import math
+    kind, w, t = key.split("|")
+    up = lambda: f"{math.ceil(float(t) * 10 ** _EDGE_KEEP_DP) / 10 ** _EDGE_KEEP_DP:.{_EDGE_KEEP_DP}f}"
+    return {"move": lambda: f"move to an interior peak within {w}°",
+            "trR": lambda: f"keep if its power > {up()}× tr R",
+            "part": lambda: f"keep if its power > {up()}× the partner's",
+            "move_or_trR": lambda: f"move within {w}°, else keep if power > {up()}× tr R",
+            "keep": lambda: "keep every edge angle"}[kind]()
+
+
+def _edge_keep_txt():
+    """Card text for the keep-or-drop test (deck/refine_edge_keep.py): the rule picked on the tuning seeds and its
+    held-out words, the perfect rule's ceiling, and the keep rule (edge power over the partner's, chosen on the tuning
+    seeds) that brings back the most detections net of false angles without trailing there."""
+    import numpy as _np
+    k = _json.loads(_EDGE_KEEP.read_text(encoding="utf-8"))
+    z = _np.load(_EDGE_KEEP_NPZ)
+    ed = [_json.loads(x) for x in z["rows"]]
+    g_pair = _np.array([r["g_drop"] for r in map(_json.loads, z["all"]) if r["M"] >= 2])
+    real, helps = (_np.array([e[f] for e in ed]) for f in ("real", "helps"))
+    gk, gd, d_src, s_part = (_np.array([e[f] for e in ed]) for f in ("g_keep", "g_drop", "d_src", "s_part"))
+    tune = _np.array([e["seed"] in k["tune_seeds"] for e in ed])
+    gain = float(_np.sum(_np.maximum(gd ** 2 - gk ** 2, 0)))           # keep exactly where keeping helps
+    pct = 100 * gain / float(_np.sum(g_pair ** 2))
+    no_trail = lambda v: not v["trails"] and not v["trails_each"]
+    net = lambda t, m: int((s_part[m & real] > t).sum()) - int((s_part[m & ~real] > t).sum())
+    distinct = len({(e["seed"], e["pairing"], e["kind"], e["a"], tuple(e["part"]), e["s_part"]) for e in ed})
+    opt = max((key for key, v in k["rules"].items() if key.startswith("part|") and no_trail(v["tune"])),
+              key=lambda key: net(float(key.split("|")[2]), tune), default=None)
+    words = lambda v: f"beats {v['beats']}, trails {v['trails']} of {v['cells']} cells"
+    if k["picked"]:
+        pv = k["rules"][k["picked"]]
+        pick = (f"Best tuned rule: {_edge_keep_rule(k['picked'])}. Held out it {words(pv['held'])}.")
+    else:
+        pick = "No rule beats the drop on the tuning seeds without trailing somewhere."
+    if opt:
+        t, ov = float(opt.split("|")[2]), k["rules"][opt]
+        kept = s_part > t
+        costly = kept & real & ~helps
+        det = (f"To keep detections: {_edge_keep_rule(opt)}. Tune: {words(ov['tune'])}; held: {words(ov['held'])}. "
+               f"It brings back {int((kept & real).sum())} of {int(real.sum())} detections, but {int(costly.sum())} "
+               f"sit {d_src[costly].min():.1f}–{k['near_deg']:g}° off and cost GOSPA. "
+               f"{int((kept & ~real).sum())} of {int((~real).sum())} false angles return.")
+    else:
+        det = "No keep-by-power rule avoids trailing on the tuning seeds."
+    return (f"{k['edge_cases']} dev edge cases, {distinct} distinct (rows often share one); "
+            f"{k['edge_cases_near_source']} of the {k['edge_cases']} lie within c = {k['near_deg']:g}° of a source. "
+            f"Rules tuned on seeds {'/'.join(map(str, k['tune_seeds']))}, checked on the rest. {pick} "
+            f"Keeping helps in only {int(helps.sum())} cases, all within {d_src[helps].max():.1f}° of a source "
+            f"(break-even c/√2 = {k['near_deg'] / _np.sqrt(2):.1f}°). A perfect rule gains {gain / len(g_pair):.2f} deg² "
+            f"of mean GOSPA² ({pct:.1f}%). {det}")
+_EDGE_NEAR_DEG, _EDGE_SRC_DEG = 10.0, 55.0    # as deck/refine_edge_check.py: an edge angle this near a source beyond 55 deg
+
+
+def _edge_counts(run, row, cone):
+    """(pair angles on the cone edge, those far from every source, far ones on ML-2D's same edge, pair scenes)."""
+    import numpy as _np
+    tr = _np.load(run.with_name(run.stem + "_traces.npz"))
+    n = far = shared = scenes = 0
+    for sc in _E150_PAIRS:
+        for col in _json.loads(run.read_text(encoding="utf-8"))["columns"]:
+            k = f"{sc}__{col.replace('→', '-to-')}____"
+            for e, gt, m2 in zip(tr[k + "est__" + row], tr[k + "az"], tr[k + "est__ML-2D (joint)"]):
+                e, gt = e[_np.isfinite(e)], _np.atleast_1d(gt)
+                scenes += 1
+                for a in e[_np.isclose(_np.abs(e), cone)]:
+                    n += 1
+                    if not _np.any((_np.abs(gt) > _EDGE_SRC_DEG) & (_np.abs(gt - a) < _EDGE_NEAR_DEG)):
+                        far += 1
+                        shared += bool(_np.any(_np.isclose(m2, a)))
+    return n, far, shared, scenes
+
+
+def _edge_cost(old, new, row, cone):
+    """Over the pair scenes where a row dropped an edge angle: (dropped angles within _EDGE_NEAR_DEG of a source,
+    scenes whose GOSPA rose, scenes whose GOSPA fell, the widest truth)."""
+    import numpy as _np
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    from doa_scenes import gospa_sets
+    t0, t1 = (_np.load(r.with_name(r.stem + "_traces.npz")) for r in (old, new))
+    near = up = down = 0
+    for sc in _E150_PAIRS:
+        for col in _json.loads(new.read_text(encoding="utf-8"))["columns"]:
+            k = f"{sc}__{col.replace('→', '-to-')}____"
+            for e0, e1, gt in zip(t0[k + "est__" + row], t1[k + "est__" + row], t1[k + "az"]):
+                e0, e1, gt = e0[_np.isfinite(e0)], e1[_np.isfinite(e1)], _np.atleast_1d(gt)
+                if len(e0) == len(e1):
+                    continue
+                near += sum(bool(_np.min(_np.abs(gt - a)) < _EDGE_NEAR_DEG) for a in e0[_np.isclose(_np.abs(e0), cone)])
+                d = gospa_sets(e1, gt) - gospa_sets(e0, gt)
+                up, down = up + (d > 0), down + (d < 0)
+    return near, up, down
+
+
+def add_refine_edge_slide():
+    """2026-11-23, night: a pair angle the count-aware ML refinement leaves on the cone edge is not reported."""
+    title = "The ML refinement's cone-edge angles — dropped as a miss"
+    if not (_E150_PRE_EDGE.exists() and all(p.exists() for p in _EDGE_CHECK.values())
+            and _E150_META.get("refine_drop_edge", {}).get("on")):
+        return _journey_slide(title, "Results", "[run deck/refine_edge_check.py, then eval_150.py --add-count]", [])
+    import numpy as _np
+    cone = _E150_META["refine_drop_edge"]["cone_edge_deg"]
+    lab = _E150_META.get("labels", {})
+    shown = lambda m: lab.get(m, m)
+    old = _E150_PRE_EDGE
+    before = {m: _edge_counts(old, m, cone) for m in _EDGE_ROWS}
+    after = {m: _edge_counts(_E150, m, cone) for m in _EDGE_ROWS}
+    tr_old = _np.load(old.with_name(old.stem + "_traces.npz"))
+    tr_new = _np.load(_E150.with_name(_E150.stem + "_traces.npz"))
+    widest = max(float(_np.nanmax(_np.abs(tr_old[k]))) for k in tr_old.files if k.endswith("____az"))
+    chk = {v: _json.loads(p.read_text(encoding="utf-8")) for v, p in _EDGE_CHECK.items()}
+    rows_chk = ("MUSIC", "MFOCUSS", "IAA")
+    # The dev generator draws a pairing's scenes from its test domain only: Synth->Sim and Sim->Sim share scenes,
+    # so for these untrained rows the two cells are one. Each distinct scene set counts once.
+    keys = list(chk["drop_edge"]["rows"]["MUSIC"]["words"])
+    distinct = [k for k in keys if not k.startswith("Synth->Sim|")]
+    pair_keys = [k for k in distinct if "single" not in k]
+    n_dev = chk["drop_edge"]["n_per_pairing"] * len({k.split("|")[0].split("->")[1] for k in keys})
+    seeds = chk["drop_edge"]["dev_seeds"]
+    ratio = lambda v: _range_txt([float(_np.mean([chk[v]["rows"][m]["ratio"][k] for k in pair_keys]))
+                                  for m in rows_chk], "{:.3f}")
+    count = lambda v, m, w: sum(chk[v]["rows"][m]["words"][k] == w for k in pair_keys)
+    trails_int = sum(count("interior", m, "trails") for m in rows_chk)
+    mono_moved = sum(count("monotone", m, "beats") + count("monotone", m, "trails") for m in rows_chk)
+    drop_beats = _range_txt([count("drop_edge", m, "beats") for m in rows_chk], "{}")
+    drop_trails = sum(sum(chk["drop_edge"]["rows"][m]["words"][k] == "trails" for k in distinct)
+                      + len(chk["drop_edge"]["rows"][m]["trails_each"]) for m in rows_chk)
+    cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
+    at = [(a, b) for a in _E150_SOURCES for b in cols]
+    words = {m: [_run_word(s_, c_, m, old) for s_, c_ in at] for m in _EDGE_ROWS}
+    du_ident = all(_np.array_equal(tr_old[k], tr_new[k], equal_nan=True)
+                   for k in tr_old.files if k.endswith("est__DU-MFOCUSS"))
+    pre, now = _run_cells(old), _E150_CELLS
+    mean = lambda cells, m: float(_np.mean([cells[f"{s_}|{c_}|{m}"][4] for s_ in _E150_PAIRS for c_ in cols]))
+    bench = "; ".join(f"{shown(m)}: {_words_txt(words[m])}, pairs {mean(pre, m):.2f} → {mean(now, m):.2f}°"
+                      for m in _EDGE_ROWS)
+    ref = _json.loads(_EDGE_REF.read_text(encoding="utf-8")) if _EDGE_REF.exists() else None
+    keep = _edge_keep_txt() if _EDGE_KEEP.exists() and _EDGE_KEEP_NPZ.exists() else "[run deck/refine_edge_keep.py]"
+    rng = lambda i: _range_txt([before[m][i] for m in _EDGE_ROWS], "{}")
+    cost = {m: _edge_cost(old, _E150, m, cone) for m in _EDGE_ROWS}
+    # cell layout index 2: RMS over all sources, a miss counted as a 90-deg error (meta.cell_layout "rms_all")
+    rms_all = lambda cells: float(_np.mean([cells[f"{s_}|{c_}|{m}"][_E150_META["cell_layout"].index("rms_all")]
+                                            for m in _EDGE_ROWS for s_ in _E150_PAIRS for c_ in cols]))
+    return _journey_slide(
+        title, "Results",
+        f"The refinement put some pair angles on the ±{cone:g}° edge of its search, far from every source. The ML "
+        "criterion itself picks them, so the fix reports a miss there instead.",
+        [
+            (f"① Symptom — angles on the ±{cone:g}° edge",
+             f"Each of the three + ML refine rows put an angle on the edge in {rng(0)} of the bench's "
+             f"{before[_EDGE_ROWS[0]][3]:,} pair scenes; {rng(1)} of them lay more than {_EDGE_NEAR_DEG:g}° from every "
+             f"source. The widest bench source lies at {widest:.1f}°.",
+             COL_WARN, 0.45),
+            ("② Cause — the ML criterion, not a step",
+             f"In {rng(2)} of those far cases ML-2D's exhaustive search puts an angle on the same edge: the criterion "
+             "still rises past the cone. No refinement step removes such an angle without leaving ML.",
+             COL_WARN, 0.45),
+            (f"③ Tried on {n_dev:,} dev scenes",
+             f"Seeds {seeds[0]}–{seeds[-1]}, never the bench. Interior peaks only, as Hof's findpeaks: pair GOSPA ratio "
+             f"{ratio('interior')}, {trails_int} of {len(pair_keys) * len(rows_chk)} pair cells trailed; rejected. A spacing jump only if it keeps the fit: "
+             f"{'every cell tied' if mono_moved == 0 else f'{mono_moved} cells moved'}, ratio {ratio('monotone')}; "
+             "no gain.",
+             COL_SUB, 0.5),
+            ("④ Fix — drop it, report a miss",
+             "A pair angle the refinement leaves on the edge is not reported, so a row may return fewer than M. "
+             f"GOSPA charges a miss c²/2, an angle far from its source c². Dev: ratio {ratio('drop_edge')}; beats in "
+             f"{drop_beats} of {len(pair_keys)} pair cells per row; {drop_trails} trailing cells or seed sets. DU's prior search still "
+             "gets all M angles as its candidate.",
+             COL_OK, 0.6),
+            ("⑤ Bench — each refined row against its last run",
+             f"{bench}. Edge angles now {sum(after[m][0] for m in _EDGE_ROWS)}. DU-MFOCUSS + prior refine: "
+             f"{'identical estimates' if du_ident else 'changed'}.",
+             COL_OK if all(w.count("trails") == 0 for w in words.values()) else COL_WARN, 0.6),
+            ("⑥ Cost — what the drop gives up",
+             f"Per row, {_range_txt([c[0] for c in cost.values()], '{}')} dropped angles lay within "
+             f"{_EDGE_NEAR_DEG:g}° of a source: Hof's score loses those detections. GOSPA still fell in "
+             f"{_range_txt([c[2] for c in cost.values()], '{}')} changed scenes and rose in "
+             f"{_range_txt([c[1] for c in cost.values()], '{}')}. Scores that count a miss as 90° rise: RMS over all "
+             f"sources {rms_all(pre):.1f} → {rms_all(now):.1f}°. No bench source lies beyond ±{widest:.0f}°, so sources "
+             f"between there and ±{cone:g}° are untested.",
+             COL_WARN, 0.5),
+            ("⑦ Checked — Hof's MATLAB, then a verifier",
+             (" ".join(ref["summary"] + ([ref["verifier"]] if ref.get("verifier") else [])) if ref
+              else "[the agents' refine_edge_refcheck.json]"),
+             COL_OK, 0.66),
+            ("⑧ Tested after — keep it instead?", keep, COL_SUB, _card_h(keep, 0.6)),
+        ])
+
+
+_E150_PRE_ECHO = _E150.with_name("eval_150_pre_echo.json")       # the bench before the echo factor (2026-11-24)
+_DU_OWN = _E150.with_name("du_prior_refine_own.json")             # deck/du_prior_refine_own.py: the re-tune against DU's own
+_DU_ECHO = _E150.with_name("du_echo_rule.json")                   # deck/du_echo_rule.py: the echo signal's rules, the adopted
+_DU_ECHO_REF = _E150.with_name("du_echo_refcheck.json")           # the verifier's verdicts on this round
+
+
+def add_du_echo_slide():
+    """2026-11-24: the user, on the GUI's multipath >= 15 Sim->Sim table: "du mfocuss is better without the refine"."""
+    title = "DU's prior refine vs DU's own output — an echo signal"
+    if not (_E150_PRE_ECHO.exists() and _DU_OWN.exists() and _DU_ECHO.exists() and "echo_gap" in _E150_META["du_deploy"]):
+        return _journey_slide(title, "DUNCS", "[run du_prior_refine_own.py, du_echo_signal.py, du_echo_rule.py, then "
+                              "eval_150.py --add-count]", [])
+    own_j, ech = _json.loads(_DU_OWN.read_text(encoding="utf-8")), _json.loads(_DU_ECHO.read_text(encoding="utf-8"))
+    ad, dep = ech["adopted"], _E150_META["du_deploy"]
+    cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
+    du, own, mf = "DU-MFOCUSS", "DU-MFOCUSS (raw)", "MFOCUSS"
+    old = _E150_PRE_ECHO
+    pre, now = _run_cells(old), _E150_CELLS
+    g4 = lambda cells, s_, c_, m: cells[f"{s_}|{c_}|{m}"][4]
+    multi = [s_ for s_ in _E150_PAIRS if s_.startswith("multipath")]
+    mp = [(s_, c_) for s_ in multi for c_ in cols]
+    at = [(a, b) for a in _E150_SOURCES for b in cols]
+    o0 = [_pair_word(s_, c_, du, own, old) for s_, c_ in mp]
+    o1 = [_pair_word(s_, c_, du, own) for s_, c_ in mp]
+    vs_prev = [_run_word(s_, c_, du, old) for s_, c_ in at]
+    w_mf = [_pair_word(s_, c_, du, mf) for s_, c_ in at]
+    trail0 = [(s_, c_) for (s_, c_), w in zip(mp, o0) if w == "trails"]
+    above = lambda cells: [(s_, c_) for s_, c_ in mp if g4(cells, s_, c_, du) > g4(cells, s_, c_, own)]   # RMS only
+    still = [(s_, c_) for (s_, c_), w in zip(mp, o1) if w == "trails"]
+    lab = lambda s_, c_: f"{_SCEN_LAB[s_]} {c_}"
+    nums = lambda cells, lst: "; ".join(f"{lab(s_, c_)} {g4(cells, s_, c_, du):.2f} vs {g4(cells, s_, c_, own):.2f}°"
+                                        for s_, c_ in lst)
+    worse = sorted({lab(s_, c_) for (s_, c_), w in zip(at, vs_prev) if w == "trails"})
+    better = sorted({lab(s_, c_) for (s_, c_), w in zip(at, vs_prev) if w == "beats"})
+    n_q = sum(v.get("qualifies", False) for v in own_j["settings"].values())
+    cur_own = own_j["current"]["ratios_own"]
+    w_cur = max(cur_own.values())
+    w_new = max(ad["ratios_own"].values())
+    t_cur = sum(v > 1 for v in ad["deployed_ratios_own"].values())
+    t_new = [k for k, v in ad["words_own"].items() if v == "trails"]
+    med = ad["s_gap_median"]
+    dsim = [v for k, v in med.items() if not k.startswith("Synth->Synth")]
+    synth = [v for k, v in med.items() if k.startswith("Synth->Synth")]
+    fire_d = [v for k, v in ad["fires"].items() if not k.startswith("Synth->Synth")]
+    fire_s = [v for k, v in ad["fires"].items() if k.startswith("Synth->Synth")]
+    ref = _json.loads(_DU_ECHO_REF.read_text(encoding="utf-8")) if _DU_ECHO_REF.exists() else None
+    return _journey_slide(
+        title, "DUNCS",
+        "The user: “du mfocuss is better without the refine”. On DataSim multipath the ML fit is biased, and the prior "
+        "search followed it. A signal for echoes now strengthens the prior there.",
+        [
+            ("① Symptom — trails DU's own output",
+             f"On the bench, DU + prior refine sat above DU's own output in {len(above(pre))} of {len(mp)} multipath cells, "
+             f"{len(trail0)} of them by the bootstrap: {nums(pre, above(pre))}. It helped on reuse and synthetic multipath.",
+             COL_WARN, 0.5),
+            ("② Cause — a drift looks incoherent",
+             "Where the refinement drifts, the waveforms at the drifted angles look incoherent, so w(|ρ| at the refined "
+             "angles) trusts the fit; on DataSim the grid moves help as often as they hurt. The 11-23 tuning checked "
+             f"only MFOCUSS + ML refine: its pick sat {w_cur:.2f}× above DU's own output on dev.",
+             COL_WARN, 0.5),
+            ("③ Re-tuned on dev — no setting avoids both",
+             f"Against DU's own output and MFOCUSS + ML refine at once, {n_q} of {len(own_j['settings'])} rho / window "
+             f"choices (every w) keep every dev type at or below both ({own_j['n_per_pairing']:,} scenes per pairing).",
+             COL_WARN, 0.4),
+            ("④ Signal — echoes leave power outside M sources",
+             f"R̂'s eigenvalue M+1 over the mean of the rest: median {_range_txt(dsim, '{:.1f}')} on DataSim pairs, "
+             f"{_range_txt(synth, '{:.1f}')} on synthetic ones. Above {dep['echo_gap']:g} it fires on "
+             f"{_range_txt([100 * v for v in fire_d], '{:.0f}')} % of DataSim pairs and "
+             f"{_range_txt([100 * v for v in fire_s], '{:.0f}')} % of synthetic ones.",
+             THEMES["DUNCS"][1], 0.5),
+            ("⑤ Rule — a stronger prior where echoes show",
+             f"There w × {dep['echo_w']:.3f}. Dev: mean ratio to MFOCUSS + ML refine {ad['deployed_mean_ratio']:.3f} → "
+             f"{ad['mean_ratio']:.3f}, none above it, no set trailing; worst ratio to DU's own output {w_cur:.2f} → "
+             f"{w_new:.2f} (types above it {t_cur} → {len(t_new)}).",
+             COL_OK, 0.45),
+            ("⑥ Bench — against the last run and DU's own",
+             f"Against the last run: {_words_txt(vs_prev)} (better: {', '.join(better) or 'none'}; worse: "
+             f"{', '.join(worse) or 'none'}). Against MFOCUSS + ML refine: {_words_txt(w_mf)}. Multipath cells above DU's "
+             f"own output: {len(above(pre))} → {len(above(now))} (by the bootstrap {_words_txt(o0)} → {_words_txt(o1)}).",
+             _trend_col(o0, o1), 0.55),
+            (f"⑦ Remaining — {len(still)} cells still above DU's own",
+             f"{nums(now, still) or 'none'}. Most of their loss sits on scenes whose echoes 8 snapshots cannot show.",
+             COL_WARN if still else COL_OK, 0.45),
+            ("⑧ Checked — a verifier",
+             (" ".join(ref["summary"]) if ref else "[the verifier's du_echo_refcheck.json]"),
+             COL_OK, 0.55),
+        ])
+
 
 _BATCH_ORDER = _E150.with_name("batch_order.json")              # written by deck/batch_order_check.py
 _E150_GROUPED = _E150.with_name("eval_150_hofgen_grouped.json")  # Hof scenes, models trained in count blocks
@@ -8384,6 +8861,10 @@ def main():
         ("GUI check — expected vs shown, judged by a third agent", add_gui_check_slide),
         ("DU-MFOCUSS refines only where its sources do not look coherent", add_du_gate_slide),
         ("DU's gate re-tuned on four scene sets, and DU retrained against it", add_du_gate2_slide),
+        ("DU's gate becomes a MAP choice: the fit gain must pay for the move", add_du_gate3_slide),
+        ("DU's refinement with a prior: a MAP search near its own angles", add_du_prior_slide),
+        ("The ML refinement's cone-edge angles — dropped as a miss", add_refine_edge_slide),
+        ("DU's prior refine vs DU's own output — an echo signal", add_du_echo_slide),
         ("Training order — single and pair batches, interleaved", add_batch_order_slide),
         ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
         ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -8593,6 +9074,10 @@ def main():
             ("GUI check — expected vs shown, judged by a third agent", add_gui_check_slide),
             ("DU-MFOCUSS refines only where its sources do not look coherent", add_du_gate_slide),
         ("DU's gate re-tuned on four scene sets, and DU retrained against it", add_du_gate2_slide),
+        ("DU's gate becomes a MAP choice: the fit gain must pay for the move", add_du_gate3_slide),
+        ("DU's refinement with a prior: a MAP search near its own angles", add_du_prior_slide),
+        ("The ML refinement's cone-edge angles — dropped as a miss", add_refine_edge_slide),
+        ("DU's prior refine vs DU's own output — an echo signal", add_du_echo_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -8712,6 +9197,10 @@ def main():
             ("GUI check — expected vs shown, judged by a third agent", add_gui_check_slide),
             ("DU-MFOCUSS refines only where its sources do not look coherent", add_du_gate_slide),
         ("DU's gate re-tuned on four scene sets, and DU retrained against it", add_du_gate2_slide),
+        ("DU's gate becomes a MAP choice: the fit gain must pay for the move", add_du_gate3_slide),
+        ("DU's refinement with a prior: a MAP search near its own angles", add_du_prior_slide),
+        ("The ML refinement's cone-edge angles — dropped as a miss", add_refine_edge_slide),
+        ("DU's prior refine vs DU's own output — an echo signal", add_du_echo_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
