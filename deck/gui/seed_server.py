@@ -7,6 +7,8 @@ bench can then be traced to the spectrum it was read from, and checked against t
 
     python deck/gui/seed_server.py            serve the bench and /api/seed on http://localhost:8765
                                               (on the GPU; it restarts itself if a GPU reset kills it)
+                                              also /api/refine (one seed's ML refinements) and /api/ingredients
+                                              (what makes a seed hard: one ingredient redrawn many times)
     python deck/gui/seed_server.py --verify   rerun seeds headless and compare with the stored traces
 """
 import os, sys, json, time, argparse, subprocess, threading, socket
@@ -41,6 +43,9 @@ SHORT_NOTE = ("returned {n} of {M} angles: its spectrum has fewer separated peak
               "so the missing source is a miss, not a fabricated estimate")
 OUTSIDE_NOTE = ("returned {n} of {M} angles: its strongest value sits at {a:.1f}°, outside the ±{c:.0f}° cone "
                 "the peaks are read in, so the missing source is a miss")
+EDGE_SKIP_NOTE = ("returned no angle: Hof skips this scene (sAlg.bSkipifEdgeML, Determine_skip_DOA): the beamscan's "
+                  "maximum sits on the dictionary's end atom, {a:.1f}°, so no DF runs and {miss}")   # GUI check round 22
+
 FILTERED_NOTE = ("returned {n} of {M} angles: its spectrum holds {k} peaks at least {d:g}° apart in the cone, "
                  "and the readout's weak-peak filter dropped the weaker")
 EDGE_DROP_NOTE = ("returned {n} of {M} angles: the ML refinement left {k} on the ±{c:g}° cone edge, where the "
@@ -63,6 +68,9 @@ REFINE_OFF_NOTE = "refine_deg = 0: the same as {base}"
 COUNT_REFINE_NOTE = ("ML-refined from {base}'s {k} peak{s} (joint ML by alternating projection: each angle climbs its "
                      "own lobe in turn, and can end far from its seed{added}); the curve is the spectrum those peaks "
                      "came from, so |est − peak| is how far the refinement moved")
+COUNT_REFINE_NONE_NOTE = ("ML-refined from no start: {base} returned no angle, so the projection added {all_m} (joint ML "
+                          "by alternating projection); no estimate has a start, so Nearest peak and |est − peak| "
+                          "show —")                     # GUI check round 22, row 12
 LITE_NOTE = ("MAP of the network's own estimate (the prior) and the ML likelihood; the curve is that likelihood, "
              "so |est − peak| is how far the prior holds the estimate off the likelihood's peak, not a move")
 PRIOR_TAIL = ("|rho| {f} at the refined angles, w = {w} deg²{echo}; cost w·N·T·ln tr[P⊥R] + move² over the pairs within "
@@ -100,7 +108,7 @@ def gap_txt(g):
 
 def prior_note(tmpl, ev):
     """A note on DU's deployed row from eval_150.du_deploy's evidence."""
-    echo = ("" if "echo_gap" not in ev else
+    echo = ("" if "echo_gap" not in ev or not getattr(E, "DU_ECHO_RULE", True) else       # the rule is off since 11-30
             (ECHO_ON if ev["echo"] else ECHO_OFF).format(g=gap_txt(ev["echo_gap"]), t=E.DU_ECHO_GAP, k=E.DU_ECHO_W))
     return tmpl.format(mv=f"{ev['move']:.{GATE_DECIMALS}f}", g=sig_txt(ev["gain"]),
                        rmv=f"{ev['refined_move']:.{GATE_DECIMALS}f}", rg=sig_txt(ev["refined_gain"]),
@@ -227,7 +235,9 @@ if ARGS.need_gpu and E.device.type != "cuda":
     print("[seed-runner] no usable GPU", flush=True)
     sys.exit(GPU_WAIT_EXIT)
 from deck.doa_scenes import score_scene, gospa_sets, SNR_REF_ELEMENT, UNMATCHED_ERR_DEG, detection_threshold
-from src.methods_pack.hof_doa import matlab_findpeaks
+import deck.doa_scenes as D
+from statistics import NormalDist
+from src.methods_pack.hof_doa import matlab_findpeaks, bf_spectrum
 
 COLS = {c[0].replace("→", "-to-"): c for c in E.COLUMNS}      # bench name -> eval column
 PEAK_SEP_DEG = E.HOF["music"].min_dist   # Hof's MinPeakDistance: the separation the readouts demand
@@ -357,6 +367,21 @@ def start_move(x, seeds, M):
     return float(np.max(np.abs(th[:len(b)] - b)))
 
 
+def all_of(M):
+    """'it', 'both' or 'all M': every one of M sources, in words."""
+    return "it" if M == 1 else "both" if M == 2 else f"all {M}"
+
+
+def hof_skip_atom(x):
+    """The end atom's angle when Hof's Determine_skip_DOA (bSkipifEdgeML) skips this scene, else None: the beamscan
+    maximum on the dictionary's first or last atom, as HofDOA._skip_edge_ml decides (without its side effects)."""
+    h = E.HOF["mfocuss"]
+    if not h.skip_if_edge_ml:
+        return None
+    i = int(np.argmax(bf_spectrum(x, h.Af)))
+    return float(h.az[i]) if i in (0, len(h.az) - 1) else None
+
+
 def short_note(g, p, n, M):
     """Why a method returned n < M angles, read off the spectrum it picked them from (g, p linear)."""
     if g is None:
@@ -380,6 +405,8 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
     M = len(gt)
     est = E.estimate(x, M, dom, refine_deg)
     spec, took_du = spectra(x, M, dom, est, refine_deg)
+    skip_at = hof_skip_atom(x)
+    skip_rows = {"ML (beamscan)", *E.COUNT_REFINED.values()}
     methods = {}
     for m in E.METHODS:
         e = np.sort(np.atleast_1d(est[m]).astype(float))     # sorted, like the per-truth errors beside them
@@ -419,7 +446,8 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
                                     PRIOR_SAME_NOTE if gate["refined_move"] == 0 else PRIOR_OWN_NOTE, gate))
         elif cbase:
             k = len(np.atleast_1d(est[cbase]))
-            notes.append(COUNT_REFINE_NOTE.format(base=cbase, k=k, s="" if k == 1 else "s",
+            notes.append(COUNT_REFINE_NONE_NOTE.format(base=cbase, all_m=all_of(M)) if k == 0 else
+                         COUNT_REFINE_NOTE.format(base=cbase, k=k, s="" if k == 1 else "s",
                                                   added="" if k >= M else f"; {M - k} added by projection"))
             if gate:
                 n_raw = len(np.atleast_1d(est["DU-MFOCUSS (raw)"]))
@@ -429,6 +457,8 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
         dropped = M - len(e) if E.REFINE_DROP_EDGE and M >= 2 and (
             (cbase and m not in E.REFINE_KEEP_EDGE) or (m == "DU-MFOCUSS-guarded" and not took_du)) else 0
         start = cbase or (E.COUNT_REFINED["DU-MFOCUSS" if took_du else "MFOCUSS"] if m == "DU-MFOCUSS-guarded" else None)
+        if m == "DU-MFOCUSS-guarded" and start and not len(np.atleast_1d(est[start])):   # the kept row's start returned
+            notes.append(COUNT_REFINE_NONE_NOTE.format(base=start, all_m=all_of(M)))     # nothing (Hof's skip): J2 row 11
         origins, gone = refine_origins(x, est[start], e, M) if start else (None, [])
         if dropped:
             b0 = np.sort(np.atleast_1d(est[start]).astype(float))[:M]
@@ -436,7 +466,10 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
                      "the angle it added" if gone[0][0] is None else f"the angle that started at {b0[gone[0][0]]:.1f}°")
             notes.append(EDGE_DROP_NOTE.format(n=len(e), M=M, k=which, c=E.CONE_EDGE_DEG))
         elif len(e) < M:
-            notes.append(short_note(*((spec[base or m]) or (None, None)), len(e), M))
+            notes.append(EDGE_SKIP_NOTE.format(a=skip_at, miss="the source is a miss" if M == 1 else
+                                               f"{all_of(M)} sources are misses")
+                         if skip_at is not None and not len(e) and m in skip_rows else
+                         short_note(*((spec[base or m]) or (None, None)), len(e), M))
         if spec[m] is not None:
             g, p = spec[m]
             rec["spec"] = to_display_db(g, p)
@@ -682,6 +715,187 @@ def run_refine(scen, col, i):
             "rows": rows, "why": why, "elapsed_s": round(time.time() - t0, 2)}
 
 
+# ---- What makes a seed hard: one ingredient redrawn many times (2026-11-25) ----
+# The user: "involve more plots and examples for your explanations for clarity", then "Add" (the plots to the GUI).
+# /api/ingredients runs this; deck/ml_refine_hard_seed.py draws its figures 4 and 5 from it, so the deck's numbers
+# are the GUI's. Each ingredient is redrawn many times, never once: one redrawn waveform at rho = 0 once kept MUSIC
+# at one peak, yet over thousands on the same noise MUSIC split on 46 %.
+INGR_NOISE_SEED = 20261125        # the fresh receiver-noise draws' generator seed
+INGR_WAVE_SEED = 20261126         # the fresh second waveforms' generator seed
+INGR_BOOT_SEED = 20261127         # the paired bootstrap's generator seed
+INGR_BOOT_N = 2000                # bootstrap resamples (a row against its group's first, on the same draws)
+INGR_CI = 0.95                    # the bootstrap's and the Wilson intervals' coverage
+INGR_SNR_STEPS_DB = (6.0, 12.0)   # the SNR rows: the seed's signal raised by these
+INGR_DRAWS = (100, 300)           # draws per row the GUI offers (ML-2D: 0.15 s a call); the deck uses 300
+INGR_MUSIC_DRAWS = 3000           # MUSIC alone (0.6 ms a call) on the seed's own noise: this many second waveforms
+INGR_PCT = (10, 25, 50, 75, 90)   # each row's spread: the whiskers' and the box's percentiles
+INGR_DECIMALS = 4                 # the reply's errors and levels
+NOISE_ROW, SNR_ROW = "as drawn", "+{d:g} dB SNR"
+NO_ECHO_ROW = "no echoes"
+NEW_WAVE_ROW, SEED_NOISE_ROW = "ρ = {r:g}, new waveform", "ρ = {r:g}, this seed's noise"
+REPLAY_WAVE = "ρ = 0, the replay's waveform"
+INGR_GROUPS = {"noise": "the seed's signal kept, fresh receiver noise",
+               "noise+wave": "fresh receiver noise and a fresh second waveform",
+               "wave": "the seed's own receiver noise kept, a fresh second waveform"}
+
+
+def ingr_replay(scen, col, i, rho=None):
+    """Seed i (0-based) of a cell, its waveforms mixed at rho (None: the cell's own): sorted truths, x, the SNR,
+    make_scene's parts and the truths in make_scene's order (its echoes and waveforms index them)."""
+    plist = []
+    for gt, x, snr_db in E.cell_scenes(scen, COLS[col][0], i + 1, parts=plist, rho=rho):
+        pass
+    raw = np.atleast_1d(np.asarray(gt, float))
+    return np.sort(raw), x, snr_db, plist[i], raw
+
+
+def ingr_direct(waves, angles):
+    """The direct paths for these waveforms, built as make_scene builds them (angles in its order)."""
+    A = np.stack([np.asarray(E.steer(a)) for a in angles], axis=1)
+    A = A / np.abs(A[SNR_REF_ELEMENT])
+    return D._apply_envelope_delay(A, waves, angles) if D.EXACT_DELAY else A @ waves
+
+
+def ingr_wave(rng, T):
+    """One unit-power waveform, drawn as make_scene draws one."""
+    if D.CONSTANT_MODULUS:
+        return np.exp(2j * np.pi * rng.random(T))
+    return (rng.standard_normal(T) + 1j * rng.standard_normal(T)) / np.sqrt(2.0)
+
+
+def ingr_scored(est, gt):
+    """Errors per (sorted) truth as the bench stores them: score_scene's assignment, clipped."""
+    e = np.sort(np.atleast_1d(est).astype(float))
+    return np.clip(np.asarray(score_scene(e, gt)[3], float), 0, ERR_CLIP_DEG)
+
+
+def ingr_rms(v):
+    return float(np.sqrt(np.mean(np.square(v))))
+
+
+def ingr_boot(a, b, stat, rng):
+    """Paired bootstrap interval of stat(a) - stat(b), resampling the same draws for both."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    idx = rng.integers(0, len(a), (INGR_BOOT_N, len(a)))
+    d = stat(a[idx], axis=1) - stat(b[idx], axis=1)
+    tail = 50.0 * (1.0 - INGR_CI)
+    return [float(v) for v in np.percentile(d, [tail, 100.0 - tail])]
+
+
+def ingr_wilson(k, n):
+    """Wilson score interval of a share k / n (a bootstrap gives 0 / n the empty interval [0, 0])."""
+    z = NormalDist().inv_cdf(0.5 + INGR_CI / 2)
+    p, z2 = k / n, z * z
+    c, h = (p + z2 / (2 * n)) / (1 + z2 / n), z * np.sqrt(p * (1 - p) / n + z2 / (4 * n * n)) / (1 + z2 / n)
+    return [float(max(0.0, c - h)), float(min(1.0, c + h))]
+
+
+def ingr_verdict(ci):
+    return "lower" if ci[1] < 0 else "higher" if ci[0] > 0 else "within the noise"
+
+
+def run_ingredients(scen, col, i, draws=INGR_DRAWS[0], music_draws=INGR_MUSIC_DRAWS):
+    """What makes seed i hard: one ingredient redrawn `draws` times per row, each row against its group's first.
+      noise:       the seed's signal kept (waveforms, echoes, phase noise), fresh receiver noise; also without the
+                   echoes (a scene with echoes) and at INGR_SNR_STEPS_DB more signal
+      noise+wave:  (two sources, a coherent cell) fresh noise and a fresh second waveform, at the cell's rho and at 0
+      wave:        (the same) the seed's own noise kept, a fresh second waveform, at the cell's rho and at 0
+    Per row: ML-2D's error (ML's for one source; RMS over the sources) and, for two sources, whether MUSIC (Hof raw)
+    returns two angles, per draw. The draws are prefixes of one stream per seed, so fewer draws are the first of more.
+    Plus, for two sources, MUSIC on the seed's own noise draw per variant, and its two-angle share over `music_draws`
+    fresh waveforms (MUSIC alone is cheap)."""
+    if scen not in E.SCEN or col not in COLS:
+        raise ValueError(f"unknown cell {scen}|{col}")
+    if not 0 <= i < E.N:
+        raise ValueError(f"no seed {i + 1}: this run has seeds 1..{E.N}")
+    t0 = time.time()
+    gt, x, snr_db, p, raw = ingr_replay(scen, col, i)
+    M, rho_c = len(gt), float(E.SCEN[scen][2])
+    sig = lambda waves=None, with_echo=True, db=0.0: (
+        ((p["direct"] if waves is None else ingr_direct(waves, raw)) + (p["echo"] if with_echo else 0))
+        * p["gain"] * p["phase"] * 10 ** (db / 20))
+    assert np.allclose(sig() + p["noise"], x), "the parts do not rebuild the seed"
+    two_src, echoes = M == 2, bool(p["echoes"])
+    rows = {NOISE_ROW: ("noise", lambda n, w: sig() + n)}
+    if echoes:
+        rows[NO_ECHO_ROW] = ("noise", lambda n, w: sig(with_echo=False) + n)
+    for d in INGR_SNR_STEPS_DB:
+        rows[SNR_ROW.format(d=d)] = ("noise", lambda n, w, d=d: sig(db=d) + n)
+    waves_ok = two_src and rho_c > 0
+    if waves_ok:      # the second path's own (independent) draw, unmixed from the cell's rho
+        assert D.DATASIM_REFL_COHERENCE == 0, "the echoes follow the direct waveforms: redrawing one would change them"
+        pw = np.sqrt(np.asarray(p["powers"], float))[:, None]
+        s0 = p["waves"][0] / pw[0]
+        ph = np.exp(1j * p.get("path_phase", 0.0))       # the second path's phase in the mix (doa_scenes, since 2026-11-30)
+        w_seed = (p["waves"][1] / pw[1] - rho_c * ph * s0) / np.sqrt(1.0 - rho_c ** 2)
+        mixed = lambda w, r: np.stack([s0, r * ph * s0 + np.sqrt(1.0 - r ** 2) * w]) * pw
+        assert np.allclose(ingr_direct(mixed(w_seed, rho_c), raw), p["direct"]), "the waveforms do not rebuild the seed"
+        for r in (rho_c, 0.0):
+            rows[NEW_WAVE_ROW.format(r=r)] = ("noise+wave", lambda n, w, r=r: sig(mixed(w, r)) + n)
+        for r in (rho_c, 0.0):
+            rows[SEED_NOISE_ROW.format(r=r)] = ("wave", lambda n, w, r=r: sig(mixed(w, r)) + p["noise"])
+    rng = np.random.default_rng(INGR_NOISE_SEED)
+    noises = [(rng.standard_normal(x.shape) + 1j * rng.standard_normal(x.shape)) / np.sqrt(2) for _ in range(draws)]
+    rng = np.random.default_rng(INGR_WAVE_SEED)
+    waves = [ingr_wave(rng, x.shape[1]) for _ in range(max(draws, music_draws if waves_ok else 0))]
+    brng = np.random.default_rng(INGR_BOOT_SEED)
+    out, first, raw_err, raw_two = {}, {}, {}, {}       # raw_*: unrounded, for the bootstrap (the reply rounds)
+    for name, (grp, make) in rows.items():
+        err, two = [], []
+        for k in range(draws):
+            xv = make(noises[k], waves[k])
+            err.append(ingr_rms(ingr_scored(E.ml2d_doa(xv, M), gt)))
+            if two_src:
+                two.append(float(len(np.atleast_1d(E.classic_music(xv, M))) == M))
+        o = {"group": grp, "pair_rms": [round(v, INGR_DECIMALS) for v in err],
+             "pct": {str(q): float(np.percentile(err, q)) for q in INGR_PCT}}
+        if two_src:
+            o.update(two=two, music_two=float(np.mean(two)), two_ci=ingr_wilson(int(sum(two)), len(two)))
+        if grp == "noise":            # the seed's own noise draw under this row's signal
+            o["seed_rms"] = ingr_rms(ingr_scored(E.ml2d_doa(make(p["noise"], None), M), gt))
+            o["below_seed"] = float(np.mean(np.asarray(err) < o["seed_rms"]))
+        raw_err[name], raw_two[name] = err, two
+        if grp not in first:
+            first[grp] = name
+        else:                         # against the group's first row, on the same draws
+            f = first[grp]
+            o["vs"] = f
+            o["median_diff_ci"] = ingr_boot(err, raw_err[f], np.median, brng)
+            o["median_verdict"] = ingr_verdict(o["median_diff_ci"])
+            if two_src:
+                o["two_diff_ci"] = ingr_boot(two, raw_two[f], np.mean, brng)
+                o["two_verdict"] = ingr_verdict(o["two_diff_ci"])
+        out[name] = o
+    if waves_ok:                      # MUSIC alone on the seed's noise: its two-angle share over many waveforms
+        for r in (rho_c, 0.0):
+            two = [len(np.atleast_1d(E.classic_music(sig(mixed(w, r)) + p["noise"], M))) == M for w in waves[:music_draws]]
+            out[SEED_NOISE_ROW.format(r=r)].update(music_two_many=float(np.mean(two)), n_many=len(two),
+                                                   two_ci_many=ingr_wilson(int(sum(two)), len(two)))
+    seed_draw = {}
+    if two_src:                       # MUSIC on the seed's own noise draw, as drawn and with one ingredient changed
+        hof = E.HOF["music"]
+        variants = [(NOISE_ROW, x)]
+        if waves_ok:
+            variants.append((REPLAY_WAVE, sig(mixed(w_seed, 0.0)) + p["noise"]))
+        if echoes:
+            variants.append((NO_ECHO_ROW, sig(with_echo=False) + p["noise"]))
+        variants += [(SNR_ROW.format(d=d), sig(db=d) + p["noise"]) for d in INGR_SNR_STEPS_DB]
+        for name, xs in variants:
+            mu = np.sort(np.atleast_1d(E.classic_music(xs, M)).astype(float))
+            g, s = np.asarray(hof.last_grid, float), np.asarray(hof.last_spectrum, float)
+            o = np.argsort(g)
+            seed_draw[name] = {"music": [float(v) for v in mu], "grid": [round(float(v), 3) for v in g[o]],
+                               "db": [round(float(v - s.max()), INGR_DECIMALS) for v in s[o]]}
+        if waves_ok:
+            w0 = mixed(w_seed, 0.0)
+            seed_draw[REPLAY_WAVE]["sample_rho"] = float(np.abs(np.vdot(w0[1], w0[0])) / (np.linalg.norm(w0[0]) * np.linalg.norm(w0[1])))
+    return {"scen": scen, "col": col, "i": i, "M": M, "gt": [float(v) for v in gt], "snr_db": float(snr_db),
+            "rho": rho_c, "echoes": echoes, "draws": draws, "music_draws": music_draws if waves_ok else 0,
+            "ci": INGR_CI, "pct": list(INGR_PCT), "snr_steps_db": list(INGR_SNR_STEPS_DB), "groups": INGR_GROUPS,
+            "detect_deg": float(detection_threshold(gt)), "cone_deg": float(E.FRONT[1]),
+            "rows": out, "seed_draw": seed_draw, "elapsed_s": round(time.time() - t0, 2)}
+
+
 def verify(cells, n_seeds, traces=TRACES):
     """Rerun the first n_seeds of each cell and compare every error with the stored trace."""
     d = np.load(traces)
@@ -761,6 +975,14 @@ class Handler(BaseHTTPRequestHandler):
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 with RUN_LOCK:
                     res = run_refine(q["scen"], q["col"], int(q["i"]))
+                self._send(200, json.dumps(res))
+            elif u.path == "/api/ingredients":     # what makes a seed hard: one ingredient redrawn many times
+                q = {k: v[0] for k, v in parse_qs(u.query).items()}
+                draws = int(q.get("draws", INGR_DRAWS[0]))
+                if draws not in INGR_DRAWS:
+                    raise ValueError(f"draws must be one of {INGR_DRAWS}")
+                with RUN_LOCK:
+                    res = run_ingredients(q["scen"], q["col"], int(q["i"]), draws)
                 self._send(200, json.dumps(res))
             elif u.path in ("/", "/index.html"):
                 self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")

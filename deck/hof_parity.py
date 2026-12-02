@@ -74,8 +74,19 @@ def main():
     res["MFOCUSS (bench)"].update(count_mismatch=0, support_mismatch=0)
     res["DU-MFOCUSS (untrained)"].update(support_mismatch=0)
     one_atom = {"fixed": 0, "prod": 0, "bench": 0, "fixed_pairs": 0, "prod_pairs": 0, "bench_pairs": 0}
+    edge = {"scenes": 0, "mismatch": 0}     # Determine_skip_DOA (bSkipifEdgeML): MATLAB's decision vs the port's
     for k in range(len(Ms)):
         x, M = X[k], int(Ms[k])
+        skip = bool(O["skip"][0, k])
+        edge["scenes"] += skip
+        edge["mismatch"] += skip != h._skip_edge_ml(x)
+        if skip:
+            # Hof's Calc_DF returned no DOA (the beamscan maximum is an end atom): every port must return none,
+            # and there is no spectrum, count or lambda of a DF to compare
+            for name, est in (("ML", h.ml(x, M)), ("MFOCUSS", h.mfocuss(x, M)), ("MFOCUSS (bench)", hm.mfocuss(x, M)),
+                              ("DU-MFOCUSS (untrained)", du(x, M)), ("MUSIC", hb.music(x, M)), ("IAA", hb.iaa(x, M))):
+                res[name]["est_mismatch"] += len(est) > 0
+            continue
         s = bf_spectrum(x, h.Af)
         r = res["ML"]
         r["max_spec_diff_db"] = max(r["max_spec_diff_db"], float(np.max(np.abs(10 * np.log10(s / O["ml_X"][:, k])))))
@@ -133,7 +144,7 @@ def main():
         h.mfocuss(X[k], 1)
         c = cone(h.az); db = h.last_spectrum[c] - h.last_spectrum[c].max()
         wide_hof.append(float(np.mean(db > WIDE_DB)))
-    out = {"scenes": int(len(Ms)), "scenes_per_cell": SCENES_PER_CELL, "methods": res,
+    out = {"scenes": int(len(Ms)), "scenes_per_cell": SCENES_PER_CELL, "methods": res, "edge_skip": edge,
            "single_scenes": len(wide_old), "wide_db": WIDE_DB,
            "old_python_mfocuss_wide_share_median": float(np.median(wide_old)),
            "hof_mfocuss_wide_share_median": float(np.median(wide_hof)),
@@ -146,7 +157,7 @@ def main():
            "pair_scenes": int(np.sum(Ms > 1)),
            "mfocuss_prod_lambda_hist": {f"{v:g}": int(c) for v, c in zip(*np.unique(O["mfp_lambda"].ravel(), return_counts=True))},
            "mdl_count_correct": int(np.sum(O["mu_numPaths"].ravel() == Ms)),
-           "pass": all(r["est_mismatch"] == 0 for r in res.values())
+           "pass": all(r["est_mismatch"] == 0 for r in res.values()) and edge["mismatch"] == 0
                    and all(res["MFOCUSS"][key] == 0 for key in ("count_mismatch", "support_mismatch", "lambda_mismatch"))
                    and all(res[m].get(key, 0) == 0 for m in ("MFOCUSS (bench)", "DU-MFOCUSS (untrained)")
                            for key in ("count_mismatch", "support_mismatch"))}

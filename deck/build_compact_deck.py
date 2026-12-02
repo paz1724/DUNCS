@@ -477,25 +477,26 @@ def s_gate():
     arrow(sl, 2.95, 1.9, 3.35, 1.9, acc)
     box(sl, 7.2, 1.4, 2.4, 1.0, "the lowest:\nM angles", B.COL_OK, size=12)
     arrow(sl, 6.75, 1.9, 7.15, 1.9, B.COL_OK)
-    label(sl, 9.8, 0.95, 3.3, 1.9, f"w: {dep['w_inc']:,.0f} deg² at |ρ| = 0, {dep['w_coh']:g} deg² at |ρ| = 1\n"
+    label(sl, 9.8, 0.95, 3.3, 1.9, f"w: {dep['w_inc']:,.0f} deg² at |ρ| = 0, {dep['w_coh']:,.0f} deg² at |ρ| = 1\n"
           f"(|ρ| at the refined angles)"
           + (f"; × {dep['echo_w']:.2f} where R̂ shows echoes (eigenvalue gap > {dep['echo_gap']:g})"
-             if "echo_gap" in dep else "")
+             if dep.get("echo_rule", True) and "echo_gap" in dep else "")
           + f"\ntuned on {g['n_per_pairing']:,} dev scenes per pairing, "
           f"{len(g['dev_seeds'])} seed sets, never the bench", size=11)
     pic(sl, chart_gate(), 0.4, 3.0, w=8.0)
     b0, t0, l0 = words(DU, BASE, B._E150_PRE_DUGATE)
-    b1, t1, l1 = words(DU, BASE)
+    b1, t1, l1 = words(DU, BASE, B._E150_LAST_OLD)    # these rounds ended on the old generator (29 Nov)
     pre = J("eval_150_pre_dugate.json")["cells"]
+    last_old = B._run_cells(B._E150_LAST_OLD)
     mean = lambda m, cells=CELLS: np.mean([g4(s, c, m, cells) for s in PAIRS for c in COLS])
     va = [B._run_word(s_, c_, DU, B._E150_PRE_DUGATE) for s_ in PAIRS for c_ in COLS]
     vg = [B._run_word(s_, c_, DU, B._E150_PRE_PRIOR) for s_ in PAIRS for c_ in COLS]
     vo = [B._pair_word(s_, c_, DU, "DU-MFOCUSS (raw)") for s_, c_ in MULTI_CELLS]
     thr = lambda run: B._json.loads(run.read_text(encoding="utf-8"))["meta"]["du_gate_coherence"]
     pts(sl, 8.6, 3.1, 4.5, 3.9, [
-        "Since always refining (before the 11-22 retrain):",
+        "From always refining (before the 11-22 retrain) to 29 Nov, the old generator:",
         f"vs MFOCUSS: {b0}/{t0}/{l0} → {b1}/{t1}/{l1} (beats/ties/trails)",
-        f"Pairs, mean GOSPA {mean(DU, pre):.2f} → {mean(DU):.2f}°",
+        f"Pairs, mean GOSPA {mean(DU, pre):.2f} → {mean(DU, last_old):.2f}°",
         f"vs that row: beats {va.count('beats')}, trails {va.count('trails')}",
         f"Before: gates on |ρ| ({thr(B._E150_PRE_GATE2):g}, {thr(B._E150_PRE_MAPGATE):g}), then a MAP choice",
         f"vs the MAP choice: beats {vg.count('beats')}, trails {vg.count('trails')}",

@@ -343,6 +343,33 @@
         </div>
       </section>
 
+      <section class="panel" id="whyPanel">
+        <div class="phead">
+          <h2>Why this seed is hard &mdash; worked examples</h2>
+          <p>The seed in <b>Seed</b>: where it sits in its cell, then one ingredient of its scene redrawn many times</p>
+          <div class="seedctl">
+            <label for="whyCmp">Compare</label>
+            <select id="whyCmp"></select>
+            <label for="whyDraws">Draws per row</label>
+            <select id="whyDraws"></select>
+            <button type="button" id="btnWhy" class="run">Test the ingredients</button>
+          </div>
+        </div>
+        <div class="pbody">
+          <p class="refcap" id="whyCellCap"></p>
+          <canvas id="whyCell" width="1600" height="560" role="img" aria-label="Each stored seed's error against its SNR, for ML-2D and a chosen row, with the chosen seed marked"></canvas>
+          <div class="reflegend" id="whyCellLegend"></div>
+          <p class="seedstatus" id="whyStatus" style="margin-top:14px">Press <b>Test the ingredients</b>: the seed's receiver noise and its second waveform are redrawn many times; its echoes are removed and its SNR raised, one change at a time.</p>
+          <canvas id="whyIngr" width="1600" height="620" role="img" aria-label="ML-2D's error over many redraws of one ingredient per row, and how often MUSIC finds two peaks"></canvas>
+          <div class="reflegend" id="whyIngrLegend"></div>
+          <p class="refcap" id="whyIngrCap" style="margin-top:8px"></p>
+          <canvas id="whyMusic" width="1600" height="560" role="img" aria-label="MUSIC on the seed's own noise draw, and how often it finds two peaks over fresh second waveforms"></canvas>
+          <div class="reflegend" id="whyMusicLegend"></div>
+          <p class="refcap" id="whyMusicCap" style="margin-top:8px"></p>
+          <p class="note" id="whyNote"></p>
+        </div>
+      </section>
+
       <section class="panel">
         <div class="phead">
           <h2>RMS, MD and GOSPA</h2>
@@ -1928,6 +1955,407 @@ function drawRefMap() {
   g.fillText(`${hi.toFixed(2)}%+`, bx + REF_BAR_W + 6, by0 + 8); g.fillText(`${lo.toFixed(3)}%`, bx + REF_BAR_W + 6, by1 - 8);
 }
 
+/* ---------- Why this seed is hard: worked examples (2026-11-25) ---------- */
+// The user: "involve more plots and examples for your explanations for clarity", then "Add" (these plots to the GUI).
+// The cell chart is drawn here from the stored errors and SNRs. The ingredient study runs on the seed runner
+// (/api/ingredients: seed_server.run_ingredients), the code the implementation deck's "A hard seed" slides 4-5 use.
+const WHY_BINS = 6;                 // the cell chart: the stored SNRs' range cut into this many bins (the median line)
+const WHY_MIDDLE = [0.25, 0.75];    // inside the middle half of its peers a seed is "typical"; outside, it is not
+const WHY_DEFAULT_CMP = "DoAFormer-Lite";   // the cell chart's second panel until another row is chosen
+const WHY_DRAWS = [100, 300];       // draws per row: seed_server.INGR_DRAWS, which the runner checks
+const WHY_DOT_R = 4;                // a stored seed's dot [canvas px]
+const WHY_DOT_ALPHA = 0.45;         // ... this opaque, so dense regions read darker
+const WHY_SEED_R = 13;              // the chosen seed's marker [canvas px]
+const WHY_PANEL_GAP = 60;           // two side-by-side panels this far apart [canvas px]
+const WHY_TITLE_PX = 56;            // a panel's top margin, its title above the frame [canvas px]
+const WHY_LABEL_PX = 330;           // the ingredient chart: room for the row names [canvas px]
+const WHY_ROW_PX = 66;              // ... one row's height [canvas px]
+const WHY_HEAD_PX = 46;             // ... a group heading's height [canvas px]
+const WHY_BOX_H = 0.5;              // ... a box's height, as a share of the row
+const WHY_AXIS_PX = 96;             // ... room under the rows for the axis and its title [canvas px]
+const WHY_SHARE_W = 0.34;           // ... the MUSIC share panel's share of the width
+const WHY_X_PAD = 1.12;             // an error axis ends this far past the largest whisker or seed
+const WHY_SPEC_FLOOR_DB = -20;      // the MUSIC chart's floor [dB re its in-cone top]
+const WHY_SPEC_TOP_DB = 2;          // ... and its headroom [dB]
+// its curves, each keeping its style in every scene: colour (null: MUSIC's own), canvas dash, the legend's CSS
+// border style, peak marker. "top": the largest SNR step.
+const WHY_REPLAY = "ρ = 0, the replay's waveform";
+const WHY_SPEC_STYLE = {"as drawn": [null, [], "solid", "^"], [WHY_REPLAY]: ["--muted", [14, 8], "dashed", "o"],
+                        top: ["--warn", [3, 7], "dotted", "d"]};
+const WHY_FINE_DEG = 1;             // an error below this prints to 0.01°, else 0.1°
+const WHY_FINE_S = 10;              // a run time below this prints to 0.1 s
+const WHY_CAP_PX = 9;               // an interval's end caps, half-height [canvas px]: a narrow one still shows
+const WHY_LABEL_GAP = 10;           // a row's median label this far from its whisker or the seed's circle [canvas px]
+const WHY_SPEC_SHOW = 3;            // ... at most this many curves: as drawn, the replay's waveform, the largest SNR step
+let WHYRES = null;                  // last /api/ingredients result
+
+const whyMedian = v => { const x = v.slice().sort((a, b) => a - b), n = x.length;
+  return n ? (n % 2 ? x[(n - 1) / 2] : (x[n / 2 - 1] + x[n / 2]) / 2) : NaN; };       // numpy's median
+const whyRms = v => Math.sqrt(v.reduce((s, e) => s + e * e, 0) / v.length);
+const whyDeg = v => `${v.toFixed(v < WHY_FINE_DEG ? 2 : 1)}°`;
+// An interval [a, b] at height y: the line and its end caps
+function whyInterval(g, xa, xb, y, color) {
+  g.strokeStyle = color; g.lineWidth = 2.5; g.beginPath(); g.moveTo(xa, y); g.lineTo(xb, y);
+  for (const x of [xa, xb]) { g.moveTo(x, y - WHY_CAP_PX); g.lineTo(x, y + WHY_CAP_PX); }
+  g.stroke();
+}
+const WHY_PCT_FINE = 0.1;           // a share below this prints to 0.1 %: 1.1 %, not 1 %
+const whyPct = v => `${(100 * v).toFixed(v < WHY_PCT_FINE ? 1 : 0)} %`;
+const whyPct1 = v => `${(100 * v).toFixed(1)} %`;     // a share of the many-waveform test: 3000 draws carry 0.1 %
+const whyRank = f => f < WHY_MIDDLE[0] ? "better than most" : f > WHY_MIDDLE[1] ? "worse than most" : "typical";
+const whyLuck = f => f < WHY_MIDDLE[0] ? "a lucky draw" : f > WHY_MIDDLE[1] ? "an unlucky draw" : "a typical draw";
+const whyBase = M => M === 1 ? "ML (beamscan)" : "ML-2D (joint)";     // the exhaustive fit: ML's top for one source
+
+function whyCell() {                // the cell and seed shown: the Seed inspector's controls, as runSeed clamps them
+  const total = DATA.meta.realizations;
+  return {sc: $("selScen").value, col: $("selCol").value,
+          i: Math.max(1, Math.min(total, Math.round(+$("seedNum").value || 1))) - 1};
+}
+
+// Every stored seed of the cell: its error (RMS over its sources) against its SNR, for the exhaustive fit and the
+// row in Compare; the median per SNR bin; and the chosen seed's rank among all seeds and in its own bin
+function whyCellData() {
+  const {sc, col, i} = whyCell();
+  const az = (((DATA.az || {})[sc] || {})[col] || [])[i], snrAll = (((DATA.snr || {})[sc] || {})[col]) || [];
+  if (!az || !snrAll.length) return null;
+  const n = Math.min(snrAll.length, DATA.meta.realizations), snr = snrAll.slice(0, n), M = az.length;
+  const every = Object.values(DATA.snr).flatMap(o => Object.values(o).flat());
+  const lo = Math.floor(Math.min(...every)), hi = Math.ceil(Math.max(...every)), w = (hi - lo) / WHY_BINS;
+  const bin = s => Math.max(0, Math.min(WHY_BINS - 1, Math.floor((s - lo) / w)));
+  const rows = [whyBase(M), $("whyCmp").value || WHY_DEFAULT_CMP].filter((m, k, a) => a.indexOf(m) === k);
+  const b = bin(snr[i]);
+  const panels = rows.map(m => {
+    const r = ((DATA.errors[sc][col][m]) || []).slice(0, n).map(v => v && v.length ? whyRms(v) : null);
+    const ok = j => r[j] != null;
+    const inBin = r.filter((x, j) => ok(j) && bin(snr[j]) === b);
+    return {m, r, n: r.filter((x, j) => ok(j)).length, below: r.filter((x, j) => ok(j) && x < r[i]).length,
+            binBelow: inBin.filter(x => x < r[i]).length, binN: inBin.length,
+            meds: Array.from({length: WHY_BINS}, (_, k) => whyMedian(r.filter((x, j) => ok(j) && bin(snr[j]) === k)))};
+  });
+  return {sc, col, i, M, snr, lo, hi, w, b, panels, snrBelow: snr.filter(s => s < snr[i]).length};
+}
+
+// Axes inside a horizontal slice {x, w} of the canvas, in the refinement charts' style. log: y in decades.
+function whyAxes(g, cv, box, v, xl, yl, opt = {}) {
+  const pl = box.x + PLOT_PAD_L, pr = box.x + box.w - 28, pt = WHY_TITLE_PX, pb = cv.height - 62;
+  const ly = opt.log ? Math.log10 : (b => b), Y0 = ly(v.y0), Y1 = ly(v.y1);
+  const X = a => pl + (pr - pl) * (a - v.x0) / (v.x1 - v.x0), Y = b => pt + (pb - pt) * (Y1 - ly(b)) / (Y1 - Y0);
+  const ink = css("--ink-2"), soft = css("--line-soft");
+  const fit = px => Math.max(2, Math.min(REF_TICKS, Math.floor(px / REF_TICK_PX)));
+  const ticks = (a, b, px) => { const d = niceStep(b - a, fit(px)), t = [];
+    for (let k = Math.ceil(a / d - 1e-9); k * d <= b + 1e-9; k++) t.push(k * d); return [t, d]; };
+  const [yt, dy] = opt.log ? [Array.from({length: Math.round(Y1 - Y0) + 1}, (_, k) => 10 ** (Y0 + k)), null] : ticks(v.y0, v.y1, pb - pt);
+  const [xt, dx] = ticks(v.x0, v.x1, pr - pl);
+  g.font = refFont(cv, REF_TICK_CSS_PX, "mono");
+  for (const b of yt) {
+    g.strokeStyle = soft; g.lineWidth = 1.5; g.beginPath(); g.moveTo(pl, Y(b)); g.lineTo(pr, Y(b)); g.stroke();
+    g.fillStyle = ink; g.textAlign = "right"; g.textBaseline = "middle";
+    g.fillText(minus(opt.log ? `${b}${opt.yUnit || ""}` : `${b.toFixed(tickDecimals(dy))}${opt.yUnit || ""}`), pl - 12, Y(b));
+  }
+  for (const a of xt) {
+    g.strokeStyle = soft; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(a), pt); g.lineTo(X(a), pb); g.stroke();
+    g.fillStyle = ink; g.textAlign = "center"; g.textBaseline = "top";
+    g.fillText(minus(`${a.toFixed(tickDecimals(dx))}${opt.xUnit || ""}`), X(a), pb + 12);
+  }
+  g.strokeStyle = css("--line"); g.lineWidth = 2; g.strokeRect(pl, pt, pr - pl, pb - pt);
+  g.font = refFont(cv, REF_LABEL_CSS_PX, "sans"); g.fillStyle = ink; g.textAlign = "center"; g.textBaseline = "top";
+  g.fillText(xl, (pl + pr) / 2, pb + 40);
+  g.save(); g.translate(box.x + 26, (pt + pb) / 2); g.rotate(-Math.PI / 2); g.fillText(yl, 0, 0); g.restore();
+  if (opt.title) { g.textAlign = "left"; g.textBaseline = "bottom"; g.fillStyle = css("--ink"); g.fillText(opt.title, pl, pt - 12); }
+  return {X, Y, pl, pr, pt, pb};
+}
+
+function drawWhyCell() {
+  const cv = $("whyCell"), g = cv.getContext("2d");
+  g.clearRect(0, 0, cv.width, cv.height);
+  const d = DATA ? whyCellData() : null;
+  if (!d) { $("whyCellCap").innerHTML = ""; $("whyCellLegend").innerHTML = ""; return refEmpty(g, cv, "No stored seeds for this cell"); }
+  const np_ = d.panels.length, W = (cv.width - (np_ - 1) * WHY_PANEL_GAP) / np_;
+  const ys = d.panels.flatMap(p => p.r.filter(x => x != null && x > 0));
+  const v = {x0: d.lo, x1: d.hi, y0: 10 ** Math.floor(Math.log10(Math.min(...ys))), y1: 10 ** Math.ceil(Math.log10(Math.max(...ys)))};
+  const yOf = x => Math.max(x, v.y0);                    // a zero error sits on the axis floor
+  d.panels.forEach((p, k) => {
+    const {X, Y, pl, pr, pt, pb} = whyAxes(g, cv, {x: k * (W + WHY_PANEL_GAP), w: W}, v, "the seed's SNR  [dB]",
+      "error, RMS over its sources  [deg]", {log: true, yUnit: "°", title: p.m});
+    const color = COLOR[p.m] || css("--ink");
+    g.save(); g.beginPath(); g.rect(pl, pt, pr - pl, pb - pt); g.clip();
+    g.globalAlpha = WHY_DOT_ALPHA;
+    p.r.forEach((x, j) => { if (x != null && j !== d.i) drawMarker(g, p.m, X(d.snr[j]), Y(yOf(x)), WHY_DOT_R, color); });
+    g.globalAlpha = 1;
+    const mid = Array.from({length: WHY_BINS}, (_, b) => d.lo + (b + 0.5) * d.w);
+    g.strokeStyle = css("--ink-2"); g.lineWidth = 3; g.beginPath();
+    let pen = false;
+    p.meds.forEach((m, b) => { if (!isFinite(m)) { pen = false; return; } pen ? g.lineTo(X(mid[b]), Y(yOf(m))) : g.moveTo(X(mid[b]), Y(yOf(m))); pen = true; });
+    g.stroke();
+    p.meds.forEach((m, b) => { if (isFinite(m)) drawShape(g, "o", true, X(mid[b]), Y(yOf(m)), MARKER_R, css("--ink-2")); });
+    g.restore();
+    if (p.r[d.i] != null) haloShape(g, markerOf(p.m)[0], markerOf(p.m)[1], X(d.snr[d.i]), Y(yOf(p.r[d.i])), WHY_SEED_R, color);
+  });
+  const lg = (icon, text) => `<span>${icon}${text}</span>`;
+  $("whyCellLegend").innerHTML = d.panels.map(p => lg(markerSvg(p.m, COLOR[p.m] || css("--ink"), REF_LEGEND_PX), `${p.m}: one dot per stored seed`)).join("")
+    + lg(`<i style="border-color:${css("--ink-2")}"></i>${shapeSvg("o", true, css("--ink-2"), REF_LEGEND_PX)}`,
+         `the median per ${d.w.toFixed(0)} dB SNR bin`)
+    + `<span>the large marker: seed ${d.i + 1}</span>`;
+  const rankTxt = p => p.r[d.i] == null ? `${p.m}: no stored error for seed ${d.i + 1}`
+    : `${p.m}: ${p.r[d.i].toFixed(2)}°, worse than ${p.below} of ${p.n} seeds; ${p.binBelow} of ${p.binN} in its bin, `
+      + `so ${whyRank(p.binN ? p.binBelow / p.binN : 0.5)} at its SNR`;
+  const e0 = (d.lo + d.b * d.w).toFixed(0), e1 = (d.lo + (d.b + 1) * d.w).toFixed(0);
+  $("whyCellCap").innerHTML = `<b>Seed ${d.i + 1} among the cell's ${d.snr.length} seeds.</b> It has ${d.snr[d.i].toFixed(1)} dB: `
+    + `${d.snrBelow} of the ${d.snr.length} seeds have less; its SNR bin is ${e0}–${e1} dB. `
+    + d.panels.map(rankTxt).join(". ") + ".";
+}
+
+// One row group of the ingredient chart: its heading, then one row per variant
+function whyGroups(res) {
+  return Object.keys(res.groups).map(key => ({key, title: res.groups[key],
+    rows: Object.keys(res.rows).filter(n => res.rows[n].group === key)})).filter(q => q.rows.length);
+}
+
+function drawWhyIngr() {
+  const cv = $("whyIngr"), res = WHYRES;
+  const groups = res ? whyGroups(res).filter(q => q.key !== "wave") : [];    // the seed's-noise rows: the MUSIC chart
+  const nRows = groups.reduce((s, q) => s + q.rows.length, 0);
+  cv.height = res ? WHY_TITLE_PX + groups.length * WHY_HEAD_PX + nRows * WHY_ROW_PX + WHY_AXIS_PX : 300;
+  cv.style.display = res ? "" : "none";                   // no test yet: no empty chart
+  const g = cv.getContext("2d");
+  g.clearRect(0, 0, cv.width, cv.height);
+  if (!res) { $("whyIngrLegend").innerHTML = ""; $("whyIngrCap").innerHTML = ""; return refEmpty(g, cv, "No ingredient test run yet"); }
+  const two = res.M === 2, base = whyBase(res.M), bc = COLOR[base] || css("--ink");
+  const shareW = two ? WHY_SHARE_W * cv.width : 0;
+  const L = WHY_LABEL_PX, R = cv.width - shareW - (two ? WHY_PANEL_GAP : 28), pt = WHY_TITLE_PX, pb = cv.height - WHY_AXIS_PX;
+  // the row layout: a heading, then its rows
+  const ys = {}, heads = [];
+  let y = pt;
+  for (const q of groups) { heads.push([y + WHY_HEAD_PX / 2, q.title]); y += WHY_HEAD_PX;
+    for (const n of q.rows) { ys[n] = y + WHY_ROW_PX / 2; y += WHY_ROW_PX; } }
+  const lo = String(res.pct[0]), hi = String(res.pct[res.pct.length - 1]);
+  const xmax = WHY_X_PAD * Math.max(...Object.keys(ys).map(n => Math.max(res.rows[n].pct[hi], res.rows[n].seed_rms || 0)));
+  const ink = css("--ink-2"), soft = css("--line-soft");
+  const X = a => L + (R - L) * a / xmax;
+  // axes: x ticks over the rows, the frame, the titles
+  g.font = refFont(cv, REF_TICK_CSS_PX, "mono");
+  const dx = niceStep(xmax, Math.max(2, Math.min(REF_TICKS, Math.floor((R - L) / REF_TICK_PX))));
+  for (let k = 0; k * dx <= xmax + 1e-9; k++) {
+    g.strokeStyle = soft; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(k * dx), pt); g.lineTo(X(k * dx), pb); g.stroke();
+    g.fillStyle = ink; g.textAlign = "center"; g.textBaseline = "top"; g.fillText(`${(k * dx).toFixed(tickDecimals(dx))}°`, X(k * dx), pb + 12);
+  }
+  g.strokeStyle = css("--line"); g.lineWidth = 2; g.strokeRect(L, pt, R - L, pb - pt);
+  g.font = refFont(cv, REF_LABEL_CSS_PX, "sans"); g.fillStyle = ink; g.textAlign = "center"; g.textBaseline = "top";
+  g.fillText(`${base}'s error, RMS over the sources  [deg]`, (L + R) / 2, pb + 40);
+  g.textAlign = "left"; g.textBaseline = "bottom"; g.fillStyle = css("--ink");
+  g.fillText(`${base}, ${res.draws} draws per row`, L, pt - 12);
+  for (const [yh, t] of heads) {     // a group's heading inside the frame, above its rows
+    g.fillStyle = css("--muted"); g.textAlign = "left"; g.textBaseline = "middle";
+    g.font = `italic ${refFont(cv, REF_LABEL_CSS_PX, "sans")}`; g.fillText(t, L + 12, yh);
+  }
+  // the rows: whiskers (the outer percentiles), the box (the quartiles), the median, the seed's own draw
+  for (const [n, yr] of Object.entries(ys)) {
+    const o = res.rows[n], bh = WHY_BOX_H * WHY_ROW_PX / 2;
+    g.font = refFont(cv, REF_LABEL_CSS_PX, "sans"); g.fillStyle = ink; g.textAlign = "right"; g.textBaseline = "middle"; g.fillText(n, L - 14, yr);
+    g.strokeStyle = bc; g.lineWidth = 2.5; g.beginPath(); g.moveTo(X(o.pct[lo]), yr); g.lineTo(X(o.pct[hi]), yr); g.stroke();
+    g.save(); g.globalAlpha = 0.35; g.fillStyle = bc; g.fillRect(X(o.pct["25"]), yr - bh, X(o.pct["75"]) - X(o.pct["25"]), 2 * bh); g.restore();
+    g.strokeStyle = bc; g.lineWidth = 2; g.strokeRect(X(o.pct["25"]), yr - bh, X(o.pct["75"]) - X(o.pct["25"]), 2 * bh);
+    g.lineWidth = 5; g.beginPath(); g.moveTo(X(o.pct["50"]), yr - bh); g.lineTo(X(o.pct["50"]), yr + bh); g.stroke();
+    if (o.seed_rms != null) drawShape(g, "o", false, X(o.seed_rms), yr, MARKER_R * 1.4, css("--ink"));
+    // the label: right of the whisker and the seed's circle if it fits the frame, else left of them, else above the box
+    g.font = refFont(cv, REF_TICK_CSS_PX, "mono"); g.fillStyle = ink; g.textBaseline = "middle";
+    const lab = `median ${whyDeg(o.pct["50"])}`, lw = g.measureText(lab).width, sr = MARKER_R * 1.4;
+    const right = Math.max(X(o.pct[hi]), o.seed_rms != null ? X(o.seed_rms) + sr : -Infinity) + WHY_LABEL_GAP;
+    const left = Math.min(X(o.pct[lo]), o.seed_rms != null ? X(o.seed_rms) - sr : Infinity) - WHY_LABEL_GAP;
+    if (right + lw <= R - WHY_LABEL_GAP) { g.textAlign = "left"; g.fillText(lab, right, yr); }
+    else if (left - lw >= L + WHY_LABEL_GAP) { g.textAlign = "right"; g.fillText(lab, left, yr); }
+    else { g.textAlign = "center"; g.textBaseline = "bottom"; g.fillText(lab, X(o.pct["50"]), yr - bh - 4); }
+  }
+  // MUSIC (two sources): how often it returns two angles on the same draws, with its Wilson interval
+  if (two) {
+    const S0 = R + WHY_PANEL_GAP, S1 = cv.width - 28, XS = a => S0 + (S1 - S0) * a;
+    const mc = COLOR["MUSIC (Hof raw)"] || css("--ink");
+    g.font = refFont(cv, REF_TICK_CSS_PX, "mono");
+    for (let k = 0; k <= 5; k++) {
+      g.strokeStyle = soft; g.lineWidth = 1.5; g.beginPath(); g.moveTo(XS(k / 5), pt); g.lineTo(XS(k / 5), pb); g.stroke();
+      g.fillStyle = ink; g.textAlign = "center"; g.textBaseline = "top"; g.fillText(`${k * 20}%`, XS(k / 5), pb + 12);
+    }
+    g.strokeStyle = css("--line"); g.lineWidth = 2; g.strokeRect(S0, pt, S1 - S0, pb - pt);
+    g.font = refFont(cv, REF_LABEL_CSS_PX, "sans"); g.fillStyle = ink; g.textAlign = "center"; g.textBaseline = "top";
+    g.fillText(`share of the same draws, ${Math.round(100 * res.ci)} % Wilson interval`, (S0 + S1) / 2, pb + 40);
+    g.textAlign = "left"; g.textBaseline = "bottom"; g.fillStyle = css("--ink"); g.fillText("MUSIC (Hof raw) finds two peaks", S0, pt - 12);
+    for (const [n, yr] of Object.entries(ys)) {
+      const o = res.rows[n];
+      whyInterval(g, XS(o.two_ci[0]), XS(o.two_ci[1]), yr, mc);
+      drawMarker(g, "MUSIC (Hof raw)", XS(o.music_two), yr, MARKER_R * 1.3, mc);
+      g.font = refFont(cv, REF_TICK_CSS_PX, "mono"); g.fillStyle = ink; g.textAlign = "left"; g.textBaseline = "middle";
+      g.fillText(whyPct(o.music_two), Math.min(XS(o.two_ci[1]) + 10, S1 - 70), yr - 18);
+    }
+  }
+  const lg = (icon, text) => `<span>${icon}${text}</span>`;
+  $("whyIngrLegend").innerHTML = lg(`<b class="band" style="background:${bc};opacity:.45"></b>`,
+      `${base}: the middle half of the draws (box), median (bar), ${lo}th–${hi}th percentile (line)`)
+    + lg(shapeSvg("o", false, css("--ink"), REF_LEGEND_PX), "the seed's own noise draw under that row's signal")
+    + (two ? lg(markerSvg("MUSIC (Hof raw)", COLOR["MUSIC (Hof raw)"], REF_LEGEND_PX), "MUSIC (Hof raw): share of draws with two peaks") : "");
+  $("whyIngrCap").innerHTML = whyIngrText(res);
+}
+
+// The verdicts, from the runner's paired bootstrap (a row against its group's first, on the same draws)
+function whyIngrText(res) {
+  const R = res.rows, base = whyBase(res.M), md = o => whyDeg(o.pct["50"]), ci = Math.round(100 * res.ci);
+  const vs = o => o.median_verdict === "lower" ? "lower" : o.median_verdict === "higher" ? "higher" : "no different";
+  const a = R["as drawn"];
+  const noise = Object.keys(R).filter(n => R[n].group === "noise" && n !== "as drawn");
+  const wave = Object.keys(R).filter(n => R[n].group === "noise+wave");
+  const help = [], none = [];
+  noise.forEach(n => (R[n].median_verdict === "lower" ? help : none).push(n === "no echoes" ? "removing the echoes" : n.replace(" SNR", "")));
+  if (wave.length === 2) (R[wave[1]].median_verdict === "lower" ? help : none).push("independent waveforms (ρ = 0, with fresh noise)");
+  return `<b>The seed's signal kept, ${res.draws} fresh receiver-noise draws:</b> ${base}'s median error is ${md(a)}. `
+    + `The seed's own draw, ${a.seed_rms.toFixed(2)}°, is ${whyLuck(a.below_seed)} for this signal: `
+    + `${Math.round(100 * a.below_seed)} % of the draws do better. `
+    + noise.map(n => `${n[0].toUpperCase()}${n.slice(1)}: median ${md(R[n])}, ${vs(R[n])} than as drawn`).join("; ") + ". "
+    + (wave.length === 2 ? `A fresh second waveform each draw: median ${md(R[wave[0]])} at ρ = ${res.rho}, `
+       + `${md(R[wave[1]])} at ρ = 0 (${vs(R[wave[1]])}). ` : "")
+    + (res.M === 2 ? `MUSIC finds two peaks on this share of the draws: `
+       + ["as drawn"].concat(noise, wave).map(n => `${n}, ${whyPct(R[n].music_two)}`).join("; ") + ". " : "")
+    + `<br><b>So, on this scene:</b> ` + (help.length ? `${help.join(", ")} lower${help.length === 1 ? "s" : ""} ${base}'s error` : `no ingredient tested lowers ${base}'s error`)
+    + (none.length ? `; ${none.join(", ")} ${none.length === 1 ? "does" : "do"} not` : "")
+    + ` (each against its group's first row, ${ci} % paired bootstrap of the median).`;
+}
+
+function drawWhyMusic() {
+  const cv = $("whyMusic"), g = cv.getContext("2d"), res = WHYRES;
+  g.clearRect(0, 0, cv.width, cv.height);
+  cv.style.display = res && res.M === 2 ? "" : "none";     // no test, or one source: no chart (the caption says why)
+  if (!res) { $("whyMusicLegend").innerHTML = ""; $("whyMusicCap").innerHTML = ""; return refEmpty(g, cv, "No ingredient test run yet"); }
+  if (res.M !== 2) { $("whyMusicLegend").innerHTML = "";
+    $("whyMusicCap").innerHTML = "One source: MUSIC's peak count and the second-waveform rows do not apply."; return; }
+  const R = res.rows, sd = res.seed_draw, wave = Object.keys(R).filter(n => R[n].group === "wave");
+  const steps = res.snr_steps_db, top = `+${steps[steps.length - 1]} dB SNR`;
+  const names = ["as drawn", WHY_REPLAY, top].filter(n => sd[n]).slice(0, WHY_SPEC_SHOW);
+  const W = wave.length ? cv.width * (1 - WHY_SHARE_W) : cv.width;
+  const v = {x0: -res.cone_deg, x1: res.cone_deg, y0: WHY_SPEC_FLOOR_DB, y1: WHY_SPEC_TOP_DB};
+  const {X, Y, pl, pr, pt, pb} = whyAxes(g, cv, {x: 0, w: W}, v, "angle  [deg]", "MUSIC re its in-cone top  [dB]",
+    {xUnit: "°", title: "MUSIC (Hof raw) on the seed's own noise draw, told M = 2"});
+  g.save(); g.beginPath(); g.rect(pl, pt, pr - pl, pb - pt); g.clip();
+  g.strokeStyle = css("--ok"); g.lineWidth = 2.5; g.setLineDash([12, 7]);
+  for (const a of res.gt) { g.beginPath(); g.moveTo(X(a), pt); g.lineTo(X(a), pb); g.stroke(); }
+  const curves = names.map(n => {
+    const [cvar, dash, bs, mk] = WHY_SPEC_STYLE[n === top ? "top" : n];
+    const c = cvar ? css(cvar) : (COLOR["MUSIC (Hof raw)"] || css("--ink")), q = sd[n];
+    const inside = q.grid.map(a => Math.abs(a) <= res.cone_deg), topIn = Math.max(...q.db.filter((_, j) => inside[j]));
+    const db = q.db.map(x => Math.max(x - topIn, WHY_SPEC_FLOOR_DB));
+    g.strokeStyle = c; g.lineWidth = 3; g.setLineDash(dash); g.beginPath();
+    let pen = false;
+    q.grid.forEach((a, j) => { if (!inside[j]) { pen = false; return; } pen ? g.lineTo(X(a), Y(db[j])) : g.moveTo(X(a), Y(db[j])); pen = true; });
+    g.stroke(); g.setLineDash([]);
+    return {n, c, bs, mk, q, db};
+  });
+  g.restore();
+  // peaks at one spot are stacked at their angle, each clear of those already placed, with a thin leader to the spot
+  // itself, as the seed spectrum's estimates are (GUI check round 22, row 14: a peak half hidden between two others)
+  const rr = MARKER_R * 1.4, step = 2 * rr + ESTIMATE_HALO_PX + ESTIMATE_STACK_GAP_PX, marks = [];
+  for (const u of curves) for (const a of u.q.music) {
+    const j = u.q.grid.reduce((b, x, k) => Math.abs(x - a) < Math.abs(u.q.grid[b] - a) ? k : b, 0);
+    marks.push({u, x: X(a), y: Y(u.db[j])});
+  }
+  for (const [k, m] of marks.entries()) {
+    const dir = m.y > (pt + pb) / 2 ? -1 : 1;
+    m.y0 = m.y;
+    while (marks.slice(0, k).some(o => Math.hypot(o.x - m.x, o.y - m.y) < step)) m.y += dir * step;
+  }
+  for (const m of marks.filter(m => m.y !== m.y0)) {
+    g.strokeStyle = m.u.c; g.lineWidth = 1.5; g.beginPath(); g.moveTo(m.x, m.y0); g.lineTo(m.x, m.y); g.stroke();
+  }
+  for (const m of marks) drawShape(g, m.u.mk, false, m.x, m.y, rr, m.u.c);
+  if (wave.length) {                 // the seed's noise kept, many fresh second waveforms: MUSIC's two-peak share
+    const S0 = W + WHY_PANEL_GAP, S1 = cv.width - 28, XS = a => S0 + (S1 - S0) * a, mc = COLOR["MUSIC (Hof raw)"] || css("--ink");
+    const ink = css("--ink-2"), soft = css("--line-soft"), yr = k => pt + (pb - pt) * (k + 0.5) / wave.length;
+    g.font = refFont(cv, REF_TICK_CSS_PX, "mono");
+    for (let k = 0; k <= 5; k++) {
+      g.strokeStyle = soft; g.lineWidth = 1.5; g.beginPath(); g.moveTo(XS(k / 5), pt); g.lineTo(XS(k / 5), pb); g.stroke();
+      g.fillStyle = ink; g.textAlign = "center"; g.textBaseline = "top"; g.fillText(`${k * 20}%`, XS(k / 5), pb + 12);
+    }
+    g.strokeStyle = css("--line"); g.lineWidth = 2; g.strokeRect(S0, pt, S1 - S0, pb - pt);
+    g.font = refFont(cv, REF_LABEL_CSS_PX, "sans"); g.fillStyle = css("--ink"); g.textAlign = "left"; g.textBaseline = "bottom";
+    g.fillText(`${res.music_draws} fresh second waveforms`, S0, pt - 12);
+    g.fillStyle = ink; g.textAlign = "center"; g.textBaseline = "top";
+    g.fillText(`two peaks, ${Math.round(100 * res.ci)} % Wilson interval`, (S0 + S1) / 2, pb + 40);
+    wave.forEach((n, k) => {
+      const o = R[n];
+      whyInterval(g, XS(o.two_ci_many[0]), XS(o.two_ci_many[1]), yr(k), mc);
+      drawMarker(g, "MUSIC (Hof raw)", XS(o.music_two_many), yr(k), MARKER_R * 1.3, mc);
+      g.font = refFont(cv, REF_TICK_CSS_PX, "mono"); g.fillStyle = ink; g.textAlign = "left"; g.textBaseline = "bottom";
+      g.fillText(`${n.split(",")[0]}: ${whyPct1(o.music_two_many)} [${(100 * o.two_ci_many[0]).toFixed(1)}, `
+        + `${(100 * o.two_ci_many[1]).toFixed(1)}]`, S0 + 10, yr(k) - 16);
+    });
+  }
+  const lg = (icon, text) => `<span>${icon}${text}</span>`;
+  $("whyMusicLegend").innerHTML = curves.map(u => lg(`<i style="border-color:${u.c};border-top-style:${u.bs}"></i>`
+      + shapeSvg(u.mk, false, u.c, REF_LEGEND_PX), `${u.n}${u.q.sample_rho != null ? ` (its |ρ̂| = ${u.q.sample_rho.toFixed(2)})` : ""}: `
+      + `${u.q.music.length} peak${u.q.music.length === 1 ? "" : "s"}, ${refDeg(u.q.music)}`)).join("")
+    + lg(`<i class="dash" style="border-color:${css("--ok")}"></i>`, "the true angles")
+    + (wave.length ? lg(markerSvg("MUSIC (Hof raw)", COLOR["MUSIC (Hof raw)"], REF_LEGEND_PX), "share of fresh waveforms with two MUSIC peaks") : "");
+  $("whyMusicCap").innerHTML = whyMusicText(res, names);
+}
+
+function whyMusicText(res, names) {
+  const R = res.rows, sd = res.seed_draw, wave = Object.keys(R).filter(n => R[n].group === "wave");
+  const peaks = n => `${sd[n].music.length} peak${sd[n].music.length === 1 ? "" : "s"} (${refDeg(sd[n].music)})`;
+  const ci = o => `[${(100 * o.two_ci_many[0]).toFixed(1)}, ${(100 * o.two_ci_many[1]).toFixed(1)}]`;
+  const base = whyBase(res.M);
+  return `<b>On the seed's own noise draw</b>, MUSIC finds: ` + Object.keys(sd).map(n => `${n}, ${peaks(n)}`).join("; ") + ". "
+    + (wave.length === 2
+      ? `<br><b>The seed's noise kept, ${res.music_draws} fresh second waveforms:</b> two peaks on `
+        + `${whyPct1(R[wave[1]].music_two_many)} ${ci(R[wave[1]])} at ρ = 0, ${whyPct1(R[wave[0]].music_two_many)} ${ci(R[wave[0]])} `
+        + `at ρ = ${res.rho}. ${base}'s median on the seed's own noise, not fresh noise (${res.draws} waveforms): ${whyDeg(R[wave[0]].pct["50"])} at ρ = ${res.rho}, `
+        + `${whyDeg(R[wave[1]].pct["50"])} at ρ = 0 (${R[wave[1]].median_verdict === "within the noise" ? "no different" : R[wave[1]].median_verdict}). `
+        + (sd[WHY_REPLAY] ? `One redrawn waveform is an anecdote: the replay's (|ρ̂| = `
+           + `${sd[WHY_REPLAY].sample_rho.toFixed(2)}) gives ${peaks(WHY_REPLAY)}.` : "")
+      : res.rho === 0 ? "This cell draws independent waveforms (ρ = 0): no coherence rows." : "");
+}
+
+function renderWhy() {
+  drawWhyCell();
+  const res = WHYRES;
+  if (res) {
+    const {sc, col, i} = whyCell();
+    const other = res.scen !== sc || res.col !== col || res.i !== i;
+    $("whyStatus").innerHTML = (other ? `<span class="match bad">Showing ${res.scen} · ${res.col} · seed ${res.i + 1}: press `
+        + `<b>Test the ingredients</b> for the seed in <b>Seed</b>.</span><br>` : "")
+      + `<b>${res.scen} · ${res.col} · seed ${res.i + 1}</b> · GT ${refDeg(res.gt)} · SNR ${res.snr_db.toFixed(1)} dB · `
+      + `${res.draws} draws per row, tested in ${res.elapsed_s.toFixed(res.elapsed_s < WHY_FINE_S ? 1 : 0)} s.`;
+  }
+  drawWhyIngr(); drawWhyMusic();
+  $("whyNote").innerHTML = `Every row keeps the seed's scene and redraws ONE ingredient many times, never once: a single `
+    + `redrawn waveform can mislead. The receiver noise is redrawn from one stream, so fewer draws are `
+    + `the first of more; the second waveform is redrawn as the scene draws it, then mixed at the cell's ρ or at 0. Each row `
+    + `is judged against its group's first row on the same draws: a ${Math.round(100 * (WHYRES ? WHYRES.ci : 0.95))} % paired `
+    + `bootstrap of the median; shares carry a Wilson interval. "Typical" means inside the middle half of its peers. `
+    + `The cell chart reads the stored errors and SNRs, no rerun. Every number is the bench's own code (deck/eval_150.py) `
+    + `rerun on this seed; the implementation deck's "A hard seed" slides use the same study.`;
+}
+
+async function runWhy() {
+  const {sc, col, i} = whyCell(), draws = +$("whyDraws").value;
+  $("seedNum").value = i + 1;
+  $("whyStatus").textContent = `Testing the ingredients of seed ${i + 1} of ${sc} · ${col}: ${draws} draws per row through `
+    + `deck/eval_150.py. This takes minutes; other reruns wait for it …`;
+  $("btnWhy").disabled = true;
+  try {
+    const api = await seedApi();
+    const r = await fetch(`${api}/api/ingredients?scen=${encodeURIComponent(sc)}&col=${encodeURIComponent(col)}&i=${i}&draws=${draws}`);
+    const j = await r.json();
+    if (!r.ok) { const e = new Error(j.error || r.status); e.fromRunner = true; throw e; }
+    WHYRES = j;
+  } catch (err) {
+    WHYRES = null;
+    const msg = err && err.message ? err.message : String(err);
+    $("whyStatus").innerHTML = err && err.fromRunner
+      ? `<span class="match bad">The seed runner failed to test this seed</span>: <code>${msg}</code>`
+      : `Seed runner not reachable (<code>${msg}</code>). Start it with <code>python deck/gui/seed_server.py</code> `
+        + `and keep it running; then press <b>Test the ingredients</b> again.`;
+  } finally {
+    $("btnWhy").disabled = false;
+  }
+  renderWhy();
+}
+
 /* ---------- wiring ---------- */
 function refresh() {
   const ctx = build();
@@ -2012,6 +2440,11 @@ async function boot() {
       $("refStatus").innerHTML = `Cell changed: press <b>Trace refinement</b> to trace the seed in <b>Seed</b>, in this cell.`;
       renderRefine();
     }
+    if (WHYRES) {                     // ... and so did the ingredient test
+      WHYRES = null;
+      $("whyStatus").innerHTML = `Cell changed: press <b>Test the ingredients</b> to test the seed in <b>Seed</b>, in this cell.`;
+    }
+    renderWhy();
     refresh();
   }));
   $("rngN").addEventListener("input", e => { $("rngVal").textContent = e.target.value; refresh(); });
@@ -2051,9 +2484,15 @@ async function boot() {
   $("thrTable").addEventListener("change", refresh);
   $("thrTableLbl").textContent = `The tables' rule: half the separation, ≤ ${DATA.meta.detect_cap_deg}°`;
   $("thrDeg").addEventListener("input", e => { $("thrVal").textContent = (+e.target.value).toFixed(1); refresh(); });
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { drawChart(); drawSpec(); renderRefine(); });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { drawChart(); drawSpec(); renderRefine(); renderWhy(); });
   $("btnRefine").addEventListener("click", runRefine);
   $("seedNum").addEventListener("input", () => { if (REFRES) renderRefine(); });   // warn: another seed typed
+  $("seedNum").addEventListener("input", renderWhy);       // the cell chart follows the seed; a test result warns
+  $("whyCmp").innerHTML = DATA.meta.methods.map(m => `<option>${m}</option>`).join("");
+  $("whyCmp").value = DATA.meta.methods.includes(WHY_DEFAULT_CMP) ? WHY_DEFAULT_CMP : DATA.meta.methods[0];
+  $("whyDraws").innerHTML = WHY_DRAWS.map(d => `<option value="${d}">${d}</option>`).join("");
+  $("whyCmp").addEventListener("change", drawWhyCell);
+  $("btnWhy").addEventListener("click", runWhy);
   $("refRow").addEventListener("change", e => { REF_ROW = e.target.value; REF_STEP = 0; renderRefine(); });
   $("refStep").addEventListener("input", e => setRefStep(+e.target.value));
   $("refFirst").addEventListener("click", () => setRefStep(0));
@@ -2065,7 +2504,7 @@ async function boot() {
     $("refViewAll").classList.toggle("on", m === "all"); $("refViewMove").classList.toggle("on", m === "move");
     renderRefine();                      // the legend follows the view
   };
-  window.addEventListener("resize", () => { if (REFRES) { drawRefF(); drawRefMap(); } });   // fonts follow the CSS width
+  window.addEventListener("resize", () => { if (REFRES) { drawRefF(); drawRefMap(); } renderWhy(); });   // fonts follow the CSS width
   $("refViewAll").addEventListener("click", () => setRefView("all"));
   $("refViewMove").addEventListener("click", () => setRefView("move"));
   $("refTbl").querySelector("tbody").addEventListener("click", e => {
@@ -2101,6 +2540,7 @@ async function boot() {
   $("zoomOut").addEventListener("click", () => zoomSpec(ZOOM_FACTOR));
   $("zoomHome").addEventListener("click", () => { SPEC_VIEW = null; drawSpec(); });
   refresh();
+  renderWhy();
 }
 boot();
 </script>

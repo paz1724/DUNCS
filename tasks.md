@@ -949,9 +949,147 @@ Rebuilt (64 slides).
 
 Status: Done
 
+## Task 41: GUI — MFOCUSS as spikes, seed-plot zoom, raw rows off by default
+Date: 2026-11-02
+Request: MFOCUSS should be spikes, not a continuous spectrum like ML (compare MATLAB MFOCUSS_Core, fix); zoom on the
+seed plot; raw, guarded-DU and ML-AP rows unchecked by default.
+Status: Done (dbf0e8f, pushed)
+
+## Task 42: DU-MFOCUSS must beat MFOCUSS everywhere, and stay the same algorithm
+Date: 2026-11-19
+Request: DU only adjusts λ and p, so it must beat MFOCUSS in every scenario (check with 2 agents); MFOCUSS ≈ 1° on
+one source and better than MUSIC on multipath.
+Status: Done (dbf0e8f, pushed)
+
+## Task 43: GUI columns, equal RMS of ML/MUSIC/MFOCUSS/IAA, unique colours
+Date: 2026-11-19
+Request: keep only RMS, MD and GOSPA; explain the equal RMS with 3 seeds and spectra (2 agents); pin unique colours;
+commit and push.
+Status: Done (3067a35, pushed)
+
+## Task 44: Rename and match the parameters to Hof
+Date: 2026-11-20
+Status: Done (b2cabeb)
+
+## Task 45: Decisions list, then the suggested fixes
+Date: 2026-11-21
+Request: the decisions to make, ≤ 10 words per bullet; then "do your suggested fixes".
+Status: Done (c5b0d34)
+
+## Task 46: Three-agent GUI check before every commit (global skill)
+Date: 2026-11-21
+Request: an agent derives the expected results, one runs the GUI, a judge compares; a table of every mismatch, each
+addressed.
+Status: Done (skill gui-check; used since)
+
+## Task 47: GUI — MUSIC, MFOCUSS, IAA and DU-MFOCUSS without the ML refine
+Date: 2026-11-21
+Status: Done (c5b0d34)
+
+## Task 48: DU without the ML refine; markers for colour-blind readers
+Date: 2026-11-22
+Status: Done (ff25291)
+
+## Task 49: Compact presentation of drawings and bullets
+Date: 2026-11-22
+Status: Done (9adec8c)
+
+## Task 50: Implementation-team presentation
+Date: 2026-11-23
+Request: ≤ 17 easy slides for people new to the project; choose the best algorithms; tables of every scenario for all
+algorithms; the best DoAFormer vs DU-MFOCUSS, MFOCUSS and ML; the chosen one's advantages.
+Status: Done (6c8b63a)
+
+## Task 51: Explain the ML refinement; try a refinement with a prior
+Date: 2026-11-23
+Status: Done (DU's prior refine with an echo rule, 9c983ac)
+
+## Task 52: Equations, comparison plots, the ML refine step by step (deck)
+Date: 2026-11-24
+Request: LaTeX equations of each algorithm, the comparison table, example plots (≤ 24 slides); the ML refine in detail
+with a worked example; overflow is fine.
+Status: Done (9c983ac)
+
+## Task 53: GUI — investigate the ML refine process
+Date: 2026-11-24
+Request: a refinement view; why DU is better without the refine; the spectrum MFOCUSS shows; does the refine rerun the
+DF; the in-between peak; the curve that is not MFOCUSS's.
+Status: Done (9c983ac)
+
+## Task 54: |est − peak|, and why no algorithm handles multipath seed 1
+Date: 2026-11-25
+Status: Done (committed 2026-12-02) (GUI "why" line, deck "A hard seed" slides)
+
+## Task 55: More plots and worked examples; the GUI "Why this seed is hard" panel
+Date: 2026-11-25
+Status: Done (committed 2026-12-02) (GUI check rounds 20–21 PASS)
+
+## Task 56: A script to reproduce the hard-seed results and check the GUI and deck
+Date: 2026-11-26
+Request: prints its own plots, modular, loads the GUI's data, one HTML with tabs of comparison plots and tables, opens
+at the end.
+Status: Done (committed 2026-12-02) (deck/check_hard_seed.py; 264 of 264 agree)
+
+## Task 57: 29 Nov 2026 — the implementation deck, and three questions
+Date: 2026-11-29
+Request: the user's queries of the day, one subtask each.
+Status: Done (committed 2026-12-02)
+- `[x]` List the big tasks since 2 November (chat answer)
+- `[x]` RMS and MD next to GOSPA in the presentation
+- `[x]` Explain DU's prior refine vs MFOCUSS's ML refine (chat answer, seed-57 figure)
+- `[x]` Deck: the prior refine's procedure vs DU-MFOCUSS's own output (deck/prior_refine_example.py)
+- `[x]` Deck: the MFOCUSS baseline in every table, and in the ranking
+- `[x]` Deck: DoAFormer-Lite vs DoAFormer, purpose and changes
+- `[x]` Deck: every table's numbers on a green–yellow–red scale
+- `[x]` ML-2D should be best on Synth→Synth: no bug; the networks lean on the generator (deck/ml2d_learned_check.py)
+- `[x]` Why the two-source CRLB sits above most algorithms (chat answer)
+- `[x]` Deck: memory size of DoAFormer-Lite, DoAFormer, DU-MFOCUSS and SubspaceNet
+- `[x]` Why the CRLB rises with reuse (chat answer, deck/crb_pair_curves.py)
+- `[x]` This list in tasks.md, and a "Tasks" section at the end of the deck with today's date
+- `[x]` Deck: DoAFormer's block diagram, each block linked to its own slide (deck/doaformer_blocks.py)
+- `[x]` One task for today, with its subtasks
+
+## Task 58: Status list of 29 Nov 2026, and MFOCUSS's settings
+Date: 2026-11-29
+Request: the user's status note (photo): go over every item, step by step; then MFOCUSS's settings in this run, and
+why MFOCUSS (Hof raw) trails the other algorithms.
+Status: Done (committed 2026-12-02) (slides 4, 23, 38, 49–53; deck/coherence_phase_check.py, deck/mfocuss_raw_check.py)
+- `[x]` ML refine: references to the algorithm
+- `[x]` DoAFormer: the block diagram and a high-level explanation
+- `[x]` Synth→Synth: why DoAFormer beats ML-2D with two targets
+- `[x]` Synth→Synth: why DoAFormer improves as the two paths correlate while ML-2D worsens
+- `[x]` Synth→Synth: why the networks go below the two-emitter CRLB
+- `[x]` How many parameters each AI model has (a slide)
+- `[x]` MFOCUSS (Hof raw): its settings (p, λ and the rest), and why it trails
+
+## Task 59: MFOCUSS block by block, then fix the generator and rerun
+Date: 2026-11-30
+Request: investigate why MFOCUSS (Hof raw) is so bad and what its algorithmic parameters are; slides with a block
+diagram and detail slides (LaTeX, each parameter's purpose and the value chosen); then fix the scene generator and rerun.
+Status: Done (committed 2026-12-02)
+- `[x]` Test the suspects: Hof's regularized solve, the beamscan start, the iteration cap (deck/mfocuss_variants_check.py)
+- `[x]` Deck: MFOCUSS block diagram, each block linked to a slide with its equations, purpose and value
+- `[x]` Generator: a random phase between the two multipath paths; echoes scaled with their source's power
+- `[x]` Retrain the learned models on the fixed generator; re-tune DU's prior refine (echo rule off); rerun the bench
+- `[x]` Regenerate every dependent result, the GUI and all decks; check them (MATLAB parity, GUI check, verifier)
+- `[x]` Fixes found on the way: Hof's edge skip in the MATLAB harness; ρ replays keep the scene stream; history slides
+  end at the last old-generator run; DU's training fallback keeps the deployed weights
+
+## Task 60: Designs for the open decisions, then all of them
+Date: 2026-12-02
+Request: show how tasks 57–59 were done, design every open decision; then "implement all" (D1–D7).
+Status: In progress
+- `[x]` D3: main-session effort xhigh → high (~/.claude/settings.json)
+- `[x]` D5: GUI guarded-row note on Hof's edge-skip seeds ("from no start"); GUI check round 22.2 PASS
+- `[x]` D6: commit tasks 54–59 and D5
+- `[ ]` D1: retrain DU-MFOCUSS against the re-tuned prior; re-tune the prior once if DU changed
+- `[ ]` D2: generator-shift cells (deck/shift_cells.py); networks trained on ρ ~ U(0.5, 0.99), SNR 6–40 dB if needed
+- `[ ]` D4: DU's deployed angles on the ±70° edge: keep, drop or keep-if, on dev (deck/du_edge_check.py)
+- `[ ]` One bench rerun, regeneration, checks (reference, verifier, GUI), all decks rebuilt
+- `[ ]` D7: swap in the new implementation deck once PowerPoint has closed it
+
 ## In Progress
 
-- `[ ]` 
 
 ## Backlog
 

@@ -3,7 +3,7 @@ function hof_ref_run(inFile, outFile)
 %  Production defaults (cArray.Define_default_excel_params_HH_DOA). Only the bench protocol is
 %  imposed: numPeaks = the true source count, peak cone discardDfFOV = coneDeg. The steering matrix
 %  is the exact recorded manifold the Python ports use (Phasor on Azimuth_All).
-%  Every DF goes through Filter_non_valid_DFs, as Calc_DOA_Core runs it. MFOCUSS runs twice: at
+%  Every DF goes through Determine_skip_DOA and Filter_non_valid_DFs, as Calc_DOA_Core runs them (skip: R.skip). MFOCUSS runs twice: at
 %  sMF.lambdaInit (mf_*, the untrained DU-MFOCUSS reference) and with Calc_DOA_Core's Lambda stage
 %  (mfp_*): the deployed 'lambda_threshold' rule on Calc_MDL_AIC's eigEntropy. If the input carries pairLambda,
 %  a third run is the bench's MFOCUSS (mfb_*): the stage's lambda on one source, pairLambda on a pair -- the
@@ -28,7 +28,7 @@ R = struct('ml_X', nan(G, K), 'ml_DOA', nan(N, K), 'mf_X', nan(G, K), 'mf_DOA', 
            'mf_count', nan(1, K), 'mfp_X', nan(G, K), 'mfp_DOA', nan(N, K), 'mfp_count', nan(1, K), ...
            'mfp_lambda', nan(1, K), 'mfb_X', nan(G, K), 'mfb_DOA', nan(N, K), 'mfb_count', nan(1, K), ...
            'mfb_lambda', nan(1, K), 'iaa_X', nan(G, K), 'iaa_DOA', nan(N, K), ...
-           'mu_X', nan(G, K), 'mu_DOA', nan(N, K), 'mu_numPaths', nan(1, K));
+           'mu_X', nan(G, K), 'mu_DOA', nan(N, K), 'mu_numPaths', nan(1, K), 'skip', nan(1, K));
 R.focusAz = S.az(focus0);
 for k = 1:K
     x = S.X(:, :, k);
@@ -37,7 +37,13 @@ for k = 1:K
     obj = cArray(struct('sSim', sSim, 'sAlg', sAlg));
     sML = obj.Calc_DOA_ML(x, sAlgo);
     R.ml_X(:, k) = sML.X;
-    d = sML.DOA(:); R.ml_DOA(1:numel(d), k) = d;
+    %% Determine_skip_DOA, as Calc_DOA_Core runs it (bSkipifEdgeML: the beamscan maximum on the dictionary's
+    %  first or last atom -> Calc_DF returns no DOA, for every algDOA, ML included)
+    skipDOA = obj.Determine_skip_DOA(sML, x);
+    R.skip(k) = skipDOA;
+    if ~skipDOA
+        d = sML.DOA(:); R.ml_DOA(1:numel(d), k) = d;
+    end
     %% The Lambda stage (cArray.Classify_Lambda with the deployed model)
     sEig = cHofEstimator.Calc_MDL_AIC(x);
     featVec = nan(1, EIG_ENTROPY_IDX); featVec(EIG_ENTROPY_IDX) = sEig.eigEntropy;
@@ -58,7 +64,10 @@ for k = 1:K
         elseif a == "MFOCUSS-bench"
             obj.sAlg.sMF.lambdaInit = R.mfb_lambda(k);
         end
-        sDF = obj.Filter_non_valid_DFs(obj.Calc_DF(x, sML, sAlgo, [], false));
+        if skipDOA
+            continue                       % Calc_DF(..., skipDOA) returns DOA = NaN: the NaN columns stay
+        end
+        sDF = obj.Filter_non_valid_DFs(obj.Calc_DF(x, sML, sAlgo, [], skipDOA));
         d = sDF.DOA(:);
         switch a
             case "MFOCUSS"

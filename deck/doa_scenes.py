@@ -49,6 +49,14 @@ CONSTANT_MODULUS = True          # each waveform is exp(j 2 pi U), U ~ U(0,1) pe
 PHASE_NOISE_DEG = 1.0            # per-element, per-snapshot phase noise on the signal part, as Hof adds
                                  # it: sSim.phaseNoise_deg = clip(f / 150 MHz, 1, 5) deg (Update_phase_noise).
 RHO_PARTIAL = 0.9                # partial coherence for "multipath" pairs (rho=1 is degenerate)
+RANDOM_PATH_PHASE = True         # since 2026-11-30: a multipath pair's second path arrives with a phase drawn
+                                 # uniformly per scene, as a reflection over another path length does:
+                                 # s2 = rho e^(j phi) s1 + sqrt(1 - rho^2) w. Until then phi was 0, the hard case
+                                 # for ML, and the networks trained only on it (deck/coherence_phase_check.py:
+                                 # with a random phase ML-2D beat both networks on multipath).
+ECHO_SCALES_WITH_POWER = True    # since 2026-11-30: an echo's waveform carries its own source's power, so
+                                 # DATASIM_POWER_BUDGET is relative to that direct path, as documented. Until
+                                 # then the weaker reuse source's echoes were sum(g^2)/p over budget (up to -7 dB).
 POWER_IMBALANCE = (0.3, 1.0)     # weaker source's power relative to the stronger one
 DATASIM_GAIN = (0.10, 0.30)      # specular reflection AMPLITUDE = -20..-10 dB power
 DATASIM_NREFL = (1, 3)           # inclusive number of reflections per source
@@ -147,7 +155,7 @@ def _apply_envelope_delay(A, s, angles_deg, bw_hz=SIGNAL_BW_HZ):
 
 
 def make_scene(steer, angles_deg, rng, *, T=8, rho=0.0, powers=None, datasim=False,
-               refl_coherence=DATASIM_REFL_COHERENCE, parts=None):
+               refl_coherence=DATASIM_REFL_COHERENCE, parts=None, draw_path_phase=None):
     """Build one received snapshot matrix x [N, T] from explicit signals (no global RNG).
 
     Args:
@@ -163,8 +171,12 @@ def make_scene(steer, angles_deg, rng, *, T=8, rho=0.0, powers=None, datasim=Fal
         parts: a dict to fill with the scene's ingredients, for deck/ml_refine_example.py (2026-11-24):
             "echoes" [(source index, angle, amplitude)], "powers" (each direct path's), and "direct", "echo",
             "gain", "phase", "noise" with x = (direct + echo) * gain * phase + noise, and "waves", the direct paths'
-            waveforms [M, T] (their coherence, for the GUI's refinement view, 2026-11-25). Recording draws nothing:
-            x is the same. None records nothing.
+            waveforms [M, T] (their coherence, for the GUI's refinement view, 2026-11-25), and "path_phase", the
+            second path's phase in the coherent mix (0 when it has none). Recording draws nothing: x is the same.
+            None records nothing.
+        draw_path_phase: whether to draw the second path's phase; None = when the pair is mixed (M > 1, rho > 0).
+            A replay of a coherent cell at another rho passes True, so its rng stream, and every other draw, stay
+            the cell's own (eval_150.cell_scenes, 2026-12-01); at rho = 0 the drawn phase mixes nothing.
     Returns:
         x [N, T] complex, and the drawn SNR label in dB: per element, at the reference element of the
         main (strongest) source (see SNR_REF_ELEMENT).
@@ -186,10 +198,15 @@ def make_scene(steer, angles_deg, rng, *, T=8, rho=0.0, powers=None, datasim=Fal
         return np.exp(2j * np.pi * rng.random(shape)) if CONSTANT_MODULUS else cn(shape)
 
     s = wave((M, T))
+    path_phase = 0.0
+    draw = (M > 1 and rho > 0) if draw_path_phase is None else bool(draw_path_phase)
+    phi = float(2 * np.pi * rng.random()) if draw and RANDOM_PATH_PHASE else 0.0   # the second path's own phase
     if M > 1 and rho > 0:                                                     # PARTIAL coherence
-        s[1] = rho * s[0] + np.sqrt(max(0.0, 1.0 - rho ** 2)) * s[1]
+        path_phase = phi
+        s[1] = rho * np.exp(1j * path_phase) * s[0] + np.sqrt(max(0.0, 1.0 - rho ** 2)) * s[1]
+    p_src = np.ones(M) if powers is None else np.asarray(powers, float)       # each direct path's power
     if powers is not None:
-        s = s * np.sqrt(np.asarray(powers, float))[:, None]
+        s = s * np.sqrt(p_src)[:, None]
 
     clean = _apply_envelope_delay(A, s, angles_deg) if EXACT_DELAY else A @ s
     direct, echo_sum, echoes = clean, np.zeros_like(clean), []               # parts' record only
@@ -206,8 +223,10 @@ def make_scene(steer, angles_deg, rng, *, T=8, rho=0.0, powers=None, datasim=Fal
                 # DATASIM_REFL_COHERENCE). This is what keeps the DIRECT path identifiable -- with
                 # a verbatim copy the two fuse into one wavefront and the ground truth stops being
                 # a property of the data at all.
+                # its own part carries the source's power (ECHO_SCALES_WITH_POWER), as s[si] already does
+                own = np.sqrt(p_src[si]) if ECHO_SCALES_WITH_POWER else 1.0
                 s_ref = (refl_coherence * s[si:si + 1]
-                         + np.sqrt(max(0.0, 1.0 - refl_coherence ** 2)) * wave((1, T)))
+                         + np.sqrt(max(0.0, 1.0 - refl_coherence ** 2)) * own * wave((1, T)))
                 # the echo shares its direct path's scale, so gm stays its amplitude relative to it
                 echo = np.asarray(steer(ref))[:, None] / ref_gain[si]
                 term = (gm * np.exp(2j * np.pi * rng.random()) * echo) * s_ref
@@ -227,7 +246,7 @@ def make_scene(steer, angles_deg, rng, *, T=8, rho=0.0, powers=None, datasim=Fal
     noise = cn((N, T))
     if parts is not None:
         parts.update(echoes=echoes, direct=direct, echo=echo_sum, gain=10 ** (snr_db / 20.0) / np.sqrt(np.max(p)),
-                     phase=phase, noise=noise, powers=p, waves=s)
+                     phase=phase, noise=noise, powers=p, waves=s, path_phase=path_phase)
     return signal + noise, snr_db
 
 

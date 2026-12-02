@@ -237,12 +237,16 @@ def fig_crawl(log, dips):
     """Why sweeps crawl: angle k's f in the sweep before the first dip, a dip sweep, and the sweep after the last one.
     In mdB re the window's top: the tops differ by thousandths of a dB."""
     k = dips[0]["angle"] - 1
-    pick_s = [dips[0]["sweep"] - 1, dips[len(dips) // 2]["sweep"], dips[-1]["sweep"] + 1]
+    have = sorted({l["sweep"] for l in log if l["step"] == "sweep" and l["k"] == k})
+    want = [dips[0]["sweep"] - 1, dips[len(dips) // 2]["sweep"], dips[-1]["sweep"] + 1]
+    pick_s = list(dict.fromkeys(min(have, key=lambda h: abs(h - w)) for w in want))   # a dip on the first or last
+                                                                                     # sweep: the nearest one logged
     ent = {l["sweep"]: l for l in log if l["step"] == "sweep" and l["k"] == k and l["sweep"] in pick_s}
     span = [a for s in pick_s for a in (ent[s]["frm"], ent[s]["to"])] + [d["higher_top"] for d in dips]
     view = (E.MG >= min(span) - CRAWL_PAD_DEG) & (E.MG <= max(span) + CRAWL_PAD_DEG)
     c, shape, _ = C.STYLE[REFINED]
-    fig, axes = plt.subplots(1, len(pick_s), figsize=(12.6, 3.6), sharey=True)
+    fig, axes = plt.subplots(1, len(pick_s), figsize=(12.6, 3.6), sharey=True, squeeze=False)
+    axes = axes[0]
     lows = []
     for ax, s in zip(axes, pick_s):
         l = ent[s]

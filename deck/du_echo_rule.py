@@ -25,7 +25,8 @@ W_ECHO = 10.0 ** (-np.arange(1, 25) / 8)                 # the scale family's pr
 ADOPTED_GAP, ADOPTED_W = 5.6, 10 ** (-5 / 8)             # the adopted rule (eval_150.DU_ECHO_GAP / DU_ECHO_W)
 SCALE_COH_RHO = ("coh", "coh_max")                       # scale_coh: the coherence it also asks for ...
 SCALE_COH_RHO_T = (0.5, 0.6, 0.7, 0.8)                   # ... above these
-BASES = {"deployed": ("coh_ref", 6.0, 10 ** (27 / 8), 1.0),
+BASES = {"deployed": ("coh_ref", 6.0, 10 ** (17 / 8), 10 ** (13 / 8)),   # eval_150.DU_PRIOR_*, re-tuned 2026-11-30
+         "deployed until 2026-11-30": ("coh_ref", 6.0, 10 ** (27 / 8), 1.0),
          "own<=1.10": ("coh_ref", 4.0, 1333.521432163324, 0.31622776601683794),
          "own<=1.05": ("coh_ref", 2.0, 421.6965034285823, 0.4216965034285822)}
 

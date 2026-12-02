@@ -409,8 +409,14 @@ def du_gate(x, raw, refined, M):
 # pooled ratio 0.9995 (a tie); +/- 4 deg scored 0.831 with 0.997 there. On a sixth of the dev scenes all three
 # reuse >= 25 types sit near 1 (up to 1.007), as du_gate's do: the margin there is within sampling noise.
 DU_PRIOR_WIN_DEG = 6.0             # search half-width around DU's own angles
-DU_PRIOR_W_INC = 10 ** (27 / 8)    # w at rho = 0, ~2371 deg^2: an independent-looking pair follows the likelihood
-DU_PRIOR_W_COH = 10 ** (0 / 8)     # w at rho = 1, 1 deg^2: a coherent-looking pair stays near DU's angles
+# Re-tuned 2026-11-30 on the fixed generator (a random phase between multipath paths, echoes at their source's power;
+# doa_scenes.RANDOM_PATH_PHASE / ECHO_SCALES_WITH_POWER), by deck/du_prior_refine.py on the same DEV scenes and rule:
+# with a realistic path phase the ML fit is no longer biased on coherent pairs, so the prior is weaker there (w_coh 1
+# -> 42 deg^2) and on independent ones the fit is weighed a little less (w_inc 2371 -> 133). Dev: no scene type above
+# MFOCUSS + ML refine (12 of 15 beat, 3 tie; mean ratio 0.949), and none above DU's own output (worst 0.985). The
+# values until then (10^(27/8), 10^(0/8)) trailed MFOCUSS + ML refine on the fixed generator's multipath dev scenes.
+DU_PRIOR_W_INC = 10 ** (17 / 8)    # w at rho = 0, ~133 deg^2: an independent-looking pair mostly follows the likelihood
+DU_PRIOR_W_COH = 10 ** (13 / 8)    # w at rho = 1, ~42 deg^2: a coherent-looking pair, a milder pull to DU's angles
 DU_PRIOR_WIN_TOL = 1e-6            # grid angles are rounded to 0.1 deg: a window edge counts
 DU_PRIOR_POWER_FLOOR = 1e-12       # tr[P_perp R] >= this * tr R (a perfect fit is not -inf)
 DU_SAME_TOL_DEG = 1e-9             # an estimate this close to DU's own (or the refined) angles is that estimate
@@ -426,6 +432,10 @@ DU_SAME_TOL_DEG = 1e-9             # an estimate this close to DU's own (or the 
 # (du_prior_refine_own.json): the rest of the loss sits on scenes whose echoes 8 snapshots cannot show.
 DU_ECHO_GAP = 5.6                  # echo_gap above this: the scene shows power outside the M-source subspace
 DU_ECHO_W = 10 ** (-5 / 8)         # ... and w is multiplied by this, ~0.237: a stronger prior on DU's own angles
+# Off since 2026-11-30, on the fixed generator: the re-tuned prior (DU_PRIOR_W_*) is below DU's own output on every dev
+# type already (worst ratio 0.985), the rule's reason; on top of it the adopted echo rule ties or trails (2 types),
+# and the best echo rule found gains 0.2 % (deck/du_echo_rule.py: mean ratio 0.9472 vs 0.9490).
+DU_ECHO_RULE = False
 
 
 def echo_gap(x, M):
@@ -459,7 +469,7 @@ def du_deploy(x, raw, refined, M):
         return refined, dict(ev, source="one source" if M < 2 else "short", kept_raw=False)
     w = float(np.exp((1 - c_ref) * np.log(DU_PRIOR_W_INC) + c_ref * np.log(DU_PRIOR_W_COH)))
     gap = echo_gap(x, M)
-    if gap > DU_ECHO_GAP:                              # echoes: a stronger prior on DU's own angles
+    if DU_ECHO_RULE and gap > DU_ECHO_GAP:             # echoes: a stronger prior on DU's own angles (off since 11-30)
         w *= DU_ECHO_W
     R = (x @ x.conj().T) / x.shape[1]
     t = float(np.real(np.trace(R)))
@@ -478,7 +488,7 @@ def du_deploy(x, raw, refined, M):
     est = ang[j]
     same = lambda a, b: bool(np.max(np.abs(a - b)) <= DU_SAME_TOL_DEG)
     source = "own" if same(est, raw) else "refined" if same(est, ref) else "near"
-    return est, dict(ev, source=source, kept_raw=source == "own", w=w, echo_gap=gap, echo=gap > DU_ECHO_GAP,
+    return est, dict(ev, source=source, kept_raw=source == "own", w=w, echo_gap=gap, echo=DU_ECHO_RULE and gap > DU_ECHO_GAP,
                      move=float(np.max(np.abs(est - raw))),
                      refined_move=float(np.max(np.abs(ref - raw))), gain=float(Lc[-2] - Lc[j]),
                      refined_gain=float(Lc[-2] - Lc[-1]))
@@ -710,25 +720,36 @@ RUN_NOTE = ("150 MHz; ML/MUSIC/MFOCUSS/IAA = Hof cArray ports (true M, +/-70 con
             "at the refined angles; until that evening |rho| <= 0.56 at its own or the refined angles); the guard still "
             "picks between the two always-refined rows. Since the night of 2026-11-23 a pair angle that the count-aware "
             "refinement leaves on the +/-70 deg cone edge is not reported (drop_cone_edge; tested on dev scenes), so those "
-            "rows may report fewer than M; DU-MFOCUSS's prior search still gets all M refined angles as its candidate. Since 2026-11-24 DU-MFOCUSS's prior is stronger (w x 10^(-5/8)) where R's (M+1)-th eigenvalue exceeds 5.6 times the mean of the smaller ones, a sign of unmodelled echoes (deck/du_echo_rule.py, tuned on dev scenes).")
+            "rows may report fewer than M; DU-MFOCUSS's prior search still gets all M refined angles as its candidate. Since 2026-11-24 DU-MFOCUSS's prior is stronger (w x 10^(-5/8)) where R's (M+1)-th eigenvalue exceeds 5.6 times the mean of the smaller ones, a sign of unmodelled echoes (deck/du_echo_rule.py, tuned on dev scenes), until 2026-11-30. "
+            "Since 2026-11-30 the scene generator draws a multipath pair's path phase at random (it was 0 deg) and an "
+            "echo carries its own source's power; DoAFormer, DoAFormer-Lite and SubspaceNet were retrained on it "
+            "(DU-MFOCUSS's training found no candidate that passed validation and kept its earlier weights); DU-MFOCUSS's "
+            f"prior was re-tuned on dev scenes (w_inc {DU_PRIOR_W_INC:.0f}, w_coh {DU_PRIOR_W_COH:.0f} deg^2) and its echo "
+            "rule turned off.")
 
 
-def cell_scenes(scen, cname, n=N, parts=None):
+def cell_scenes(scen, cname, n=N, parts=None, rho=None):
     """Yield (gt, x, snr_db) for the first n realizations of one cell, in evaluation order.
 
     The ONLY source of evaluation scenes. The cell's generator is sequential, so realization i
     depends on every draw before it; the GUI's seed runner replays this same stream to rebuild
     seed i, which is what lets it check a rerun against the stored trace.
     parts: a list; each scene appends make_scene's record of its ingredients (deck/ml_refine_example.py).
+    rho: None = the cell's own coherence. Another value replays the same stream with the pair's waveforms mixed at
+        that coherence instead (the GUI's ingredient study, 2026-11-25): make_scene's rho mixes the drawn waveforms, and
+        the path phase is drawn whenever the cell draws it (draw_path_phase), so every other draw (angles, echoes, SNR,
+        phase noise, noise) stays the same.
     """
-    M, gap, rho, imb = SCEN[scen]
+    M, gap, rho_cell, imb = SCEN[scen]
+    rho = rho_cell if rho is None else rho
     _, dom, datasim = next(c for c in COLUMNS if c[0] == cname)
     rng = np.random.default_rng(SEEDS[scen] + (7919 if datasim else 0) + (104729 if dom == "datasim" else 0))
     for _ in range(n):
         gt = draw_angles(rng, M, gap_deg=gap)
         pw = [float(rng.uniform(*POWER_IMBALANCE)), 1.0] if imb else None
         rec = None if parts is None else {}
-        x, snr_db = make_scene(steer, gt, rng, T=T, rho=rho, powers=pw, datasim=datasim, parts=rec)
+        x, snr_db = make_scene(steer, gt, rng, T=T, rho=rho, powers=pw, datasim=datasim, parts=rec,
+                               draw_path_phase=M > 1 and rho_cell > 0)      # the cell's own stream at any rho
         if parts is not None:
             parts.append(rec)
         yield gt, x, snr_db
@@ -772,7 +793,7 @@ def main():
                        du_deploy={"rule": "argmin w(rho) * N T ln tr[P_perp R] + squared move [deg^2], within win of "
                                           "DU's angles, or DU's own pair, or its ML refinement",
                                   "w_inc": DU_PRIOR_W_INC, "w_coh": DU_PRIOR_W_COH, "win_deg": DU_PRIOR_WIN_DEG,
-                                  "echo_gap": DU_ECHO_GAP, "echo_w": DU_ECHO_W},
+                                  "echo_rule": DU_ECHO_RULE, "echo_gap": DU_ECHO_GAP, "echo_w": DU_ECHO_W},
                        refine_drop_edge={"on": REFINE_DROP_EDGE, "cone_edge_deg": CONE_EDGE_DEG,
                                          "keep_all_m": list(REFINE_KEEP_EDGE)})
     if ADD_COUNT:                                  # the rows it rescores describe themselves

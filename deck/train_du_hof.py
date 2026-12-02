@@ -23,7 +23,7 @@ only if, on the VALIDATION scenes, it is no worse than MFOCUSS on every type and
 pick on the objective. "No worse" is exact for the raw and always-refined rows (ratio <= 1; zero coefficients,
 MFOCUSS itself, always qualify) and, for the gated row, the bench's own test: no type trails MFOCUSS + ML refine by
 a paired bootstrap of RMS GOSPA (95 %; build_deck._pair_word). If no candidate qualifies, the previous weights
-(KEEP_FROM) are kept and the log says so.
+(KEEP_FROM: the deployed file, read before this run overwrites it) are kept and the log says so.
 
 Scenes are retrain_150's (same generator, seeds, mix and training size), so DU sees what the other learned
 models were trained on; the validation set is larger, so each scene type has enough scenes to compare.
@@ -59,8 +59,12 @@ TR_SUBSET = {1: 800, 2: 1200}                              # training scenes per
 #   2026-11-21: trained on Hof's ML grid against the always-refined row, before the gate (2026-11-22).
 WARM = [(f"data/weights/pre_anchor/du_hof_150MHz_{TAG}.json", 0.99),
         (f"data/weights/pre_hofgrid/du_hof_150MHz_{TAG}.json", None),
-        (f"data/weights/pre_dugate/du_hof_150MHz_{TAG}.json", None)]
-KEEP_FROM = f"data/weights/pre_dugate/du_hof_150MHz_{TAG}.json"   # the regimes not retrained keep these coefficients
+        (f"data/weights/pre_dugate/du_hof_150MHz_{TAG}.json", None),
+        (f"data/weights/du_hof_150MHz_{TAG}.json", None)]          # the deployed weights (read before this run saves)
+# The regimes not retrained, and a regime where no candidate qualifies, keep the DEPLOYED coefficients, read here before
+# this run overwrites them. Until 2026-12-01 this was pre_dugate's file: a fallback then reverted DataSim's pairs to
+# the 2026-11-22 set instead of the deployed one (the verifier of 2026-12-01).
+KEEP_FROM = f"data/weights/du_hof_150MHz_{TAG}.json"
 WARM_ANCHOR = {1: 0.01, 2: None}                           # the anchor a fixed-lambda DU is shifted to: the Lambda
                                                            # stage's usual pick on one source; None = the pair lambda
 GENERATIONS = 2 if SMOKE else 60

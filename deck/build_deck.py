@@ -5570,7 +5570,11 @@ def add_hof_port_slide():
         if nchol:
             check += (f" On {nchol} IAA scene{'s' if nchol > 1 else ''}, MATLAB's round-off took Inv_chol's wrong branch; "
                       "replayed that way, it matches. The bench always inverts correctly, so its IAA differs there.")
-        symptom = (f"For a lone source the old Python MFOCUSS lit {100 * hp['old_python_mfocuss_wide_share_median']:.0f}\u202f% of the ±70° cone "
+        nskip = hp.get("edge_skip", {}).get("scenes", 0)
+        if nskip:
+            check += (f" On {nskip} scene{'s' if nskip > 1 else ''} the beamscan peaks on the dictionary's end: Hof and "
+                      "the bench both skip the DF (bSkipifEdgeML).")
+        symptom =(f"For a lone source the old Python MFOCUSS lit {100 * hp['old_python_mfocuss_wide_share_median']:.0f}\u202f% of the ±70° cone "
                    f"within {-hp['wide_db']:.0f} dB of its peak (median of {hp['single_scenes']} scenes); Hof's lights "
                    f"{100 * hp['hof_mfocuss_wide_share_median']:.1f}\u202f%: one spike. The seed inspector showed exactly that wide curve. "
                    "And on single sources every row read about the same number.")
@@ -6219,12 +6223,18 @@ _DU_LOGS_PRE_HOFGRID = {d: Path(rf"C:/GitHub/DUNCS/data/weights/pre_hofgrid/du_h
                         for d in ("synth", "datasim")}         # the 2026-11-19 DU, trained on the 0.2-deg refinement
 _DU_RETRAIN_REF = _E150.with_name("du_retrain_refcheck.json")   # the reference and verifier agents' verdicts
 _run_word_cache = {}
+# The last bench on the generator before 2026-11-30 (a multipath pair's path phase 0, echoes not scaled by power). The
+# rounds before then end there: their paired before/after needs the same scenes, and the fix redrew the multipath and
+# DataSim ones. deck/eval_150.py's run of 2026-12-01 is _E150.
+_E150_PRE_GEN = _E150.parent / "pre_gen1130" / "eval_150.json"
+_E150_LAST_OLD = _E150_PRE_GEN if _E150_PRE_GEN.exists() else _E150
 
 
 def _run_word(scen, col, m, old, new=None):
-    """'beats', 'trails' or 'ties with': row m in run `new` (default: today's) against the same row in run `old`, on
-    GOSPA, by _pair_word's paired bootstrap. Every run draws the same seeds, so scene i is the same scene in both."""
-    new = _E150 if new is None else new
+    """'beats', 'trails' or 'ties with': row m in run `new` against the same row in run `old`, on GOSPA, by
+    _pair_word's paired bootstrap. Both must hold the same scenes; the default `new` is the last run on the old
+    generator (_E150_LAST_OLD), where every earlier round ended."""
+    new = _E150_LAST_OLD if new is None else new
     key = (scen, col, m, old, new)
     if key not in _run_word_cache:
         import numpy as _np
@@ -6664,7 +6674,9 @@ def add_du_prior_slide():
         return _journey_slide(title, "DUNCS", "[run du_prior_refine.py, then eval_150.py --add-count]", [])
     pr = _json.loads(_DU_PRIOR.read_text(encoding="utf-8"))
     lim = _json.loads(_DU_GATE.read_text(encoding="utf-8"))["map_limit"]
-    dep, old = _E150_META["du_deploy"], _E150_PRE_PRIOR
+    old = _E150_PRE_PRIOR
+    dep = _json.loads((_E150_PRE_EDGE if _E150_PRE_EDGE.exists() else _E150_LAST_OLD).read_text(encoding="utf-8"))[
+        "meta"]["du_deploy"]                                   # this round's own settings (its run, before the edge drop)
     key = pr["picked"]
     pick, gate = pr["settings"][key], pr["map_gate"]
     rho_key, win = key.split("|")
@@ -6852,10 +6864,11 @@ def add_refine_edge_slide():
     lab = _E150_META.get("labels", {})
     shown = lambda m: lab.get(m, m)
     old = _E150_PRE_EDGE
+    new = _E150_PRE_ECHO if _E150_PRE_ECHO.exists() else _E150_LAST_OLD   # the run that closed this round (11-23 night)
     before = {m: _edge_counts(old, m, cone) for m in _EDGE_ROWS}
-    after = {m: _edge_counts(_E150, m, cone) for m in _EDGE_ROWS}
+    after = {m: _edge_counts(new, m, cone) for m in _EDGE_ROWS}
     tr_old = _np.load(old.with_name(old.stem + "_traces.npz"))
-    tr_new = _np.load(_E150.with_name(_E150.stem + "_traces.npz"))
+    tr_new = _np.load(new.with_name(new.stem + "_traces.npz"))
     widest = max(float(_np.nanmax(_np.abs(tr_old[k]))) for k in tr_old.files if k.endswith("____az"))
     chk = {v: _json.loads(p.read_text(encoding="utf-8")) for v, p in _EDGE_CHECK.items()}
     rows_chk = ("MUSIC", "MFOCUSS", "IAA")
@@ -6876,17 +6889,17 @@ def add_refine_edge_slide():
                       + len(chk["drop_edge"]["rows"][m]["trails_each"]) for m in rows_chk)
     cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
     at = [(a, b) for a in _E150_SOURCES for b in cols]
-    words = {m: [_run_word(s_, c_, m, old) for s_, c_ in at] for m in _EDGE_ROWS}
+    words = {m: [_run_word(s_, c_, m, old, new) for s_, c_ in at] for m in _EDGE_ROWS}
     du_ident = all(_np.array_equal(tr_old[k], tr_new[k], equal_nan=True)
                    for k in tr_old.files if k.endswith("est__DU-MFOCUSS"))
-    pre, now = _run_cells(old), _E150_CELLS
+    pre, now = _run_cells(old), _run_cells(new)
     mean = lambda cells, m: float(_np.mean([cells[f"{s_}|{c_}|{m}"][4] for s_ in _E150_PAIRS for c_ in cols]))
     bench = "; ".join(f"{shown(m)}: {_words_txt(words[m])}, pairs {mean(pre, m):.2f} → {mean(now, m):.2f}°"
                       for m in _EDGE_ROWS)
     ref = _json.loads(_EDGE_REF.read_text(encoding="utf-8")) if _EDGE_REF.exists() else None
     keep = _edge_keep_txt() if _EDGE_KEEP.exists() and _EDGE_KEEP_NPZ.exists() else "[run deck/refine_edge_keep.py]"
     rng = lambda i: _range_txt([before[m][i] for m in _EDGE_ROWS], "{}")
-    cost = {m: _edge_cost(old, _E150, m, cone) for m in _EDGE_ROWS}
+    cost = {m: _edge_cost(old, new, m, cone) for m in _EDGE_ROWS}
     # cell layout index 2: RMS over all sources, a miss counted as a 90-deg error (meta.cell_layout "rms_all")
     rms_all = lambda cells: float(_np.mean([cells[f"{s_}|{c_}|{m}"][_E150_META["cell_layout"].index("rms_all")]
                                             for m in _EDGE_ROWS for s_ in _E150_PAIRS for c_ in cols]))
@@ -6945,23 +6958,25 @@ _DU_ECHO_REF = _E150.with_name("du_echo_refcheck.json")           # the verifier
 def add_du_echo_slide():
     """2026-11-24: the user, on the GUI's multipath >= 15 Sim->Sim table: "du mfocuss is better without the refine"."""
     title = "DU's prior refine vs DU's own output — an echo signal"
-    if not (_E150_PRE_ECHO.exists() and _DU_OWN.exists() and _DU_ECHO.exists() and "echo_gap" in _E150_META["du_deploy"]):
+    new = _E150_LAST_OLD                                         # the round ended on the old generator
+    dep = _json.loads(new.read_text(encoding="utf-8"))["meta"]["du_deploy"]
+    if not (_E150_PRE_ECHO.exists() and _DU_OWN.exists() and _DU_ECHO.exists() and "echo_gap" in dep):
         return _journey_slide(title, "DUNCS", "[run du_prior_refine_own.py, du_echo_signal.py, du_echo_rule.py, then "
                               "eval_150.py --add-count]", [])
     own_j, ech = _json.loads(_DU_OWN.read_text(encoding="utf-8")), _json.loads(_DU_ECHO.read_text(encoding="utf-8"))
-    ad, dep = ech["adopted"], _E150_META["du_deploy"]
+    ad = ech["adopted"]
     cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
     du, own, mf = "DU-MFOCUSS", "DU-MFOCUSS (raw)", "MFOCUSS"
     old = _E150_PRE_ECHO
-    pre, now = _run_cells(old), _E150_CELLS
+    pre, now = _run_cells(old), _run_cells(new)
     g4 = lambda cells, s_, c_, m: cells[f"{s_}|{c_}|{m}"][4]
     multi = [s_ for s_ in _E150_PAIRS if s_.startswith("multipath")]
     mp = [(s_, c_) for s_ in multi for c_ in cols]
     at = [(a, b) for a in _E150_SOURCES for b in cols]
     o0 = [_pair_word(s_, c_, du, own, old) for s_, c_ in mp]
-    o1 = [_pair_word(s_, c_, du, own) for s_, c_ in mp]
-    vs_prev = [_run_word(s_, c_, du, old) for s_, c_ in at]
-    w_mf = [_pair_word(s_, c_, du, mf) for s_, c_ in at]
+    o1 = [_pair_word(s_, c_, du, own, new) for s_, c_ in mp]
+    vs_prev = [_run_word(s_, c_, du, old, new) for s_, c_ in at]
+    w_mf = [_pair_word(s_, c_, du, mf, new) for s_, c_ in at]
     trail0 = [(s_, c_) for (s_, c_), w in zip(mp, o0) if w == "trails"]
     above = lambda cells: [(s_, c_) for s_, c_ in mp if g4(cells, s_, c_, du) > g4(cells, s_, c_, own)]   # RMS only
     still = [(s_, c_) for (s_, c_), w in zip(mp, o1) if w == "trails"]
@@ -7022,6 +7037,79 @@ def add_du_echo_slide():
             ("⑧ Checked — a verifier",
              (" ".join(ref["summary"]) if ref else "[the verifier's du_echo_refcheck.json]"),
              COL_OK, 0.55),
+        ])
+
+
+_COH_PHASE = _E150.with_name("coherence_phase_check.json")      # deck/coherence_phase_check.py, on the fixed generator
+_HOF_PARITY_J = _E150.with_name("hof_parity.json")
+_GEN_ROWS = ("ML-2D (joint)", "MFOCUSS", "DoAFormer-Lite", "DoAFormer")   # the rows the slide follows
+_SET_WORD = {"synth": "synthetic", "datasim": "DataSim"}
+
+
+def add_gen_fix_slide():
+    """2026-11-30: the scene generator draws a multipath pair's path phase at random, and an echo carries its source's
+    power; the networks retrained, DU's prior re-tuned, the bench rerun (2026-12-01)."""
+    title = "The scene generator — a random path phase, echoes with their power"
+    old_coh = _E150_PRE_GEN.with_name("coherence_phase_check.json")
+    if not (_E150_PRE_GEN.exists() and old_coh.exists() and _COH_PHASE.exists()):
+        return _journey_slide(title, "Results", "[run deck/coherence_phase_check.py before and after the fix]", [])
+    import numpy as _np
+    lab = _E150_META.get("labels", {})
+    shown = lambda m: lab.get(m, m)
+    co = _json.loads(old_coh.read_text(encoding="utf-8"))
+    ph0, phr = co["phases"]
+    rho = _E150_META["rho_partial"]                              # the bench's multipath coherence
+    r_hi = max(co["rhos"])
+    sc = "multipath25"
+    g = lambda c, r, ph, m: c["cells"][sc][f"{r:g}|{ph}"]["gospa"][m]
+    cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
+    multi = [s_ for s_ in _E150_PAIRS if s_.startswith("multipath")]
+    old_cells, old_meta = _run_cells(_E150_PRE_GEN), _json.loads(_E150_PRE_GEN.read_text(encoding="utf-8"))["meta"]
+    mp = lambda cells, m: float(_np.mean([cells[f"{s_}|{c_}|{m}"][4] for s_ in multi for c_ in cols]))
+    shifts = "; ".join(f"{shown(m)} {mp(old_cells, m):.2f} → {mp(_E150_CELLS, m):.2f}°" for m in _GEN_ROWS)
+    dep_old, dep = old_meta["du_deploy"], _E150_META["du_deploy"]
+    kept = [d for d in ("synth", "datasim")
+            if _json.loads(Path(rf"C:/GitHub/DUNCS/data/weights/du_hof_150MHz_{d}_log.json").read_text(encoding="utf-8"))
+            ["regimes"]["2"]["pick"].startswith("none qualified")]
+    hp = _json.loads(_HOF_PARITY_J.read_text(encoding="utf-8")) if _HOF_PARITY_J.exists() else None
+    sv = _json.loads(_SEEDVER.read_text(encoding="utf-8")) if _SEEDVER.exists() else None
+    n_mm = sum(r["est_mismatch"] for r in hp["methods"].values()) if hp else None
+    check = ((f"Hof's MATLAB on {hp['scenes']} new bench scenes: {n_mm} estimate mismatches; "
+              f"{hp.get('edge_skip', {}).get('scenes', 0)} scenes peak on the dictionary's end, where Hof and the bench "
+              "both skip the DF. " if hp else "[run deck/hof_parity.py] ")
+             + (f"The seed runner replays {sv['estimates_compared']:,} stored estimates: {sv['mismatches']} differ."
+                if sv else "[run seed_server.py --verify]"))
+    return _journey_slide(
+        title, "Results",
+        "The networks beat ML-2D on synthetic multipath, and improved as the paths grew coherent. The generator was the "
+        "reason: it gave every multipath pair the same 0° phase.",
+        [
+            ("① Symptom — the networks beat ML-2D",
+             f"{_SCEN_LAB[sc]}, Synth→Synth, ρ = {rho:g} → {r_hi:g}: {shown('DoAFormer')} "
+             f"{g(co, rho, ph0, 'DoAFormer'):.2f} → {g(co, r_hi, ph0, 'DoAFormer'):.2f}°, ML-2D "
+             f"{g(co, rho, ph0, 'ML-2D (joint)'):.2f} → {g(co, r_hi, ph0, 'ML-2D (joint)'):.2f}° (GOSPA).",
+             COL_WARN, 0.45),
+            ("② Cause — a 0° path phase",
+             "make_scene mixed the second path as ρ s₁ + √(1 − ρ²) w: always in phase with the first, the hard case for "
+             f"ML. The networks learned it. A random phase, same networks: {shown('DoAFormer')} "
+             f"{g(co, rho, ph0, 'DoAFormer'):.2f} → {g(co, rho, phr, 'DoAFormer'):.2f}°, ML-2D "
+             f"{g(co, rho, ph0, 'ML-2D (joint)'):.2f} → {g(co, rho, phr, 'ML-2D (joint)'):.2f}°. An echo's own "
+             "waveform also ignored its source's power.",
+             COL_WARN, 0.55),
+            ("③ Fix — the generator",
+             "The second path is ρ·e^(jφ)·s₁ + √(1 − ρ²)·w, with φ drawn uniformly; an echo carries √p of its source. "
+             "One-source and synthetic reuse scenes are unchanged, bit for bit.",
+             THEMES["Results"][1], 0.45),
+            ("④ Retrained and re-tuned",
+             "DoAFormer, DoAFormer-Lite and SubspaceNet retrained on it. "
+             + (f"DU-MFOCUSS's pair training found no candidate that passed validation, so it kept its weights "
+                f"({' and '.join(_SET_WORD[d] for d in kept)} scenes). " if kept else "DU-MFOCUSS retrained. ")
+             + f"DU's prior re-tuned on dev scenes: w_inc {dep_old['w_inc']:,.0f} → {dep['w_inc']:,.0f}, w_coh "
+             f"{dep_old['w_coh']:,.0f} → {dep['w_coh']:,.0f} deg²; "
+             + ("its echo rule kept." if dep.get("echo_rule", True) else "its echo rule off."),
+             THEMES["Results"][1], 0.5),
+            (f"⑤ Bench — multipath, mean of {len(multi) * len(cols)} cells", shifts + ".", COL_OK, 0.45),
+            ("⑥ Checked", check, COL_OK, 0.5),
         ])
 
 
@@ -8865,6 +8953,7 @@ def main():
         ("DU's refinement with a prior: a MAP search near its own angles", add_du_prior_slide),
         ("The ML refinement's cone-edge angles — dropped as a miss", add_refine_edge_slide),
         ("DU's prior refine vs DU's own output — an echo signal", add_du_echo_slide),
+        ("The scene generator — a random path phase, echoes with their power", add_gen_fix_slide),
         ("Training order — single and pair batches, interleaved", add_batch_order_slide),
         ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
         ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -9078,6 +9167,7 @@ def main():
         ("DU's refinement with a prior: a MAP search near its own angles", add_du_prior_slide),
         ("The ML refinement's cone-edge angles — dropped as a miss", add_refine_edge_slide),
         ("DU's prior refine vs DU's own output — an echo signal", add_du_echo_slide),
+        ("The scene generator — a random path phase, echoes with their power", add_gen_fix_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -9201,6 +9291,7 @@ def main():
         ("DU's refinement with a prior: a MAP search near its own angles", add_du_prior_slide),
         ("The ML refinement's cone-edge angles — dropped as a miss", add_refine_edge_slide),
         ("DU's prior refine vs DU's own output — an echo signal", add_du_echo_slide),
+        ("The scene generator — a random path phase, echoes with their power", add_gen_fix_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
