@@ -1078,15 +1078,56 @@ Status: Done (committed 2026-12-02)
 ## Task 60: Designs for the open decisions, then all of them
 Date: 2026-12-02
 Request: show how tasks 57–59 were done, design every open decision; then "implement all" (D1–D7).
-Status: In progress
+Status: Done, not committed (D8 proposed, awaiting the user's review)
 - `[x]` D3: main-session effort xhigh → high (~/.claude/settings.json)
 - `[x]` D5: GUI guarded-row note on Hof's edge-skip seeds ("from no start"); GUI check round 22.2 PASS
 - `[x]` D6: commit tasks 54–59 and D5
-- `[ ]` D1: retrain DU-MFOCUSS against the re-tuned prior; re-tune the prior once if DU changed
-- `[ ]` D2: generator-shift cells (deck/shift_cells.py); networks trained on ρ ~ U(0.5, 0.99), SNR 6–40 dB if needed
-- `[ ]` D4: DU's deployed angles on the ±70° edge: keep, drop or keep-if, on dev (deck/du_edge_check.py)
-- `[ ]` One bench rerun, regeneration, checks (reference, verifier, GUI), all decks rebuilt
-- `[ ]` D7: swap in the new implementation deck once PowerPoint has closed it
+- `[x]` D1: retrain DU-MFOCUSS against the re-tuned prior; re-tune the prior once if DU changed
+  - Synth: no generation beat the deployed weights without losing a type (kept, gen 0, val 0.894)
+  - DataSim: gen 10 adopted (val 0.890 vs MFOCUSS, max type ratio 0.993); old in data/weights/pre_dec02/
+  - Prior re-tuned on dev: same pick coh_ref|6 (w_inc 133.35, w_coh 42.17), mean ratio 0.9488; eval_150 unchanged
+- `[x]` D2: generator-shift cells (deck/shift_cells.py); networks trained on ρ ~ U(0.5, 0.99), SNR 6–40 dB if needed
+  - Shift cells: SubspaceNet trails ML-2D on all 5; DoAFormer trails at SNR 30–40 dB (2.19 vs 0.44)
+  - Wide training (retrain_150.py --wide, *_wide.pt): none adopted (shift_cells_nets_wide.json)
+    - DoAFormer: shift mean ratio 0.93 but 7 bench cells trail; Lite 6 trail; SubspaceNet 10 trail
+  - Found: DoAFormer's pair floor ~2° is its 60° refine min-separation, not the training range (see D8)
+- `[x]` D4: DU's deployed angles on the ±70° edge: keep, drop or keep-if, on dev (deck/du_edge_check.py)
+  - Kept (no change): 53 of 23,783 dev pair scenes have an edge angle, 46 within 10° of a source
+  - drop trails on multipath ≥25 (2 pairings); keep_if changes 3 scenes, ties everywhere
+- `[x]` One bench rerun, regeneration, checks (reference, verifier, GUI), all decks rebuilt (08:05: 10 long at
+  158/134/63/113 slides, compact 23, implementation 80)
+  - Bench (07:15): only DU rows, Sim→Sim pairs moved (12 cells, 24 trace arrays); all else identical
+    - DU + prior refine: mp15 5.00 → 4.96, mp25 4.37 → 4.34, reuse15 4.89 → 4.82, reuse25 3.76 → 3.70
+  - Decks: history slides read their round's DU logs (_DU_W_1121/1122/1130, impl PRE_DU); 11-21/11-22 were stale
+  - New slides: long decks "DU retrained … cone-edge angles", "Generator-shift cells …"; impl s_ss_shift
+  - deck/dfm_pair_refine_check.py (D8 probe in the repo); du_edge_check uses GOSPA_C_DEG (same results)
+  - Checks: MATLAB reference ALL MATCH (DataSim DU 0/2,000 Sim→Sim; du_dec02_refcheck.json); hof_parity PASS;
+    seed verify PASS; verifier 7/7 CONFIRMED (3 deck fixes: impl 30-Nov slide on the 1-Dec bench, the 11-30
+    DataSim fallback stated, the wide rule in full); GUI check round 23 PASS (E 4,349 / R 5,179 records; J4: E-side rows only)
+- `[ ]` D8 (proposed, not implemented; found in D2): DoAFormer's pair floor ~2° at high SNR
+  - Cause: gridless regression; its local refine skips sources < 60° apart, so "+ ML refine" = raw on pairs
+  - Probe (scratchpad dec02/probe_dfm_refine.py): count-aware refine fixes SNR 30–40 (2.19 → 0.44)
+    but trails raw DoAFormer on 5 of 6 bench pair cells (coherence bias, e.g. mp15 Sim→Sim 4.28 → 5.36)
+  - Recommendation: no change; Lite (deployed choice) has no floor (0.47) and beats DoAFormer on bench pairs
+- `[x]` D7: the new implementation deck under its own name (old one in G:/My Drive/DOA_AI/Temp/pre_1202/)
+
+## Task 61: Is the CRLB the lowest row, and if not, why
+Date: 2026-12-02
+Request: "Check if the crlb is the best, and if not then why"; then "I approve your recommended fixes" (1–3).
+Status: Done, not committed
+- `[x]` Check (deck/crlb_best_check.py → crlb_best_check.json): one source, CRLB lowest everywhere (Lite ties
+  0.805 vs 0.796 on Synth→Synth). Pairs, GOSPA vs CRLB·√2, paired test, 12 cells:
+  - Below: Lite 9, DoAFormer 4, DU-MFOCUSS 2; no classical row
+  - Top SNR third: no row below in any cell; bottom third: Lite 10, DoAFormer 9, DU 2 → prior bias at low SNR
+  - Gap slope on Synth→Synth: networks 0.83–0.94, ML-2D 0.97–1.01 (shrink toward the training range)
+  - Not the cause: GOSPA cap ≤ 6 %; true-parameter bound +1 to +10 %; crb_scene sound (no negative diagonal)
+  - Sonnet verifier: 5 confirmed; corrected the single-source tie, DoAFormer's 2 borderline cells, the +10 %
+- `[x]` Long deck (Compact Heatmap): GOSPA tables' CRLB row = RMS bound × √M (was the per-source median);
+  legend fixed, stale "12 of 15" comment removed; RMS appendix shows the RMS bound (misses skipped: said so);
+  companion "GOSPA and the CRLB" slide: GOSPA★ from the RMS bound, MAP★ keeps the median; _crlb text on GOSPA's scale
+- `[x]` Implementation deck: "Why the learned rows go below the two-source CRLB" from the check's JSON
+  (dropped "GOSPA caps / RMS drops misses" as reasons)
+- `[x]` All decks rebuilt
 
 ## In Progress
 

@@ -3772,9 +3772,9 @@ def _real_gap_note(er):
     return s + f". Real-trained {word} by {abs(g['diff']):.2f}° ({how}, 95 % CI {lo:+.3f} to {hi:+.3f}°)."
 
 
-def _du_log(dom):
-    """deck/train_du_hof.py's training log for one domain, or None."""
-    p = _DU_LOGS[dom]
+def _du_log(dom, folder=None):
+    """deck/train_du_hof.py's training log for one domain (today's, or a backup folder's), or None."""
+    p = _DU_LOGS[dom] if folder is None else folder / _DU_LOGS[dom].name
     return _json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 # Live cells, so the sentences that quote DU-MFOCUSS (retrained more often than anything else)
 # follow the table instead of a stale run. Cell = [RMS detected, MD %, RMS all, MAP %, GOSPA,
@@ -4024,9 +4024,15 @@ def _refined_eq_ml_txt():
             f"On one source the refinement climbs to the beamscan top, on ML's own {_ML_GRID_DEG:g}° grid.")
 
 
+# Sources per scene in each eval_150 scenario (eval_150.SCEN), for the sqrt(M) in GOSPA. Defined before _E150_READ,
+# whose CRLB text (_crlb) needs it at import (2026-12-02).
+_E150_SOURCES = {"single": 1, "reuse15": 2, "reuse25": 2, "multipath15": 2, "multipath25": 2}
+
+
 def _crlb(scen, col=_E150_C0):
-    c = _E150_CELLS[f"{scen}|{col}|CRLB"]
-    return f"{c[0]:.2f}° RMS, {c[2]:.2f}° median"
+    """The cell's bound on GOSPA's scale (RMS x sqrt(M)), beside the 'Lowest GOSPA' it is read against (2026-12-02)."""
+    c, M = _E150_CELLS[f"{scen}|{col}|CRLB"], _E150_SOURCES[scen]
+    return f"{c[0] * math.sqrt(M):.2f}° on GOSPA's scale (RMS bound{f' × √{M}' if M > 1 else ''})"
 
 
 # The "Reading" bullets under each table. Every number AND every ranking is computed from the live
@@ -4375,8 +4381,6 @@ def add_mp_why_slide():
 _E150_MAP_BUDGET_DEG = 10.0
 _E150_GOSPA_C_DEG = 10.0
 _E150_GOSPA_P = 2                       # must match doa_scenes.GOSPA_P
-# Sources per scene in each eval_150 scenario (eval_150.SCEN), for the sqrt(M) in GOSPA.
-_E150_SOURCES = {"single": 1, "reuse15": 2, "reuse25": 2, "multipath15": 2, "multipath25": 2}
 
 _E150_METRIC_NOTE = {
     "gospa": (
@@ -4508,11 +4512,13 @@ def add_e150_table_slide(scen, title, subtitle, metric="gospa"):
     y += 0.54
     cx = x0                                                     # CRLB reference row
     # The stored CRLB is a bound in DEGREES, so it can only be shown in the units of the table it
-    # sits in. Under GOSPA that is direct -- GOSPA is degrees. Under MAP it is converted: the MAP
-    # an estimator would score if EVERY source landed exactly on the median bound. Neither is a
-    # bound on the metric itself, and the legend says so.
+    # sits in. Under GOSPA it is the RMS bound times sqrt(M): GOSPA adds a scene's M sources and the
+    # cell is an RMS over scenes, so that is the bound on GOSPA's own scale (2026-12-02; the median
+    # per-source bound sat beside a 2-source RMS before). Under RMS it is the RMS bound. Under MAP
+    # it is converted: the MAP an estimator would score if EVERY source landed exactly on the median
+    # bound -- a reference, not a bound on MAP, and the legend says so.
     crb_lab = ("CRLB (MAP at the bound)" if metric == "map" else
-               "CRLB (median bound, \u00b0)" if metric == "gospa" else "CRLB (median bound)")
+               "CRLB\u00b7\u221aM (RMS bound, \u00b0)" if metric == "gospa" else "CRLB (RMS bound)")
     _add_card(sl, cx, y, mw - 0.07, 0.34, fill=_HEAT_CRB)
     _add_text(sl, cx + 0.08, y, mw - 0.2, 0.34, crb_lab, size=8.8, bold=True, color=COL_TEXT,
               anchor=MSO_ANCHOR.MIDDLE)
@@ -4520,19 +4526,16 @@ def add_e150_table_slide(scen, title, subtitle, metric="gospa"):
     for c in cols:
         v = cells.get(f"{scen}|{c}|CRLB")
         _add_card(sl, cx, y, fw - 0.06, 0.34, fill=_HEAT_CRB)
-        # MEDIAN per-scene bound, not the RMS over scenes. The per-scene CRB is heavy-tailed --
-        # reuse-15 measures median 3.28 deg, p90 9.76, max 28.24 -- because a near-collinear pair at
-        # 6 dB has an enormous bound. An RMS over that tail is set by a handful of scenes. The
-        # methods cannot follow it: where the bound explodes they simply MISS, and a miss is capped
-        # by the detection threshold, so an untruncated bound was being compared against a truncated
-        # error. That put the "bound" ABOVE the best method in 12 of 15 cells. On the median it is
-        # 2 of 15, and both are coherent-pair cells where sigma-hat squared absorbs the unmodeled
-        # correlated component (crb_scene calls itself conservative for exactly that reason).
-        b = v[2] if v and len(v) > 2 and v[2] is not None else None
+        # GOSPA and RMS: the RMS of the per-scene bound, the cells' own aggregation (x sqrt(M) under
+        # GOSPA). Capping it at GOSPA's cutoff moves it by 6 % at most; the rows that go below it are
+        # learned, and only at low SNR (deck/crlb_best_check.py, 2026-12-02). MAP: the median bound.
+        b = (v[2] if metric == "map" else v[0]) if v and len(v) > 2 and v[2] is not None else None
         if b is None:
             txt = "\u2014"
         elif metric == "map":
             txt = spec["fmt"].format(100.0 * max(0.0, 1.0 - b / _E150_MAP_BUDGET_DEG))
+        elif metric == "gospa":
+            txt = f"{b * math.sqrt(_E150_SOURCES[scen]):.2f}"
         else:
             txt = f"{b:.2f}"
         _add_text(sl, cx + 0.03, y, fw - 0.12, 0.34, txt, size=9.4,
@@ -4604,10 +4607,11 @@ def add_e150_table_slide(scen, title, subtitle, metric="gospa"):
               "detection threshold \u2264 half the source separation  \u00b7  " +
               ("the CRLB row is the MAP an estimator would score if every source landed exactly on the median bound \u2014 a reference, not a bound on MAP  \u00b7  "
                if metric == "map" else
-               "the CRLB row is in DEGREES, directly comparable to GOSPA\u2019s localization term  \u00b7  " if metric == "gospa" else "") +
-              "CRLB = MEDIAN per-scene deterministic conditional bound (plug-in \u03c3\u0302\u00b2, P\u0302s); "
-              "the per-scene bound is heavy-tailed, so its RMS is set by a few near-singular scenes. A BIASED learned estimator may legitimately sit below it  \u00b7  "
-              "CRLB is the deterministic conditional bound.",
+               "the CRLB row is the bound on GOSPA\u2019s scale: GOSPA adds a scene\u2019s M sources, so the RMS bound \u00d7 \u221aM  \u00b7  " if metric == "gospa" else "") +
+              ("CRLB = MEDIAN per-scene deterministic conditional bound (plug-in \u03c3\u0302\u00b2, P\u0302s)  \u00b7  " if metric == "map" else
+               "CRLB = RMS over the scenes of the per-scene deterministic conditional bound (plug-in \u03c3\u0302\u00b2, P\u0302s)  \u00b7  ") +
+              "It binds UNBIASED estimators; a learned row, biased toward its training prior, may sit below it at low SNR." +
+              ("  ·  RMS° skips the missed sources, so any row may read below it." if metric == "rms_md" else ""),
               size=7.2, italic=True, color=COL_SUB)
     _add_card(sl, 0.3, y + 0.85, 12.75, SLIDE_H - (y + 0.85) - 0.12, fill=COL_CARD_BG2)
     _add_text(sl, 0.48, y + 0.91, 12.4, 0.26, "Reading", size=10.5, bold=True, color=THEMES["Final"][1])
@@ -4675,8 +4679,10 @@ def add_gospa_crlb_slide():
     # ---------------- the numbers ----------------
     SCEN = [("single", "Single-source", 1), ("reuse15", "Reuse \u226515\u00b0", 2), ("reuse25", "Reuse \u226525\u00b0", 2),
             ("multipath15", "Multipath \u226515\u00b0", 2), ("multipath25", "Multipath \u226525\u00b0", 2)]
-    heads = ["scenario", "M", "median b\u2098 [\u00b0]", "GOSPA\u2605 = b\u221aM", "best GOSPA", "MAP\u2605", "best MAP"]
-    ws = [2.5, 0.7, 1.55, 1.75, 1.55, 1.1, 1.35]
+    # GOSPA* from the RMS bound (the cells' own aggregation, 2026-12-02); MAP* from the median, as the MAP tables
+    heads = ["scenario", "M", "RMS b\u2098 [\u00b0]", "GOSPA\u2605 = b\u221aM", "best GOSPA", "median b\u2098 [\u00b0]",
+             "MAP\u2605", "best MAP"]
+    ws = [2.3, 0.6, 1.3, 1.6, 1.4, 1.4, 1.0, 1.25]
     x0, y = 0.35 + (12.65 - sum(ws)) / 2.0, 5.30
     for jj, h in enumerate(heads):
         cx = x0 + sum(ws[:jj])
@@ -4687,26 +4693,27 @@ def add_gospa_crlb_slide():
     c0 = cols[0]
     for scen, lab, M in SCEN:
         crb = cells.get(f"{scen}|{c0}|CRLB")
+        b_rms = crb[0] if crb and crb[0] is not None else float("nan")
         b = crb[2] if crb and len(crb) > 2 and crb[2] is not None else float("nan")
-        gstar = (M * min(b, _E150_GOSPA_C_DEG) ** 2) ** 0.5
+        gstar = (M * min(b_rms, _E150_GOSPA_C_DEG) ** 2) ** 0.5
         mstar = 100.0 * max(0.0, 1.0 - b / _E150_MAP_BUDGET_DEG)
         gv = [cells[f"{scen}|{c0}|{m}"][4] for m in _E150_METHODS if len(cells[f"{scen}|{c0}|{m}"]) > 4]
         mv = [cells[f"{scen}|{c0}|{m}"][3] for m in _E150_METHODS if len(cells[f"{scen}|{c0}|{m}"]) > 3]
-        beat = {4: bool(gv) and min(gv) < gstar, 6: bool(mv) and max(mv) > mstar}   # column -> best beats its reference
-        vals = [lab, str(M), f"{b:.2f}", f"{gstar:.2f}", f"{min(gv):.2f}" if gv else "\u2014",
-                f"{mstar:.1f}", f"{max(mv):.1f}" if mv else "\u2014"]
+        beat = {4: bool(gv) and min(gv) < gstar, 7: bool(mv) and max(mv) > mstar}   # column -> best beats its reference
+        vals = [lab, str(M), f"{b_rms:.2f}", f"{gstar:.2f}", f"{min(gv):.2f}" if gv else "\u2014",
+                f"{b:.2f}", f"{mstar:.1f}", f"{max(mv):.1f}" if mv else "\u2014"]
         for jj, v in enumerate(vals):
             cx = x0 + sum(ws[:jj])
             _add_card(sl, cx, y, ws[jj] - 0.06, 0.27,
                       fill=(COL_CARD_BG2 if beat.get(jj) else COL_CARD_BG))
             _add_text(sl, cx + 0.04, y, ws[jj] - 0.14, 0.27, v, size=8.2,
-                      bold=(jj in (3, 5)), color=(COL_OK if beat.get(jj) else COL_TEXT),
+                      bold=(jj in (3, 6)), color=(COL_OK if beat.get(jj) else COL_TEXT),
                       align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
         y += 0.29
     _add_text(sl, 0.35, y + 0.03, 12.65, 0.42,
               "GOSPA\u2605 and MAP\u2605 are what a method scores if every e\u2098 equals its own bound exactly. They are REFERENCE POINTS, not bounds on the metric: min(\u00b7,c\u1d56) is concave, "
-              "so a bound on \u0045[e\u00b2] does not give a bound on \u0045[GOSPA]. Two further reasons a real method can beat them. The per-scene bound is heavy-tailed, so its MEDIAN is not the mean of "
-              "what the methods face. And the CRLB constrains UNBIASED estimators, while a learned one trades bias for variance. Highlighted cells are where the best method beats the reference.",
+              "so a bound on \u0045[e\u00b2] does not give a bound on \u0045[GOSPA]. GOSPA\u2605 uses the RMS bound, the cells' own aggregation; MAP\u2605 the median, as the MAP tables do. "
+              "The CRLB constrains UNBIASED estimators: a learned row, biased toward its training prior, can beat it at low SNR. Highlighted cells are where the best method beats the reference.",
               size=7.2, italic=True, color=COL_SUB)
     return sl
 
@@ -6282,8 +6289,8 @@ def add_du_retrain_slide():
     """2026-11-21: DU-MFOCUSS retrained against the ML refinement on Hof's grid and spacing (the slide before)."""
     import numpy as _np
     title = "DU-MFOCUSS retrained on Hof's ML grid and spacing"
-    logs = {d: _du_log(d) for d in ("synth", "datasim")}
-    w_new = {d: Path(rf"C:/GitHub/DUNCS/data/weights/du_hof_150MHz_{d}.json") for d in logs}
+    logs = {d: _du_log(d, _DU_W_1121) for d in ("synth", "datasim")}
+    w_new = {d: _DU_W_1121 / f"du_hof_150MHz_{d}.json" for d in logs}
     w_old = {d: p_.with_name(p_.name.replace("_log.json", ".json")) for d, p_ in _DU_LOGS_PRE_HOFGRID.items()}
     if not (_E150_PRE_DURETRAIN.exists() and _E150_PRE_HOFGRID.exists() and all(logs.values())
             and all(p_.exists() for p_ in (*w_new.values(), *w_old.values()))
@@ -6477,6 +6484,11 @@ def add_du_gate_slide():
 
 _DU_GATE2_REF = _E150.with_name("du_gate2_refcheck.json")   # the reference and verifier agents' verdicts on this round
 _DU_W = _E150.parents[2] / "weights"                   # data/weights: the DU logs
+# Each DU retrain's weights and logs, as backed up before the next retrain rewrote data/weights: a history slide
+# quotes its own round's, never today's.
+_DU_W_1121 = _DU_W / "pre_dugate"       # the retrain on Hof's ML grid (2026-11-21), backed up before 11-22's
+_DU_W_1122 = _DU_W / "pre_gen1130"      # the retrain against the re-tuned gate (2026-11-22), backed up before 11-30's
+_DU_W_1130 = _DU_W / "pre_dec02"        # the generator-fix retrain (2026-11-30), backed up before 12-02's
 
 
 def add_du_gate2_slide():
@@ -6511,7 +6523,7 @@ def add_du_gate2_slide():
     pairs = [r for r in rows if r["M"] >= 2]
     kept = {k: sum(r["n_raw"] == r["M"] and r[pick] > thr for r in pairs if r["kind"].startswith(k))
                / max(1, sum(r["kind"].startswith(k) for r in pairs)) for k in ("reuse", "multipath")}
-    logs = {d: _json.loads((_DU_W / f"du_hof_150MHz_{d}_log.json").read_text(encoding="utf-8")) for d in ("synth", "datasim")}
+    logs = {d: _json.loads((_DU_W_1122 / f"du_hof_150MHz_{d}_log.json").read_text(encoding="utf-8")) for d in ("synth", "datasim")}
     def trained(d):
         r = logs[d]["regimes"]["2"]
         name, dom = r.get("pick", ""), ("Synthetic" if d == "synth" else "DataSim")
@@ -7068,9 +7080,13 @@ def add_gen_fix_slide():
     mp = lambda cells, m: float(_np.mean([cells[f"{s_}|{c_}|{m}"][4] for s_ in multi for c_ in cols]))
     shifts = "; ".join(f"{shown(m)} {mp(old_cells, m):.2f} → {mp(_E150_CELLS, m):.2f}°" for m in _GEN_ROWS)
     dep_old, dep = old_meta["du_deploy"], _E150_META["du_deploy"]
-    kept = [d for d in ("synth", "datasim")
-            if _json.loads(Path(rf"C:/GitHub/DUNCS/data/weights/du_hof_150MHz_{d}_log.json").read_text(encoding="utf-8"))
-            ["regimes"]["2"]["pick"].startswith("none qualified")]
+    pick = {d: _json.loads((_DU_W_1130 / f"du_hof_150MHz_{d}_log.json").read_text(encoding="utf-8"))
+               ["regimes"]["2"]["pick"] for d in ("synth", "datasim")}
+    kept = [d for d in pick if pick[d].startswith("none qualified")]
+    # that round's fallback was a fixed older file, not the deployed one (fixed 1 Dec): a domain whose kept file
+    # differs from the weights deployed before the round (the 11-22 backup) fell back. domain -> the file's folder
+    w_ = lambda folder, d: _json.loads((folder / f"du_hof_150MHz_{d}.json").read_text(encoding="utf-8"))
+    fell = {d: pick[d].split("/")[-2] for d in kept if w_(_DU_W_1130, d) != w_(_DU_W_1122, d)}
     hp = _json.loads(_HOF_PARITY_J.read_text(encoding="utf-8")) if _HOF_PARITY_J.exists() else None
     sv = _json.loads(_SEEDVER.read_text(encoding="utf-8")) if _SEEDVER.exists() else None
     n_mm = sum(r["est_mismatch"] for r in hp["methods"].values()) if hp else None
@@ -7102,14 +7118,162 @@ def add_gen_fix_slide():
              THEMES["Results"][1], 0.45),
             ("④ Retrained and re-tuned",
              "DoAFormer, DoAFormer-Lite and SubspaceNet retrained on it. "
-             + (f"DU-MFOCUSS's pair training found no candidate that passed validation, so it kept its weights "
+             + (f"DU-MFOCUSS's pair training found no candidate that passed validation, so it kept an earlier file "
                 f"({' and '.join(_SET_WORD[d] for d in kept)} scenes). " if kept else "DU-MFOCUSS retrained. ")
+             + "".join(f"{_SET_WORD[d]} fell back to the trainer's old default (data/weights/{f_}), not its deployed "
+                       "weights (fixed 1 Dec; retrained 2 Dec). " for d, f_ in fell.items())
              + f"DU's prior re-tuned on dev scenes: w_inc {dep_old['w_inc']:,.0f} → {dep['w_inc']:,.0f}, w_coh "
              f"{dep_old['w_coh']:,.0f} → {dep['w_coh']:,.0f} deg²; "
              + ("its echo rule kept." if dep.get("echo_rule", True) else "its echo rule off."),
-             THEMES["Results"][1], 0.5),
+             THEMES["Results"][1], 0.65),
             (f"⑤ Bench — multipath, mean of {len(multi) * len(cols)} cells", shifts + ".", COL_OK, 0.45),
             ("⑥ Checked", check, COL_OK, 0.5),
+        ])
+
+
+# 2026-12-02 (Task 60, "implement all"): the open decisions of 1 Dec, each answered on its own scenes.
+_DU_PRIOR_J = _E150.with_name("du_prior_refine.json")            # deck/du_prior_refine.py's pick, on dev scenes
+_DU_EDGE_J = _E150.with_name("du_edge_check.json")               # deck/du_edge_check.py, on dev scenes
+_PRE_DEC02 = _E150.parent / "pre_dec02"                          # results of 2026-12-01, before DU's retrain
+_DU_DEC02_REF = _E150.with_name("du_dec02_refcheck.json")        # the MATLAB reference agent's verdicts (12-02)
+_SHIFT_J = _E150.with_name("shift_cells.json")                   # deck/shift_cells.py
+_SHIFT_WIDE_J = _E150.with_name("shift_cells_nets_wide.json")    # deck/shift_cells.py --suffix _wide
+_DFM_PAIR_J = _E150.with_name("dfm_pair_refine_check.json")      # deck/dfm_pair_refine_check.py
+_RETRAIN_PY = Path(__file__).resolve().parent / "retrain_150.py"  # its --wide training ranges
+_SHIFT_PY = Path(__file__).resolve().parent / "shift_cells.py"     # its adoption rule's MAX_SHIFT_MEAN_RATIO
+_SHIFT_ROWS = {"ML-2D (joint)": "ML-2D", "MFOCUSS": "MFOCUSS", "DU-MFOCUSS": "DU", "DoAFormer": "DoAFormer",
+               "DoAFormer-Lite": "Lite", "SubspaceNet-MUSIC": "SubspaceNet"}   # row -> its short name on the slide
+_SHIFT_NETS = ("DoAFormer", "DoAFormer-Lite", "SubspaceNet-MUSIC")
+_SHIFT_REF = "ML-2D (joint)"
+_DFM_PAIR_ROW = "DoAFormer + count refine"
+
+
+def _module_literal(path, name):
+    """A top-level constant of another script (its literal value), read without importing the script."""
+    import ast
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == name for t in node.targets):
+            return ast.literal_eval(node.value)
+    return None
+
+
+def _cell_place(key):
+    """'Sim->Sim|multipath25' -> 'multipath ≥25° Sim→Sim'; '303|Synth->Synth|reuse25' adds ' (set 303)'."""
+    p = key.split("|")
+    return f"{_SCEN_LAB.get(p[-1], p[-1])} {p[-2].replace('->', '→')}" + (f" (set {p[0]})" if len(p) == 3 else "")
+
+
+def _shift_label(key):
+    """'multipath15|rho 0.5' -> 'multipath ≥15°, ρ 0.5'."""
+    scen, what = key.replace("shift: ", "").split("|")
+    return f"{_SCEN_LAB.get(scen, scen)}, {what.replace('rho', 'ρ')}"
+
+
+def add_dec02_du_slide():
+    """2026-12-02 (D1, D4): DU retrained against its deployed row, the prior re-tuned once, its cone-edge angles."""
+    title = "DU retrained against its deployed row; its cone-edge angles"
+    logs = {d: _du_log(d) for d in ("synth", "datasim")}
+    old_prior, old_run = _PRE_DEC02 / _DU_PRIOR_J.name, _PRE_DEC02 / _E150.name
+    if not (all(logs.values()) and _DU_PRIOR_J.exists() and old_prior.exists() and _DU_EDGE_J.exists()
+            and old_run.exists()):
+        return _journey_slide(title, "DUNCS", "[run train_du_hof.py, du_prior_refine.py, du_edge_check.py, eval_150.py]", [])
+    w = lambda folder, d: _json.loads((folder / f"du_hof_150MHz_{d}.json").read_text(encoding="utf-8"))
+
+    def trained(d):
+        r = logs[d]["regimes"]["2"]
+        name = _SET_WORD[d][0].upper() + _SET_WORD[d][1:]          # a sentence's first word ("Synthetic", "DataSim")
+        if w(_DU_W, d) == w(_DU_W_1130, d):
+            return f"{name}: nothing beat the deployed coefficients without losing a scene type, so they stay."
+        return (f"{name}: new coefficients at generation {r['best_gen']}. Validation {r['best_val_objective']:.3f}× "
+                f"MFOCUSS; worst type {max(r['best_val_ratios'].values()):.3f}×.")
+    pr, po = (_json.loads(p_.read_text(encoding="utf-8")) for p_ in (_DU_PRIOR_J, old_prior))
+    sn, so = pr["settings"][pr["picked"]], po["settings"][po["picked"]]
+    same = (pr["picked"], sn["w_inc"], sn["w_coh"]) == (po["picked"], so["w_inc"], so["w_coh"])
+    ed = _json.loads(_DU_EDGE_J.read_text(encoding="utf-8"))
+    em, ev = ed["meta"], ed["variants"]
+    cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
+    old_cells = _run_cells(old_run)
+    du = "DU-MFOCUSS"
+    moved = [(s_, c_) for s_ in _E150_SOURCES for c_ in cols
+             if old_cells[f"{s_}|{c_}|{du}"][4] != _E150_CELLS[f"{s_}|{c_}|{du}"][4]]
+    words = [_run_word(s_, c_, du, old_run, _E150) for s_, c_ in moved]
+    bench = ("; ".join(f"{_SCEN_LAB[s_]} {c_} {old_cells[f'{s_}|{c_}|{du}'][4]:.2f} → {_E150_CELLS[f'{s_}|{c_}|{du}'][4]:.2f}°"
+                       for s_, c_ in moved)
+             + f". Against 1 Dec on the same scenes: {words.count('beats')} beat, {words.count('ties with')} tie, "
+               f"{words.count('trails')} trail.") if moved else "No DU cell moved."
+    if _DU_DEC02_REF.exists():
+        rc = _json.loads(_DU_DEC02_REF.read_text(encoding="utf-8"))["checks"]["du_raw_simsim_vs_hof_injected"]
+        bench += (f" Hof's MATLAB with the new schedules: {sum(rc['mismatches'][k] for k in ('estimate', 'support', 'iteration'))} "
+                  f"mismatches on {rc['scenes']:,} {cols[-1]} scenes.")
+    return _journey_slide(
+        title, "DUNCS",
+        "Open since 1 Dec: DU was not yet retrained against its re-tuned prior, and its row reports angles on the "
+        f"±{em['cone_edge_deg']:g}° edge. Both answered on dev scenes.",
+        [
+            ("① Retrained against its deployed row", f"{trained('synth')} {trained('datasim')}", THEMES["DUNCS"][1], 0.55),
+            ("② Prior re-tuned once", ("The same pick" if same else "A new pick") + " on the dev scenes (seeds "
+             f"{', '.join(map(str, pr['dev_seeds']))}): w_inc {sn['w_inc']:,.0f}, w_coh {sn['w_coh']:,.0f} deg². "
+             f"Mean ratio to MFOCUSS + ML refine {so['mean_ratio']:.3f} → {sn['mean_ratio']:.3f}.",
+             THEMES["DUNCS"][1], 0.5),
+            ("③ Cone-edge angles — how often", f"{em['edge_scenes']} of {em['pair_scenes']:,} dev pair scenes report an "
+             f"angle at ±{em['cone_edge_deg']:g}°. {em['edge_within_c']} of them lie within GOSPA's c "
+             f"({em['gospa_c_deg']:g}°) of a source.", COL_WARN, 0.5),
+            ("④ Drop, or keep-if — tested", "Dropping them trails on "
+             f"{', '.join(_cell_place(k) for k in ev['drop']['trails']) or 'no type'}. Keeping one only above "
+             f"{em['edge_keep_ratio']:g}× its partner's power changes {ev['keep_if']['changed_scenes']} scenes. "
+             + ("It ties everywhere." if not ev["keep_if"]["trails"] and not ev["keep_if"]["beats"] else ""),
+             COL_WARN, 0.55),
+            ("⑤ Decision", ("The row keeps reporting what its search picks." if ed["adopted"] == "keep"
+                           else f"Adopted: {ed['adopted']}."), COL_OK, 0.4),
+            (f"⑥ Bench — {_shown(du)}, GOSPA", bench, COL_OK, 0.75),
+        ])
+
+
+def add_shift_cells_slide():
+    """2026-12-02 (D2): the bench's scenes with the generator's fixed rho or SNR range moved; networks trained wider."""
+    title = "Generator-shift cells — and networks trained on wider ranges"
+    if not (_SHIFT_J.exists() and _SHIFT_WIDE_J.exists() and _DFM_PAIR_J.exists()):
+        return _journey_slide(title, "Results", "[run deck/shift_cells.py (and --suffix _wide), "
+                                                "deck/dfm_pair_refine_check.py]", [])
+    sh, wd, dp = (_json.loads(p_.read_text(encoding="utf-8")) for p_ in (_SHIFT_J, _SHIFT_WIDE_J, _DFM_PAIR_J))
+    m = sh["meta"]
+    rho_w, snr_w = (_module_literal(_RETRAIN_PY, k) for k in ("TRAIN_RHO_RANGE", "TRAIN_SNR_DB_RANGE"))
+    rows = lambda k: ", ".join(f"{s} {sh['cells'][k][r][2]:.2f}" for r, s in _SHIFT_ROWS.items())
+    table = " ".join(f"{_shift_label(k)}: {rows(k)}; CRLB {sh['cells'][k]['CRLB'][0]:.2f}." for k in sh["cells"])
+    n_sh = len(sh["words"])
+    trails = {n: [k for k in sh["words"] if sh["words"][k][f"{n} vs {_SHIFT_REF}"] == "trails"] for n in _SHIFT_NETS}
+    vs = "; ".join(f"{_SHIFT_ROWS[n]} trails on " + (f"{len(t)} of {n_sh}" if len(t) > 1 else
+                                                    (_shift_label(t[0]) if t else "none")) for n, t in trails.items())
+    v = wd["verdict"]
+    n_bench = sum(not k.startswith("shift: ") for k in wd["cells"])
+    adopted = [n for n in _SHIFT_NETS if v[n]["adopt"]]
+    wide = "; ".join(f"{_SHIFT_ROWS[n]}: shift cells {v[n]['mean_ratio_shift']:.2f}×, {len(v[n]['trails_bench'])} of "
+                     f"{n_bench} bench cells trail" for n in _SHIFT_NETS)
+    hi = next(k for k in dp if k.startswith("shift: "))
+    bc = [k for k in dp if not k.startswith("shift: ")]
+    worse = [k for k in bc if dp[k][_DFM_PAIR_ROW]["word"] == "trails"]
+    ex = max(bc, key=lambda k: dp[k][_DFM_PAIR_ROW]["rms"] / dp[k]["DoAFormer"]["rms"])
+    lab_bc = lambda k: f"{_SCEN_LAB.get(k.split('|')[0], k)} {k.split('|')[1]}"
+    return _journey_slide(
+        title, "Results",
+        "The networks train on one ρ and one SNR range. These cells move one of them, keeping every other draw of "
+        "the bench cell.",
+        [
+            ("① Question — open since 29 Nov", f"Training uses ρ = {m['rho_train']:g} and SNR {m['snr_train_db'][0]:g}–"
+             f"{m['snr_train_db'][1]:g} dB. Do the networks still beat ML-2D off those values?",
+             THEMES["Results"][1], 0.45),
+            (f"② Shift cells — {m['column']}, GOSPA (°)", table, THEMES["Results"][1], 1.05),
+            ("③ Against ML-2D (paired bootstrap)", vs + ".", COL_WARN, 0.4),
+            (f"④ Trained wider — ρ U({rho_w[0]:g}, {rho_w[1]:g}), SNR {snr_w[0]:g}–{snr_w[1]:g} dB",
+             wide + ". " + (f"Adopted: {', '.join(_SHIFT_ROWS[n] for n in adopted)}." if adopted else
+                            "None adopted. The rule: no bench or shift cell trails, and the shift cells' mean ratio is "
+                            f"below {_module_literal(_SHIFT_PY, 'MAX_SHIFT_MEAN_RATIO'):g}×."), COL_WARN, 0.6),
+            ("⑤ DoAFormer's pair floor", f"At {_shift_label(hi).split(', ')[1]}: DoAFormer {dp[hi]['DoAFormer']['rms']:.2f}°, "
+             f"Lite {dp[hi]['Lite']['rms']:.2f}°. It regresses angles with no grid; its own refine skips close pairs. "
+             f"The count-aware ML refine reaches {dp[hi][_DFM_PAIR_ROW]['rms']:.2f}° there. On the bench it trails "
+             f"in {len(worse)} of {len(bc)} pair cells ({lab_bc(ex)} {dp[ex]['DoAFormer']['rms']:.2f} → "
+             f"{dp[ex][_DFM_PAIR_ROW]['rms']:.2f}°).", COL_WARN, 0.6),
+            ("⑥ Decision", "The deployed networks stay. Lite, the chosen one, has no such floor.", COL_OK, 0.4),
         ])
 
 
@@ -8954,6 +9118,8 @@ def main():
         ("The ML refinement's cone-edge angles — dropped as a miss", add_refine_edge_slide),
         ("DU's prior refine vs DU's own output — an echo signal", add_du_echo_slide),
         ("The scene generator — a random path phase, echoes with their power", add_gen_fix_slide),
+        ("DU retrained against its deployed row; its cone-edge angles", add_dec02_du_slide),
+        ("Generator-shift cells — and networks trained on wider ranges", add_shift_cells_slide),
         ("Training order — single and pair batches, interleaved", add_batch_order_slide),
         ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
         ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -9168,6 +9334,8 @@ def main():
         ("The ML refinement's cone-edge angles — dropped as a miss", add_refine_edge_slide),
         ("DU's prior refine vs DU's own output — an echo signal", add_du_echo_slide),
         ("The scene generator — a random path phase, echoes with their power", add_gen_fix_slide),
+        ("DU retrained against its deployed row; its cone-edge angles", add_dec02_du_slide),
+        ("Generator-shift cells — and networks trained on wider ranges", add_shift_cells_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -9292,6 +9460,8 @@ def main():
         ("The ML refinement's cone-edge angles — dropped as a miss", add_refine_edge_slide),
         ("DU's prior refine vs DU's own output — an echo signal", add_du_echo_slide),
         ("The scene generator — a random path phase, echoes with their power", add_gen_fix_slide),
+        ("DU retrained against its deployed row; its cone-edge angles", add_dec02_du_slide),
+        ("Generator-shift cells — and networks trained on wider ranges", add_shift_cells_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),

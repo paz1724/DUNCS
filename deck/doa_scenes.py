@@ -155,7 +155,7 @@ def _apply_envelope_delay(A, s, angles_deg, bw_hz=SIGNAL_BW_HZ):
 
 
 def make_scene(steer, angles_deg, rng, *, T=8, rho=0.0, powers=None, datasim=False,
-               refl_coherence=DATASIM_REFL_COHERENCE, parts=None, draw_path_phase=None):
+               refl_coherence=DATASIM_REFL_COHERENCE, parts=None, draw_path_phase=None, snr_range=None):
     """Build one received snapshot matrix x [N, T] from explicit signals (no global RNG).
 
     Args:
@@ -177,6 +177,9 @@ def make_scene(steer, angles_deg, rng, *, T=8, rho=0.0, powers=None, datasim=Fal
         draw_path_phase: whether to draw the second path's phase; None = when the pair is mixed (M > 1, rho > 0).
             A replay of a coherent cell at another rho passes True, so its rng stream, and every other draw, stay
             the cell's own (eval_150.cell_scenes, 2026-12-01); at rho = 0 the drawn phase mixes nothing.
+        snr_range: (low, high) dB the per-scene SNR is drawn from; None = SNR_DB_RANGE. One draw either way, so the
+            rng stream, and every other draw, stay the same (the generator-shift cells and the wide-prior training,
+            2026-12-02).
     Returns:
         x [N, T] complex, and the drawn SNR label in dB: per element, at the reference element of the
         main (strongest) source (see SNR_REF_ELEMENT).
@@ -238,7 +241,7 @@ def make_scene(steer, angles_deg, rng, *, T=8, rho=0.0, powers=None, datasim=Fal
     # ---- SNR: per element, at the reference element of the main source ----
     # Hof's convention (see SNR_REF_ELEMENT): signal db2mag(SNR) * A * s with |a_ref| = 1, unit noise.
     # The main source is the strongest one; the others keep their drawn power relative to it.
-    snr_db = rng.uniform(*SNR_DB_RANGE)
+    snr_db = rng.uniform(*(SNR_DB_RANGE if snr_range is None else snr_range))
     p = np.ones(M) if powers is None else np.asarray(powers, float)
     signal = clean * 10 ** (snr_db / 20.0) / np.sqrt(np.max(p))
     phase = np.exp(1j * np.deg2rad(PHASE_NOISE_DEG) * rng.standard_normal((N, T)))

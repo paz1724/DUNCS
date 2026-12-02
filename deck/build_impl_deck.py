@@ -963,6 +963,8 @@ PRX_FIG = REPO / "data/simulations/Plots/impl/prior_refine_example.png"
 DU_RAW = C.RAW[DU]                              # "DU-MFOCUSS (raw)": DU's own output, before the prior refine
 PROC_SUBS = ("own", "+ prior")                  # the procedure slide's table: DU's own output, and its prior refine
 PRE = "pre_gen1130"                              # the results and figures before the generator fix (2026-11-30)
+PRE_DU = "pre_dec02"                             # DU's weights and logs of the generator-fix retrain (2026-11-30),
+                                                 # backed up before the retrain of 2026-12-02
 # The hard seed is the scene the user picked in the GUI on 2026-11-25. The fixed generator draws another scene as
 # seed 1, so slides 1-6 keep that scene (the backup of its results and figures); slide 7 shows the new seed 1.
 HS = C.J(f"{PRE}/ml_refine_hard_seed.json")
@@ -2235,6 +2237,8 @@ MLC = C.J("ml2d_learned_check.json")             # deck/ml2d_learned_check.py
 CPC = C.J("crb_pair_curves.json")                # deck/crb_pair_curves.py
 COH = C.J("coherence_phase_check.json")          # deck/coherence_phase_check.py
 MFR = C.J("mfocuss_raw_check.json")              # deck/mfocuss_raw_check.py
+CBC = C.J("crlb_best_check.json")                # deck/crlb_best_check.py (2026-12-02, "check if the crlb is the best")
+LEARNED = ("DoAFormer", "DU-MFOCUSS", "SubspaceNet")   # name prefixes of the trained rows; any other row is classical
 SS_FIG = {k: REPO / f"data/simulations/Plots/impl/{k}.png"
           for k in ("ml2d_learned_check", "crb_pair_curves", "coherence_phase_check", "mfocuss_raw_check")}
 SS_TOP_H = 3.65                                  # a slide's figure across the top [in]; the bullets below it
@@ -2269,29 +2273,47 @@ def s_ss_ml2d():
 def s_ss_crlb():
     c, one = CPC, CPC["one_source"]
     rk = list(c["at_sep"])                       # equal power, weaker source, multipath
-    cell = C.CELLS[f"reuse15|{SS}|CRLB"]
-    b = MLC["cells"]["reuse15"]["bins"][1]
     g0 = f"{GAPS[0]:g}"
-    sl = C.slide(f"{SS}: why the networks go below the two-source CRLB", "Results",
+    sl = C.slide("Why the learned rows go below the two-source CRLB", "Results",
                  f"The bound per source against the pair's gap and the SNR (T = {c['T']}, the bench's steering)")
     y = pic_box(sl, SS_FIG["crb_pair_curves"], 0.3, 1.1, 12.7, SS_TOP_H)
+    # Who goes below the bound, when, and why (deck/crlb_best_check.py, 2026-12-02): rows scored as the tables score
+    # them (GOSPA) against the bound on GOSPA's scale, a paired bootstrap over each cell's scenes.
+    sm = CBC["summary"]
+    assert all(m.startswith(LEARNED) for m in sm["below"]), \
+        f"a classical row is below the CRLB: {sm['below']}"
+    listed = lambda d: ", ".join(f"{shown(m)} {len(v)}" for m, v in sorted(d.items(), key=lambda kv: -len(kv[1]))
+                                 if m in ROWS)
+    pair = [v for v in CBC["cells"].values() if v["M"] > 1]
+    top = (min(v["snr_parts_db"][-1][0] for v in pair), max(v["snr_parts_db"][-1][1] for v in pair))
+    nets = [sm["gap_slope"][m] for m in (DFM, LITE)]
     C.pts(sl, 0.5, y + 0.1, 12.3, 7.05 - y - 0.1, [
         "The CRLB binds unbiased estimators that know only the data model; the networks are biased, and know the generator",
-        f"The table's CRLB is the RMS over {C.META['N']} scenes of a bound that grows as the SNR falls: reuse ≥15° "
-        f"{cell[0]:.2f}° RMS, {cell[2]:.2f}° median",
-        f"The tables' RMS drops the missed sources, and GOSPA caps errors at {S.GOSPA_C_DEG:g}°",
-        f"Per SNR bin, ML-2D sits on the CRB at the true parameters ({b['rms_capped'][ML_2D]:.2f}° vs "
-        f"{b['crb_true']:.2f}° at {b['lo']:.0f}–{b['hi']:.0f} dB); the tables' CRLB plugs in estimates "
-        f"({b['crb_plug']:.2f}°)",
+        f"Below the bound on GOSPA's scale (CRLB·√2, paired test), of {sm['n_pair_cells']} pair cells: "
+        f"{listed(sm['below'])}. No classical row",
+        f"Only at low SNR. Top SNR third ({top[0]:.0f}–{top[1]:.0f} dB): "
+        + (f"{listed(sm['below_top_third'])}" if sm["below_top_third"] else "no row below it in any cell")
+        + f". Bottom third: {listed(sm['below_bottom_third'])}",
+        f"The bias: the networks pull a pair's gap toward the training range. Gap slope "
+        f"{min(n[0] for n in nets):.2f}–{max(n[1] for n in nets):.2f} on {CBC['gap_col']}; "
+        f"{shown(ML_2D)} {sm['gap_slope'][ML_2D][0]:.2f}–{sm['gap_slope'][ML_2D][1]:.2f}",
+        f"Not the cause: GOSPA's {CBC['gospa_c_deg']:g}° cap moves the bound by {sm['cap_change_max_pct']:.0f} % at most. "
+        f"True noise and waveforms raise it by {sm['true_vs_plugin_pct'][1]:.0f} % at most",
         f"A second source shares the information: at {c['snr_mid_db']:g} dB, one source {one:.2f}°; a pair {g0}° apart "
         f"{c['at_sep'][rk[0]][g0]:.2f}° (×{c['ratio_to_one'][rk[0]][g0]:.0f}); its weaker at {S.POWER_IMBALANCE[0]:g}× power "
         f"×{c['ratio_to_one'][rk[1]][g0]:.0f}; coherent ×{c['ratio_to_one'][rk[2]][g0]:.0f}",
     ], size=13)
 
 
-DU_KEPT = [SET_NAME[d] for d in ("synth", "datasim")    # DU's pair training kept its earlier weights (train_du_hof.py:
-           if json.loads((REPO / f"data/weights/du_hof_150MHz_{d}_log.json").read_text())["regimes"]["2"]["pick"]
-           .startswith("none qualified")]                # "none qualified: kept ...")
+_du_pick = lambda d: json.loads((REPO / f"data/weights/{PRE_DU}/du_hof_150MHz_{d}_log.json").read_text())["regimes"]["2"]["pick"]
+_du_w = lambda folder, d: json.loads((REPO / f"data/weights/{folder}/du_hof_150MHz_{d}.json").read_text())
+DU_KEPT = [SET_NAME[d] for d in ("synth", "datasim")    # DU's pair training kept an earlier file (train_du_hof.py:
+           if _du_pick(d).startswith("none qualified")]  # "none qualified: kept <file>")
+# ... but on 30 Nov the trainer's fallback was a fixed older file, not the deployed one (fixed 1 Dec): where the kept
+# file differs from the weights deployed before (the PRE backup), the domain fell back. set name -> the file's folder.
+DU_FELL_BACK = {SET_NAME[d]: _du_pick(d).split("/")[-2] for d in ("synth", "datasim")
+                if SET_NAME[d] in DU_KEPT and _du_w(PRE_DU, d) != _du_w(PRE, d)}
+GEN_RUN = C.J(f"{PRE_DU}/eval_150.json")         # the bench of 1 Dec: the generator-fix round's own result
 COH_OLD = C.J(f"{PRE}/coherence_phase_check.json")
 E150_OLD = C.J(f"{PRE}/eval_150.json")
 COH_FIG_OLD = REPO / f"data/simulations/results/{PRE}/plots_impl/coherence_phase_check.png"
@@ -2348,10 +2370,63 @@ def s_ss_coherence_after():
     ], size=13)
 
 
+SHIFT = C.J("shift_cells.json")                  # deck/shift_cells.py: the generator's rho or SNR range moved
+SHIFT_WIDE = C.J("shift_cells_nets_wide.json")   # deck/shift_cells.py --suffix _wide: networks trained wider
+DFM_PAIR = C.J("dfm_pair_refine_check.json")     # deck/dfm_pair_refine_check.py: DoAFormer's pair floor
+SHIFT_ROWS = [ML_2D, BASE, DU, DFM, LITE, "SubspaceNet-MUSIC"]
+SHIFT_NETS = [DFM, LITE, "SubspaceNet-MUSIC"]
+DFM_COUNT_ROW = "DoAFormer + count refine"       # dfm_pair_refine_check's row: DoAFormer + the count-aware ML refine
+
+
+def s_ss_shift():
+    """2026-12-02 (D2): the networks off the generator's training values; then trained wider (not adopted)."""
+    m = SHIFT["meta"]
+    lab = lambda k: (f"{C.SCEN_LAB[k.split('|')[0]]}, " + k.split("|")[1].replace("rho", "ρ"))
+    sl = C.slide(f"{SS}: the networks off their training values (2 Dec)", "Results",
+                 f"The bench's own scenes with one value moved: ρ (trained at {m['rho_train']:g}) or the SNR (trained "
+                 f"{m['snr_train_db'][0]:g}–{m['snr_train_db'][1]:g} dB); {m['N']} scenes per cell")
+    rows = [["GOSPA [deg]"] + [shown(r) for r in SHIFT_ROWS] + ["CRLB"]]
+    vals = []
+    for k, c in SHIFT["cells"].items():
+        v = [c[r][2] for r in SHIFT_ROWS]
+        vals.append(v)
+        rows.append([lab(k)] + [f"{x:.2f}" for x in v] + [f"{c['CRLB'][0]:.2f}"])
+    t = C.table(sl, 0.35, 1.2, 12.6, rows, [2.6] + [1.35] * len(SHIFT_ROWS) + [1.3], size=11,
+                head_fill=B.THEMES["Results"][0])
+    for i, v in enumerate(vals, 1):
+        heat(t, [(i, 1 + j) for j in range(len(SHIFT_ROWS))], v)
+    n = len(SHIFT["words"])
+    tr = {r: [k for k, w in SHIFT["words"].items() if w[f"{r} vs {ML_2D}"] == "trails"] for r in SHIFT_NETS}
+    v = SHIFT_WIDE["verdict"]
+    n_bench = sum(not k.startswith("shift: ") for k in SHIFT_WIDE["cells"])
+    hi = next(k for k in DFM_PAIR if k.startswith("shift: "))
+    bc = [k for k in DFM_PAIR if not k.startswith("shift: ")]
+    worse = sum(DFM_PAIR[k][DFM_COUNT_ROW]["word"] == "trails" for k in bc)
+    rho_w, snr_w = (B._module_literal(B._RETRAIN_PY, k) for k in ("TRAIN_RHO_RANGE", "TRAIN_SNR_DB_RANGE"))
+    C.pts(sl, 0.5, 4.05, 12.3, 3.0, [
+        "Against ML-2D (paired bootstrap): " + "; ".join(
+            f"{shown(r)} trails on " + (f"{len(t_)} of {n}" if len(t_) > 1 else (lab(t_[0].replace('shift: ', ''))
+                                                                              if t_ else "none")) for r, t_ in tr.items()),
+        f"Trained on ρ ~ U({rho_w[0]:g}, {rho_w[1]:g}), SNR {snr_w[0]:g}–{snr_w[1]:g} dB: " + "; ".join(
+            f"{shown(r)} {v[r]['mean_ratio_shift']:.2f}× here, {len(v[r]['trails_bench'])} of {n_bench} bench cells "
+            "worse" for r in SHIFT_NETS)
+        + (". None adopted (the rule: no bench or shift cell worse, shift mean below "
+           f"{B._module_literal(B._SHIFT_PY, 'MAX_SHIFT_MEAN_RATIO'):g}×)" if not any(v[r]["adopt"] for r in SHIFT_NETS)
+           else ""),
+        f"{shown(DFM)} at high SNR stays {DFM_PAIR[hi][DFM]['rms']:.2f}°: it regresses angles with no grid, and its "
+        f"refine skips close pairs. The count-aware ML refine gets {DFM_PAIR[hi][DFM_COUNT_ROW]['rms']:.2f}° there, "
+        f"but is worse in {worse} of {len(bc)} bench pair cells",
+        f"{shown(LITE)}, the chosen algorithm: " + ("never trails ML-2D here" if not tr[LITE] else
+                                                   f"trails ML-2D on {len(tr[LITE])} of {n}")
+        + f"; at high SNR {DFM_PAIR[hi]['Lite']['rms']:.2f}° (ML-2D {DFM_PAIR[hi]['ML-2D']['rms']:.2f}°)",
+    ], size=13)
+
+
 def s_gen_fix():
     """What changed on 2026-11-30: the generator, the retraining, DU's re-tune; old against new bench GOSPA."""
     rows_m = [LITE, DFM, DU, BASE, ML_2D, "SubspaceNet-MUSIC"]
     old = lambda s, c, m: E150_OLD["cells"][f"{s}|{c}|{m}"][4]
+    new = lambda s, c, m: GEN_RUN["cells"][f"{s}|{c}|{m}"][4]     # that round's bench (1 Dec), before DU's 2 Dec retrain
     sl = C.slide("What changed on 30 Nov: the scene generator", "Results",
                  "Every number in this deck is from the fixed generator, and the networks retrained on it")
     rows = [["GOSPA [deg]: old → new", "Cell"] + [shown(m) for m in rows_m]]
@@ -2359,7 +2434,7 @@ def s_gen_fix():
     for s in C.PAIRS:
         for k, c in enumerate(C.COLS):
             v_old = [old(s, c, m) for m in rows_m]
-            v_new = [C.g4(s, c, m) for m in rows_m]
+            v_new = [new(s, c, m) for m in rows_m]
             vals.append(v_new)
             rows.append([C.SCEN_LAB[s] if k == 0 else "", c]
                         + [f"{a:.2f} → {b:.2f}" for a, b in zip(v_old, v_new)])
@@ -2374,22 +2449,25 @@ def s_gen_fix():
         t.cell(r, 0).vertical_anchor = MSO_ANCHOR.MIDDLE
     mp = [s for s in C.PAIRS if s.startswith("multipath")]
     mp_mean = lambda f, m: np.mean([f(s, c, m) for s in mp for c in C.COLS])
-    shift = lambda m: f"{shown(m)} {mp_mean(old, m):.2f} → {mp_mean(C.g4, m):.2f}"
+    shift = lambda m: f"{shown(m)} {mp_mean(old, m):.2f} → {mp_mean(new, m):.2f}"
     one = lambda f, m: np.mean([f("single", c, m) for c in C.COLS])
-    d_one = max(abs(old("single", c, m) - C.g4("single", c, m)) for m in rows_m if m != DFM for c in C.COLS)
+    d_one = max(abs(old("single", c, m) - new("single", c, m)) for m in rows_m if m != DFM for c in C.COLS)
     C.pts(sl, 0.45, 5.0, 12.4, 2.2, [
         "Generator: a multipath pair's second path now has a random phase (it was 0°, the hard case for ML)",
         "An echo now carries its own source's power",
         "Retrained on it: DoAFormer, DoAFormer-Lite (and its readout), SubspaceNet"
         + ("" if DU_KEPT else f", {DU}"),
-        *([f"{DU}'s pair training found no candidate that passed validation: it keeps its earlier weights"]
+        *([f"{DU}'s pair training found no candidate that passed validation: it kept an earlier file"
+           + ("" if not DU_FELL_BACK else "; " + ", ".join(
+               f"{k} fell back to the trainer's old default (data/weights/{v}), not its deployed weights"
+               for k, v in DU_FELL_BACK.items()) + " (fixed 1 Dec; retrained 2 Dec)")]
           if DU_KEPT else []),
         f"DU's prior refine re-tuned on dev scenes: w_inc {E150_OLD['meta']['du_deploy']['w_inc']:,.0f} → "
         f"{DEP['w_inc']:,.0f}, w_coh {E150_OLD['meta']['du_deploy']['w_coh']:g} → {DEP['w_coh']:,.0f} deg²; "
         + ("the echo rule kept" if ECHO_ON else "the echo rule off"),
         f"Multipath, mean of {len(mp) * len(C.COLS)} cells: {shift(ML_2D)}, {shift(BASE)}",
         f"The networks no longer gain from the 0° phase: {shift(LITE)}, {shift(DFM)}",
-        f"One source: retrained {shown(DFM)}'s mean {one(old, DFM):.2f} → {one(C.g4, DFM):.2f}; "
+        f"One source: retrained {shown(DFM)}'s mean {one(old, DFM):.2f} → {one(new, DFM):.2f}; "
         + (f"the others within {d_one:.2f}° per cell" if d_one >= SHOWN_STEP / 2 else "the others unchanged"),
     ], size=12)
 
@@ -2468,7 +2546,7 @@ SLIDES = [s_title, s_task, s_bench, s_gen_fix,
           s_lite_vs_dfm, s_compare, s_memory,
           *[f for c in C.COLS for f in (lambda c=c: s_perf(c), lambda c=c: s_perf_rms_md(c))],
           s_plot_scen, s_plot_cdf, s_plot_snr, s_plot_examples,
-          s_ss_ml2d, s_ss_coherence, s_ss_coherence_after, s_ss_crlb,
+          s_ss_ml2d, s_ss_coherence, s_ss_coherence_after, s_ss_shift, s_ss_crlb,
           s_rank, s_top3, s_choice, s_final, s_final_rms_md, s_why, s_advantages,
           s_tasks_title, *[lambda k=k: s_tasks(k) for k in range(-(-len(TASK_ROWS) // TASKS_PER_SLIDE))]]
 

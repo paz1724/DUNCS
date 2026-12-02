@@ -77,7 +77,15 @@ N_TR_DEFAULT = {"doaformer": 20000}.get(WHICH, 5000)
 N_TR, N_VA = (400, 200) if SMOKE else ((HEAD_N_TR if COUNT_HEAD else N_TR_DEFAULT), 1000)
 if "--ntrain" in sys.argv:                  # the other networks were trained on 5000 scenes
     N_TR = int(sys.argv[sys.argv.index("--ntrain") + 1])
-SUFFIX = sys.argv[sys.argv.index("--suffix") + 1] if "--suffix" in sys.argv else ""
+# --wide (2026-12-02, design D2): coherent pairs at a rho drawn from TRAIN_RHO_RANGE, and every scene's SNR drawn from
+# TRAIN_SNR_DB_RANGE, instead of the bench generator's fixed rho (RHO_PARTIAL, 0.9) and its SNR_DB_RANGE (6-30 dB), so
+# a network cannot lean on those two values (deck/ml2d_learned_check.py's shift test: at rho 0.5 DoAFormer got worse
+# while ML-2D improved; 10 dB above the training range ML-2D scored 1.05 vs DoAFormer 2.84 deg). Validation is drawn
+# the same way. Saved under "_wide" unless --suffix says otherwise, so the deployed checkpoints stay untouched.
+WIDE = "--wide" in sys.argv
+TRAIN_RHO_RANGE = (0.5, 0.99)       # coherent pairs' rho, uniform: the shift cells' two values are its ends
+TRAIN_SNR_DB_RANGE = (6.0, 40.0)    # per-scene SNR, uniform: the bench's floor, 10 dB above its ceiling
+SUFFIX = (sys.argv[sys.argv.index("--suffix") + 1] if "--suffix" in sys.argv else "_wide" if WIDE else "")
 BATCH = 128
 MAP_BETAS = (0.0, 0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 1e3)  # DoAFormer-Lite: likelihood weights tried on validation
 MAP_KAPPAS = (1.0, 1.5, 2.0, 3.0, float("inf"))      # DoAFormer-Lite: pair windows (in sigma) tried on validation
@@ -91,7 +99,7 @@ OUT = (f"c:/GitHub/DUNCS/data/weights/{WHICH}_150MHz_{TAG}"
 cfg = load_simulation_config("src/config/subspaceNet.yaml"); cfg.system_model.M = 2
 SM = SystemModel(cfg.system_model)
 print(f"carrier = {getattr(cfg.system_model,'carrier_freq_mhz','?')} MHz | model={WHICH} "
-      f"datasim={DATASIM} real={REAL} epochs={EPOCHS}", flush=True)
+      f"datasim={DATASIM} real={REAL} epochs={EPOCHS} wide={WIDE} out={OUT}", flush=True)
 steer = lambda a: np.asarray(SM.steering_vec(float(np.deg2rad(a))))
 
 REAL_DIR = r"C:/GitHub/DOA_AI_Data/DataSim"
@@ -169,9 +177,10 @@ def build_set(n, seed, split):
             gap = 15.0 if rng.random() < 0.5 else 25.0
             gt = draw_angles(rng, 2, gap_deg=gap)
             coh = u > SINGLE_FRAC + COH_FRAC
-            rho = RHO_PARTIAL if coh else 0.0
+            rho = (float(rng.uniform(*TRAIN_RHO_RANGE)) if WIDE else RHO_PARTIAL) if coh else 0.0
             pw = None if coh else [float(rng.uniform(*POWER_IMBALANCE)), 1.0]
-        x, _ = make_scene(steer, gt, rng, T=int(SM.params.T), rho=rho, powers=pw, datasim=DATASIM)
+        x, _ = make_scene(steer, gt, rng, T=int(SM.params.T), rho=rho, powers=pw, datasim=DATASIM,
+                          snr_range=TRAIN_SNR_DB_RANGE if WIDE else None)
         out.append((torch.tensor(x, dtype=torch.complex128), len(gt), np.deg2rad(np.sort(gt))))
     return out
 

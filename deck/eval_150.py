@@ -725,10 +725,12 @@ RUN_NOTE = ("150 MHz; ML/MUSIC/MFOCUSS/IAA = Hof cArray ports (true M, +/-70 con
             "echo carries its own source's power; DoAFormer, DoAFormer-Lite and SubspaceNet were retrained on it "
             "(DU-MFOCUSS's training found no candidate that passed validation and kept its earlier weights); DU-MFOCUSS's "
             f"prior was re-tuned on dev scenes (w_inc {DU_PRIOR_W_INC:.0f}, w_coh {DU_PRIOR_W_COH:.0f} deg^2) and its echo "
-            "rule turned off.")
+            "rule turned off. On 2026-12-02 DU-MFOCUSS was retrained against its deployed row: the DataSim weights "
+            "changed (Sim->Sim column), the Synth ones were kept; the prior's re-tune picked the same w; its angles on the "
+            "cone edge stay reported (deck/du_edge_check.py, dev scenes).")
 
 
-def cell_scenes(scen, cname, n=N, parts=None, rho=None):
+def cell_scenes(scen, cname, n=N, parts=None, rho=None, snr_range=None):
     """Yield (gt, x, snr_db) for the first n realizations of one cell, in evaluation order.
 
     The ONLY source of evaluation scenes. The cell's generator is sequential, so realization i
@@ -739,6 +741,8 @@ def cell_scenes(scen, cname, n=N, parts=None, rho=None):
         that coherence instead (the GUI's ingredient study, 2026-11-25): make_scene's rho mixes the drawn waveforms, and
         the path phase is drawn whenever the cell draws it (draw_path_phase), so every other draw (angles, echoes, SNR,
         phase noise, noise) stays the same.
+    snr_range: None = the generator's SNR_DB_RANGE. Another (low, high) dB replays the same stream with the SNR drawn
+        there instead (one draw either way): the generator-shift cells (deck/shift_cells.py, 2026-12-02).
     """
     M, gap, rho_cell, imb = SCEN[scen]
     rho = rho_cell if rho is None else rho
@@ -749,7 +753,8 @@ def cell_scenes(scen, cname, n=N, parts=None, rho=None):
         pw = [float(rng.uniform(*POWER_IMBALANCE)), 1.0] if imb else None
         rec = None if parts is None else {}
         x, snr_db = make_scene(steer, gt, rng, T=T, rho=rho, powers=pw, datasim=datasim, parts=rec,
-                               draw_path_phase=M > 1 and rho_cell > 0)      # the cell's own stream at any rho
+                               draw_path_phase=M > 1 and rho_cell > 0,      # the cell's own stream at any rho
+                               snr_range=snr_range)
         if parts is not None:
             parts.append(rec)
         yield gt, x, snr_db
