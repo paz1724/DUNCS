@@ -7139,6 +7139,7 @@ _DU_DEC02_REF = _E150.with_name("du_dec02_refcheck.json")        # the MATLAB re
 _SHIFT_J = _E150.with_name("shift_cells.json")                   # deck/shift_cells.py
 _SHIFT_WIDE_J = _E150.with_name("shift_cells_nets_wide.json")    # deck/shift_cells.py --suffix _wide
 _DFM_PAIR_J = _E150.with_name("dfm_pair_refine_check.json")      # deck/dfm_pair_refine_check.py
+_DFM_FLOOR_J = _E150.with_name("dfm_pair_floor.json")            # deck/dfm_pair_floor.py: the same, per SNR bin (D8)
 _RETRAIN_PY = Path(__file__).resolve().parent / "retrain_150.py"  # its --wide training ranges
 _SHIFT_PY = Path(__file__).resolve().parent / "shift_cells.py"     # its adoption rule's MAX_SHIFT_MEAN_RATIO
 _SHIFT_ROWS = {"ML-2D (joint)": "ML-2D", "MFOCUSS": "MFOCUSS", "DU-MFOCUSS": "DU", "DoAFormer": "DoAFormer",
@@ -7232,14 +7233,18 @@ def add_dec02_du_slide():
 def add_shift_cells_slide():
     """2026-12-02 (D2): the bench's scenes with the generator's fixed rho or SNR range moved; networks trained wider."""
     title = "Generator-shift cells — and networks trained on wider ranges"
-    if not (_SHIFT_J.exists() and _SHIFT_WIDE_J.exists() and _DFM_PAIR_J.exists()):
+    if not (_SHIFT_J.exists() and _SHIFT_WIDE_J.exists() and _DFM_PAIR_J.exists() and _DFM_FLOOR_J.exists()):
         return _journey_slide(title, "Results", "[run deck/shift_cells.py (and --suffix _wide), "
-                                                "deck/dfm_pair_refine_check.py]", [])
-    sh, wd, dp = (_json.loads(p_.read_text(encoding="utf-8")) for p_ in (_SHIFT_J, _SHIFT_WIDE_J, _DFM_PAIR_J))
+                                                "deck/dfm_pair_refine_check.py, deck/dfm_pair_floor.py]", [])
+    sh, wd, dp, fl = (_json.loads(p_.read_text(encoding="utf-8"))
+                      for p_ in (_SHIFT_J, _SHIFT_WIDE_J, _DFM_PAIR_J, _DFM_FLOOR_J))
+    xo = sorted(set(fl["crossover_db"].values()))
+    lw = [v["lite_vs_count"] for v in fl["bins"].values()]
     m = sh["meta"]
     rho_w, snr_w = (_module_literal(_RETRAIN_PY, k) for k in ("TRAIN_RHO_RANGE", "TRAIN_SNR_DB_RANGE"))
     rows = lambda k: ", ".join(f"{s} {sh['cells'][k][r][2]:.2f}" for r, s in _SHIFT_ROWS.items())
-    table = " ".join(f"{_shift_label(k)}: {rows(k)}; CRLB {sh['cells'][k]['CRLB'][0]:.2f}." for k in sh["cells"])
+    table = " ".join(f"{_shift_label(k)}: {rows(k)}; CRLB·√M "      # the bound on GOSPA's scale (Task 61)
+                     f"{sh['cells'][k]['CRLB'][0] * math.sqrt(_E150_SOURCES[k.split('|')[0]]):.2f}." for k in sh["cells"])
     n_sh = len(sh["words"])
     trails = {n: [k for k in sh["words"] if sh["words"][k][f"{n} vs {_SHIFT_REF}"] == "trails"] for n in _SHIFT_NETS}
     vs = "; ".join(f"{_SHIFT_ROWS[n]} trails on " + (f"{len(t)} of {n_sh}" if len(t) > 1 else
@@ -7272,8 +7277,11 @@ def add_shift_cells_slide():
              f"Lite {dp[hi]['Lite']['rms']:.2f}°. It regresses angles with no grid; its own refine skips close pairs. "
              f"The count-aware ML refine reaches {dp[hi][_DFM_PAIR_ROW]['rms']:.2f}° there. On the bench it trails "
              f"in {len(worse)} of {len(bc)} pair cells ({lab_bc(ex)} {dp[ex]['DoAFormer']['rms']:.2f} → "
-             f"{dp[ex][_DFM_PAIR_ROW]['rms']:.2f}°).", COL_WARN, 0.6),
-            ("⑥ Decision", "The deployed networks stay. Lite, the chosen one, has no such floor.", COL_OK, 0.4),
+             f"{dp[ex][_DFM_PAIR_ROW]['rms']:.2f}°). Per SNR bin (3 Dec): it beats DoAFormer from "
+             f"{'/'.join(f'{v:g}' for v in xo)} dB up, and ties or trails below.", COL_WARN, 0.75),
+            ("⑥ Decision", "The deployed networks stay. D8 (3 Dec): DoAFormer unchanged. Lite, the chosen one, "
+             + ("beats or ties that refine in every SNR bin." if "trails" not in lw else
+                f"trails that refine in {lw.count('trails')} of {len(lw)} SNR bins."), COL_OK, 0.45),
         ])
 
 

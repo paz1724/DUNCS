@@ -1078,7 +1078,7 @@ Status: Done (committed 2026-12-02)
 ## Task 60: Designs for the open decisions, then all of them
 Date: 2026-12-02
 Request: show how tasks 57–59 were done, design every open decision; then "implement all" (D1–D7).
-Status: Done, not committed (D8 proposed, awaiting the user's review)
+Status: Done (committed ae542f7); D8 decided 2026-12-03 (no change), not committed
 - `[x]` D3: main-session effort xhigh → high (~/.claude/settings.json)
 - `[x]` D5: GUI guarded-row note on Hof's edge-skip seeds ("from no start"); GUI check round 22.2 PASS
 - `[x]` D6: commit tasks 54–59 and D5
@@ -1104,17 +1104,28 @@ Status: Done, not committed (D8 proposed, awaiting the user's review)
   - Checks: MATLAB reference ALL MATCH (DataSim DU 0/2,000 Sim→Sim; du_dec02_refcheck.json); hof_parity PASS;
     seed verify PASS; verifier 7/7 CONFIRMED (3 deck fixes: impl 30-Nov slide on the 1-Dec bench, the 11-30
     DataSim fallback stated, the wide rule in full); GUI check round 23 PASS (E 4,349 / R 5,179 records; J4: E-side rows only)
-- `[ ]` D8 (proposed, not implemented; found in D2): DoAFormer's pair floor ~2° at high SNR
+- `[x]` D8 (found in D2): DoAFormer's pair floor ~2° at high SNR. Decided 2026-12-03 ("do as you recommend"): no change
   - Cause: gridless regression; its local refine skips sources < 60° apart, so "+ ML refine" = raw on pairs
   - Probe (scratchpad dec02/probe_dfm_refine.py): count-aware refine fixes SNR 30–40 (2.19 → 0.44)
     but trails raw DoAFormer on 5 of 6 bench pair cells (coherence bias, e.g. mp15 Sim→Sim 4.28 → 5.36)
-  - Recommendation: no change; Lite (deployed choice) has no floor (0.47) and beats DoAFormer on bench pairs
+  - Per SNR bin (deck/dfm_pair_floor.py, Synth→Synth, 6 bins 6–40 dB × 300 scenes, reuse25 and multipath15):
+    - The count refine beats DoAFormer from 18 dB up in both cells; below, it trails (reuse25 12–18 ties)
+    - The whole-cell probe hid this: a cell's RMS is dominated by its low-SNR scenes
+    - Floor at 35–40 dB: DoAFormer 2.18 / 2.76; Lite 0.41 / 0.72; CRLB·√2 0.36 / 0.71
+    - Bias there: each source 0.9–1.05° outward (gap +1.8 / +2.1°; +2.9° at 15–25° gaps), scatter sd 1.25–1.64° (ML-2D 0.26–0.56°; DoAFormer's levels off above ~24 dB)
+    - Guard off (local refine on pairs): 11.9–13.2° in every bin; bench pairs are 15–40° apart (SEP_MAX_DEG)
+    - Lite against the count refine: beats in 6 bins, ties in 6, never trails
+    - An eigenvalue SNR gate is feasible (r 0.95–0.98, 3–6 % misplaced at 18 dB); not built
+  - Decision: DoAFormer unchanged; Lite, the chosen network, has no floor
+  - Decks: impl 3 new slides after the shift slide (floor per SNR; two worked scenes); long decks' shift slide ⑤/⑥
+  - Verifier (Sonnet): numbers CONFIRMED; 3 wordings fixed (below 18 dB 'ties or trails'; scatter vs ML-2D, not
+    'does not shrink'; the criterion peak's offset per source)
 - `[x]` D7: the new implementation deck under its own name (old one in G:/My Drive/DOA_AI/Temp/pre_1202/)
 
 ## Task 61: Is the CRLB the lowest row, and if not, why
 Date: 2026-12-02
 Request: "Check if the crlb is the best, and if not then why"; then "I approve your recommended fixes" (1–3).
-Status: Done, not committed
+Status: Done (committed ae542f7)
 - `[x]` Check (deck/crlb_best_check.py → crlb_best_check.json): one source, CRLB lowest everywhere (Lite ties
   0.805 vs 0.796 on Synth→Synth). Pairs, GOSPA vs CRLB·√2, paired test, 12 cells:
   - Below: Lite 9, DoAFormer 4, DU-MFOCUSS 2; no classical row
@@ -1128,6 +1139,8 @@ Status: Done, not committed
 - `[x]` Implementation deck: "Why the learned rows go below the two-source CRLB" from the check's JSON
   (dropped "GOSPA caps / RMS drops misses" as reasons)
 - `[x]` All decks rebuilt
+- `[x]` 2026-12-03: the generator-shift tables had been missed (impl shift slide, long decks' shift slide ②);
+  they now show CRLB·√M too (shift cells are pairs: 0.29 → 0.41 at reuse ≥25, SNR 30–40 dB)
 
 ## In Progress
 

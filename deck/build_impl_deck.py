@@ -2238,9 +2238,11 @@ CPC = C.J("crb_pair_curves.json")                # deck/crb_pair_curves.py
 COH = C.J("coherence_phase_check.json")          # deck/coherence_phase_check.py
 MFR = C.J("mfocuss_raw_check.json")              # deck/mfocuss_raw_check.py
 CBC = C.J("crlb_best_check.json")                # deck/crlb_best_check.py (2026-12-02, "check if the crlb is the best")
+DFF = C.J("dfm_pair_floor.json")                 # deck/dfm_pair_floor.py (2026-12-03, D8: DoAFormer's pair floor per SNR)
 LEARNED = ("DoAFormer", "DU-MFOCUSS", "SubspaceNet")   # name prefixes of the trained rows; any other row is classical
 SS_FIG = {k: REPO / f"data/simulations/Plots/impl/{k}.png"
-          for k in ("ml2d_learned_check", "crb_pair_curves", "coherence_phase_check", "mfocuss_raw_check")}
+          for k in ("ml2d_learned_check", "crb_pair_curves", "coherence_phase_check", "mfocuss_raw_check",
+                    "dfm_pair_floor_snr", "dfm_pair_floor_ex1", "dfm_pair_floor_ex2")}
 SS_TOP_H = 3.65                                  # a slide's figure across the top [in]; the bullets below it
 
 
@@ -2385,12 +2387,12 @@ def s_ss_shift():
     sl = C.slide(f"{SS}: the networks off their training values (2 Dec)", "Results",
                  f"The bench's own scenes with one value moved: ρ (trained at {m['rho_train']:g}) or the SNR (trained "
                  f"{m['snr_train_db'][0]:g}–{m['snr_train_db'][1]:g} dB); {m['N']} scenes per cell")
-    rows = [["GOSPA [deg]"] + [shown(r) for r in SHIFT_ROWS] + ["CRLB"]]
+    rows = [["GOSPA [deg]"] + [shown(r) for r in SHIFT_ROWS] + ["CRLB·√M"]]     # the bound on GOSPA's scale (Task 61)
     vals = []
     for k, c in SHIFT["cells"].items():
         v = [c[r][2] for r in SHIFT_ROWS]
         vals.append(v)
-        rows.append([lab(k)] + [f"{x:.2f}" for x in v] + [f"{c['CRLB'][0]:.2f}"])
+        rows.append([lab(k)] + [f"{x:.2f}" for x in v] + [f"{c['CRLB'][0] * np.sqrt(M_OF[k.split('|')[0]]):.2f}"])
     t = C.table(sl, 0.35, 1.2, 12.6, rows, [2.6] + [1.35] * len(SHIFT_ROWS) + [1.3], size=11,
                 head_fill=B.THEMES["Results"][0])
     for i, v in enumerate(vals, 1):
@@ -2415,11 +2417,91 @@ def s_ss_shift():
            else ""),
         f"{shown(DFM)} at high SNR stays {DFM_PAIR[hi][DFM]['rms']:.2f}°: it regresses angles with no grid, and its "
         f"refine skips close pairs. The count-aware ML refine gets {DFM_PAIR[hi][DFM_COUNT_ROW]['rms']:.2f}° there, "
-        f"but is worse in {worse} of {len(bc)} bench pair cells",
+        f"but is worse in {worse} of {len(bc)} bench pair cells. Per SNR: the next slides",
         f"{shown(LITE)}, the chosen algorithm: " + ("never trails ML-2D here" if not tr[LITE] else
                                                    f"trails ML-2D on {len(tr[LITE])} of {n}")
         + f"; at high SNR {DFM_PAIR[hi]['Lite']['rms']:.2f}° (ML-2D {DFM_PAIR[hi]['ML-2D']['rms']:.2f}°)",
     ], size=13)
+
+
+# DoAFormer's pair floor per SNR bin (deck/dfm_pair_floor.py, 2026-12-03): the D8 decision, "do as you recommend".
+DFF_COUNT, DFF_NOGUARD = "count refine", "local refine, no guard"   # dfm_pair_floor's row names
+LITE_ROW, ML_ROW = "Lite", "ML-2D"                                   # (its names for DoAFormer-Lite and ML-2D)
+DFF_SCEN = {"reuse25": "reuse ≥25", "multipath15": "multipath ≥15"}
+DFF_EX_LOSS = B._module_literal(REPO / "deck/dfm_pair_floor.py", "EX_LOSS_DEG")   # example 2's "worsens by over"
+
+
+def _dff_span(vals, fmt=".1f"):
+    lo, hi = min(vals), max(vals)
+    return f"{lo:{fmt}}" if f"{lo:{fmt}}" == f"{hi:{fmt}}" else f"{lo:{fmt}}–{hi:{fmt}}"
+
+
+def s_ss_dfm_floor():
+    m, bins = DFF["meta"], DFF["bins"]
+    sc = m["scens"]
+    top = f"{m['bins'][-1][0]}-{m['bins'][-1][1]}"
+    at = lambda s, row: bins[f"{s}|{top}"]["rms"][row]
+    bt = DFF["bias_top_bin"]
+    xo = DFF["crossover_db"]
+    ng = [v["rms"][DFF_NOGUARD] for v in bins.values()]
+    lw = [v["lite_vs_count"] for v in bins.values()]
+    lite_words = (f"beats or ties that refine in all {len(lw)} bins" if "trails" not in lw else
+                  f"beats that refine in {lw.count('beats')}, ties in {lw.count('ties')}, trails in "
+                  f"{lw.count('trails')} of {len(lw)} bins")
+    both = " and ".join(f"{at(s, DFM):.2f}° ({DFF_SCEN[s]})" for s in sc)
+    bw = {bins[f"{s}|{a}-{b}"]["word_vs_dfm"][DFF_COUNT] for s in sc for a, b in m["bins"] if a < xo[s]}
+    below = " or ".join(w for w in ("ties", "trails") if w in bw) or "beats"
+    sl = C.slide(f"{SS}: DoAFormer's pair floor — why, and why it stays (3 Dec)", "Results",
+                 f"RMS GOSPA per SNR bin, {m['n_bin']} scenes each: the bench's scenes with the SNR drawn in the bin")
+    y = pic_box(sl, SS_FIG["dfm_pair_floor_snr"], 0.3, 1.1, 12.7, SS_TOP_H)
+    C.pts(sl, 0.5, y + 0.1, 12.3, 7.05 - y - 0.1, [
+        f"At {m['bins'][-1][0]}–{m['bins'][-1][1]} dB {shown(DFM)} reads {both}. "
+        f"{shown(LITE)} reads {' and '.join(f'{at(s, LITE_ROW):.2f}°' for s in sc)}; "
+        f"ML-2D {' and '.join(f'{at(s, ML_ROW):.2f}°' for s in sc)}",
+        f"Cause 1: it regresses angles, with no grid. At that SNR each source sits "
+        f"{_dff_span([bt[s][DFM]['outward_mean'] for s in sc])}° too far out. "
+        f"Its scatter there is {_dff_span([bt[s][DFM]['jitter_sd'] for s in sc])}°; ML-2D's is "
+        f"{_dff_span([bt[s][ML_ROW]['jitter_sd'] for s in sc])}°",
+        f"Cause 2: its refine runs only {m['refine_min_sep_deg']:g}° from the other source. Bench pairs are "
+        f"{GAPS[0]:g}–{S.SEP_MAX_DEG:g}° apart, so it never runs. "
+        f"Guard off, both slide onto one lobe: {_dff_span(ng, '.0f')}°",
+        f"The count-aware joint-ML refine beats {shown(DFM)} from {_dff_span(list(xo.values()), 'g')} dB up. "
+        f"Below that it {below}: it climbs to the likelihood's top, which noise moves",
+        f"Decision (3 Dec): no change to {shown(DFM)}. {shown(LITE)}, the chosen network, {lite_words}",
+    ], size=13)
+
+
+def s_ss_dfm_ex(n):
+    ex = DFF["examples"][n]
+    scen = ex["key"].split("|")[0]
+    gt, e, g = ex["gt"], ex["est"], ex["gospa"]
+    pair = lambda v: f"{v[0]:.1f}°, {v[1]:.1f}°"
+    off = [abs(a - b) for a, b in zip(ex["criterion_max"], gt)]
+    peak = f"The joint criterion peaks {off[0]:.1f}° and {off[1]:.1f}° from the two truths"
+    sl = C.slide(f"{SS}: " + ("DoAFormer's floor in one scene" if n == 0 else "where the joint-ML refine loses")
+                 + f" ({DFF_SCEN[scen]}, {ex['snr']:.1f} dB)", "Results",
+                 "Left: the beamscan, with each row's angles. Right: the joint ML criterion over the pair "
+                 "(the scene's selection rule is in the figure's title)")
+    y = pic_box(sl, SS_FIG[f"dfm_pair_floor_ex{n + 1}"], 0.3, 1.1, 12.7, SS_TOP_H + 0.5)
+    out = e[DFM][0] < gt[0] and e[DFM][1] > gt[1]
+    items = [f"Truth {pair(gt)}. {shown(DFM)}: {pair(e[DFM])}, GOSPA {g[DFM]:.2f}"
+             + (": both sources pushed outward" if out else "")]
+    if n == 0:
+        items += [f"Both sources sit in one beamscan lobe. Guard off, the local refine pulls them together: "
+                  f"{pair(e[DFF_NOGUARD])}, GOSPA {g[DFF_NOGUARD]:.2f}",
+                  f"{peak}. The count refine and ML-2D reach it: "
+                  f"GOSPA {g[DFF_COUNT]:.2f} and {g['ML-2D']:.2f}. {shown(LITE)}: {g['Lite']:.2f}"]
+    else:
+        gate = DFF["eig_gate"]
+        items += [f"{peak}. The count refine climbs there: "
+                  f"GOSPA {g[DFF_COUNT]:.2f}; ML-2D {g['ML-2D']:.2f}. {shown(LITE)}: {g['Lite']:.2f}",
+                  f"In this bin the refine worsens {ex['n_worse']} of {ex['n']} scenes by over {DFF_EX_LOSS:g}°, "
+                  f"and improves {ex['n_better']}. {shown(DFM)}'s prior keeps it nearer the truth",
+                  f"An SNR gate could refine only above {_dff_span(list(DFF['crossover_db'].values()), 'g')} dB. "
+                  f"An eigenvalue SNR estimate finds that split with "
+                  f"{_dff_span([v['miscls_pct'] for v in gate.values()], '.0f')} % of scenes on the wrong side. "
+                  f"Not built: {shown(LITE)} already follows the bound"]
+    C.pts(sl, 0.5, y + 0.1, 12.3, 7.05 - y - 0.1, items, size=13)
 
 
 def s_gen_fix():
@@ -2546,7 +2628,8 @@ SLIDES = [s_title, s_task, s_bench, s_gen_fix,
           s_lite_vs_dfm, s_compare, s_memory,
           *[f for c in C.COLS for f in (lambda c=c: s_perf(c), lambda c=c: s_perf_rms_md(c))],
           s_plot_scen, s_plot_cdf, s_plot_snr, s_plot_examples,
-          s_ss_ml2d, s_ss_coherence, s_ss_coherence_after, s_ss_shift, s_ss_crlb,
+          s_ss_ml2d, s_ss_coherence, s_ss_coherence_after, s_ss_shift,
+          s_ss_dfm_floor, *[lambda n=n: s_ss_dfm_ex(n) for n in range(len(DFF["examples"]))], s_ss_crlb,
           s_rank, s_top3, s_choice, s_final, s_final_rms_md, s_why, s_advantages,
           s_tasks_title, *[lambda k=k: s_tasks(k) for k in range(-(-len(TASK_ROWS) // TASKS_PER_SLIDE))]]
 
