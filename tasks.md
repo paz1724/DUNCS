@@ -1186,6 +1186,30 @@ show Lite (chosen) and DoAFormer side by side (2026-12-09)
   threshold (was 1e-15 on the slide, code 10^(-150/20)), legend gaps, sentences > 17 words; 4 bullets per block
   slide kept (does / in→out / why, as the request asked "why each block")
 
+## Task 63: DoA Explorer — a new GUI to understand, run and compare every algorithm
+Date: 2026-12-09
+Request: per algorithm, run any parameter setup and see Monte Carlo and debug plots; block diagram per algorithm in
+tabs opened by buttons; clickable blocks open a demo (LaTeX + plots); the user must understand the flow; purpose: see
+each algorithm's performance and why one is best. Design approved: the new page REPLACES doa_verify.html (archived
+outside the served folder); seed runner endpoints, check_hard_seed and the export stay.
+Status: In progress
+- `[x]` 1: registry (generated from code defaults), run endpoints, per-algorithm timing, parity vs bench traces
+  - deck/explorer/engine.py + api.py, served by seed_server :8790; parity.py: 10 algorithms recomputed = stored
+    (max 5e-7 deg, 0 mismatches on 300 scenes each); 10 sensitivity setups move estimates, state restored
+- `[x]` 2: Flow + Estimator tabs (candidates with CIs, Monte Carlo, paired deltas, compare)
+- `[x]` 3: Debug stepper, Scene and Refinement tabs (seed inspector, refine view, ingredients moved in)
+- `[x]` 4: Algorithm tabs: blocks.json exported from deck/build_algo_deck.py, live block figures, KaTeX, pseudocode
+- `[x]` 5: headless self-test (PASS 9/9), reference-check (MATCH), gui-check (PASS), commit
+  - fixed on the way: torch grad mode per thread (debug/job threads), deep-link debug, false "still running"
+    baseline note, block-diagram wrap and arrow labels, Flow table CI, Scene tab opens with a scene drawn
+  - reference-check: Hof MATLAB (deck/hof_ref_run.m) = explorer on 120 scenes, max |diff| 0: MFOCUSS pair λ 1e-2,
+    MFOCUSS deployed, IAA 5 iterations (scenes 21-30 of 4 cells)
+  - gui-check: E 275 records, R 234; J round 1 PASS on all 219 comparable records, 12 rows (4 medium GUI bugs) fixed;
+    rounds 2-5 re-checked the fixes (KaTeX in block values, deck section refs, colours per run, compare table,
+    Scene-tab runs hidden, hashchange, horizontal per-cell plot, signed zeros incl. the Scene truth note, Score/Flow wording)
+  - open, needs the user: DU block-1 deck figure (legend over the curve, no y titles) is the algorithm deck's own
+    figure; Explorer slides in the decks
+
 ## In Progress
 
 

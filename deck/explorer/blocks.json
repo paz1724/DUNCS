@@ -1,0 +1,2954 @@
+{
+ "source": "deck\\build_algo_deck.py",
+ "source_hash": "799f90108b11",
+ "order": [
+  "ml",
+  "ml2d",
+  "mlap",
+  "ref",
+  "music",
+  "mfocuss",
+  "iaa",
+  "du",
+  "ssn",
+  "dfm",
+  "lite"
+ ],
+ "algorithms": {
+  "ml": {
+   "name": "ML (beamscan)",
+   "sub": "Bench row “ML (beamscan)”: Hof's cArray DOA_BF, ported exactly",
+   "inp": "$\\mathbf X$ \\small($N\\times T$)",
+   "out": "$\\hat{\\boldsymbol\\theta}$ \\small($\\le M$)",
+   "intro": [
+    [
+     "What:",
+     "the maximum-likelihood spectrum for one source, read for its largest peaks."
+    ],
+    [
+     "Source:",
+     "Hof's cArray, ported line by line and checked against MATLAB."
+    ],
+    [
+     "Role:",
+     "a classical row, and the first stage of MFOCUSS and of every edge check."
+    ]
+   ],
+   "diag_syms": [
+    "X",
+    "N",
+    "T",
+    "M",
+    "s",
+    "thg",
+    "G",
+    "thatv"
+   ],
+   "blocks": [
+    {
+     "title": "Beamscan spectrum",
+     "arrow": "$s(\\theta_g)$, $G$ values",
+     "fig": "ml_1",
+     "scene": "single",
+     "eqs": [
+      "$\\displaystyle s(\\theta_g)=\\frac{\\tilde{\\mathbf a}_g^H\\hat{\\mathbf R}\\,\\tilde{\\mathbf a}_g}{T^2},\\qquad \\tilde{\\mathbf a}_g=\\frac{\\mathbf a(\\theta_g)}{\\lVert\\mathbf a(\\theta_g)\\rVert}$",
+      "$\\displaystyle \\hat{\\mathbf R}=\\tfrac1T\\mathbf X\\mathbf X^H,\\qquad g=1,\\dots,G$"
+     ],
+     "does": "scores each dictionary angle by the power a beam steered there collects.",
+     "io": "the snapshots in; one power value per atom out.",
+     "why": [
+      "it is the ML estimate for one source in white noise.",
+      "Hof's own spectrum: the port matches MATLAB to 2e-14 dB."
+     ],
+     "syms": [
+      "s",
+      "thg",
+      "ag",
+      "a",
+      "R",
+      "X",
+      "T",
+      "G",
+      "g",
+      "theta",
+      "tstar"
+     ],
+     "code": "bf_spectrum (src/methods_pack/hof_doa.py:89), called by HofDOA.ml (src/methods_pack/hof_doa.py:171)"
+    },
+    {
+     "title": "Edge-skip guard",
+     "arrow": "$s(\\theta_g)$",
+     "fig": "ml_2",
+     "scene": "single",
+     "eqs": [
+      "$\\displaystyle \\arg\\max_g s(\\theta_g)\\in\\{1,\\,G\\}\\ \\Longrightarrow\\ \\text{no estimate}$"
+     ],
+     "does": "returns nothing when the beamscan peaks on a dictionary end atom.",
+     "io": "the spectrum in; the spectrum, or an empty answer, out.",
+     "why": [
+      "a maximum at ±85° says the source lies outside the dictionary; Hof reports none.",
+      "Kept for parity: on the bench it voids 0.0 % of one-source scenes."
+     ],
+     "syms": [
+      "s",
+      "thg",
+      "g",
+      "G",
+      "theta",
+      "tstar"
+     ],
+     "code": "HofDOA._skip_edge_ml (src/methods_pack/hof_doa.py:160)"
+    },
+    {
+     "title": "Peak search",
+     "arrow": "$\\le M$ peaks",
+     "fig": "ml_3",
+     "scene": "both",
+     "eqs": [
+      "$\\displaystyle \\{\\hat\\theta_m\\}=\\operatorname{findpeaks}_{M}^{\\,\\delta_{\\min}}\\big(s(\\theta_g)\\,:\\,|\\theta_g|\\le70^\\circ\\big)$",
+      "$\\delta_{\\min}=3^\\circ$: of two peaks closer than $\\delta_{\\min}$, the larger stays"
+     ],
+     "does": "takes the M largest local maxima inside the ±70° cone, at least 3° apart.",
+     "io": "the spectrum in; at most M angles out.",
+     "why": [
+      "Hof's findpeaks rule, ported with MATLAB's plateau and end-sample handling.",
+      "A 15–40° pair is often one lobe: 77 % of pair scenes give under two peaks."
+     ],
+     "syms": [
+      "fp",
+      "s",
+      "that",
+      "M",
+      "dmin",
+      "thg",
+      "theta",
+      "tstar"
+     ],
+     "code": "HofDOA._peaks (src/methods_pack/hof_doa.py:151) -> matlab_findpeaks (src/methods_pack/hof_doa.py:51)"
+    },
+    {
+     "title": "Weak-peak filter",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "ml_4",
+     "scene": "single",
+     "eqs": [
+      "$\\displaystyle \\text{drop } \\hat\\theta_m \\text{ if } s(\\hat\\theta_m)<10\\log_{10}\\!\\big(s_{\\min}+0.3\\,(s_{\\max}-s_{\\min})\\big)$"
+     ],
+     "does": "drops a peak weaker than 30 % of the spectrum's range.",
+     "io": "the peaks in; the sorted estimates out.",
+     "why": [
+      "Hof's rule, kept as written: its threshold is in dB, the peaks in linear power.",
+      "Pair cells: 77 % short with it, 89 % with a linear threshold."
+     ],
+     "syms": [
+      "s",
+      "smm",
+      "that",
+      "thatv",
+      "theta"
+     ],
+     "code": "HofDOA.ml (src/methods_pack/hof_doa.py:171), its last lines"
+    }
+   ],
+   "pseudo": [
+    {
+     "step": "if $\\arg\\max_g s(\\theta_g)\\in\\{1,G\\}$: \\textbf{return} $\\emptyset$",
+     "purpose": "a source outside the dictionary: no estimate",
+     "block": 2,
+     "code": "HofDOA._skip_edge_ml"
+    },
+    {
+     "step": "$s(\\theta_g)\\leftarrow\\tilde{\\mathbf a}_g^H\\hat{\\mathbf R}\\tilde{\\mathbf a}_g/T^2$ for every atom $g$",
+     "purpose": "the one-source ML spectrum",
+     "block": 1,
+     "code": "bf_spectrum"
+    },
+    {
+     "step": "$\\{\\hat\\theta_m\\}\\leftarrow\\operatorname{findpeaks}_M^{\\delta_{\\min}}(s,\\ |\\theta_g|\\le70^\\circ)$",
+     "purpose": "the M strongest separate lobes in the cone",
+     "block": 3,
+     "code": "HofDOA._peaks"
+    },
+    {
+     "step": "drop $\\hat\\theta_m$ with $s(\\hat\\theta_m)<10\\log_{10}(s_{\\min}+0.3(s_{\\max}-s_{\\min}))$",
+     "purpose": "remove weak side lobes (Hof's rule as written)",
+     "block": 4,
+     "code": "HofDOA.ml"
+    },
+    {
+     "step": "\\textbf{return} $\\operatorname{sort}(\\hat{\\boldsymbol\\theta})$",
+     "purpose": "estimates in ascending order",
+     "block": 4,
+     "code": "np.sort"
+    }
+   ],
+   "pseudo_syms": [
+    "s",
+    "thg",
+    "ag",
+    "R",
+    "T",
+    "G",
+    "g",
+    "fp",
+    "that",
+    "thatv",
+    "M",
+    "dmin",
+    "smm"
+   ]
+  },
+  "ml2d": {
+   "name": "ML-2D (joint ML)",
+   "sub": "Bench row “ML-2D (joint)”: exhaustive deterministic ML over angle pairs",
+   "inp": "$\\mathbf X$ \\small($N\\times T$)",
+   "out": "$\\hat{\\boldsymbol\\theta}$ \\small($M=2$)",
+   "intro": [
+    [
+     "What:",
+     "the deterministic ML estimate of a pair, by searching every pair on a fine grid."
+    ],
+    [
+     "One source:",
+     "it is the ML (beamscan) row."
+    ],
+    [
+     "Role:",
+     "the reference fit the refinements climb towards."
+    ]
+   ],
+   "diag_syms": [
+    "X",
+    "N",
+    "T",
+    "F",
+    "Th70",
+    "thatv"
+   ],
+   "blocks": [
+    {
+     "title": "Joint fit of every pair",
+     "arrow": "$F$, $1401\\times1401$",
+     "fig": "ml2d_1",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle F(\\theta_1,\\theta_2)=\\operatorname{tr}\\!\\big[\\mathbf P_A\\hat{\\mathbf R}\\big],\\quad \\mathbf A=[\\mathbf a(\\theta_1)\\ \\mathbf a(\\theta_2)],\\ \\theta_1,\\theta_2\\in\\Theta_{70}$",
+      "$\\displaystyle \\operatorname{tr}[\\mathbf P_A^\\perp\\hat{\\mathbf R}]=\\operatorname{tr}\\hat{\\mathbf R}-F$\\quad (power left unexplained)"
+     ],
+     "does": "computes, for every grid pair, how much covariance power two steering vectors explain.",
+     "io": "the snapshots in; a 1401 × 1401 fit table out.",
+     "why": [
+      "maximising this fit is the deterministic ML estimate of two sources.",
+      "A closed form per pair makes the exhaustive search cheap enough."
+     ],
+     "syms": [
+      "F",
+      "PA",
+      "Pp",
+      "A",
+      "a",
+      "R",
+      "Th70",
+      "theta",
+      "tstar"
+     ],
+     "code": "ml2d_criterion (deck/eval_150.py:144)"
+    },
+    {
+     "title": "Admissible pairs",
+     "arrow": "mask",
+     "fig": "ml2d_2",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\theta_1<\\theta_2\\quad\\text{and}\\quad \\theta_2-\\theta_1>\\delta_{\\min}$"
+     ],
+     "does": "keeps ordered pairs whose angles are more than 3° apart.",
+     "io": "the grid in; a mask of allowed pairs out.",
+     "why": [
+      "Hof's 3° rule: two angles closer than that are one source.",
+      "Ordering halves the search; the fit is symmetric."
+     ],
+     "syms": [
+      "theta",
+      "dmin",
+      "tstar"
+     ],
+     "code": "_ML2D_PAIRS (deck/eval_150.py:159)"
+    },
+    {
+     "title": "Local-peak candidates",
+     "arrow": "candidates",
+     "fig": "ml2d_3",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle F(\\theta_1,\\theta_2)\\ \\ge\\ F$ at its four grid neighbours ($\\pm0.1^\\circ$ in either angle)"
+     ],
+     "does": "keeps pairs that are local maxima of the fit.",
+     "io": "the fit and mask in; the candidate pairs out.",
+     "why": [
+      "it reports peaks only, as Hof's findpeaks does: a slope is no source.",
+      "With no candidate it falls back to every admissible pair."
+     ],
+     "syms": [
+      "F",
+      "theta",
+      "Pp",
+      "R",
+      "tstar"
+     ],
+     "code": "ml2d_doa (deck/eval_150.py:102)"
+    },
+    {
+     "title": "Best candidate",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "ml2d_4",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\hat{\\boldsymbol\\theta}=\\arg\\max_{\\text{candidates}}F(\\theta_1,\\theta_2)=\\arg\\min\\operatorname{tr}[\\mathbf P_A^\\perp\\hat{\\mathbf R}]$"
+     ],
+     "does": "returns the candidate pair with the largest fit.",
+     "io": "the candidates in; two sorted angles out.",
+     "why": [
+      "the joint optimum: mean pair GOSPA 4.39° vs 11.48° for ML.",
+      "Against ML (beamscan) it beats/ties/trails 12/0/0 of 12 cells."
+     ],
+     "syms": [
+      "thatv",
+      "F",
+      "Pp",
+      "R",
+      "theta",
+      "tstar"
+     ],
+     "code": "ml2d_doa (deck/eval_150.py:102)"
+    }
+   ],
+   "pseudo": [
+    {
+     "step": "if $M=1$: \\textbf{return} ML (beamscan)",
+     "purpose": "one source: the ML spectrum's peak",
+     "block": 1,
+     "code": "ml_doa"
+    },
+    {
+     "step": "$F(\\theta_1,\\theta_2)\\leftarrow\\operatorname{tr}[\\mathbf P_A\\hat{\\mathbf R}]$ for all pairs on $\\Theta_{70}$",
+     "purpose": "every pair's fit, in closed form",
+     "block": 1,
+     "code": "ml2d_criterion"
+    },
+    {
+     "step": "mask $\\leftarrow\\theta_1<\\theta_2,\\ \\theta_2-\\theta_1>\\delta_{\\min}$",
+     "purpose": "distinct, ordered pairs",
+     "block": 2,
+     "code": "_ML2D_PAIRS"
+    },
+    {
+     "step": "cand $\\leftarrow$ mask $\\wedge$ ($F\\ge$ its 4 neighbours); if empty: cand $\\leftarrow$ mask",
+     "purpose": "report peaks only",
+     "block": 3,
+     "code": "ml2d_doa"
+    },
+    {
+     "step": "$\\hat{\\boldsymbol\\theta}\\leftarrow\\arg\\max_{\\text{cand}}F$; \\textbf{return} sorted",
+     "purpose": "the joint ML pair",
+     "block": 4,
+     "code": "ml2d_doa"
+    }
+   ],
+   "pseudo_syms": [
+    "M",
+    "F",
+    "PA",
+    "R",
+    "Th70",
+    "theta",
+    "dmin",
+    "thatv"
+   ]
+  },
+  "mlap": {
+   "name": "ML-AP (alternating projection)",
+   "sub": "Bench row “ML-AP (alt. proj.)”: the joint ML fit, one angle at a time. Ziskind & Wax, 1988",
+   "inp": "$\\mathbf X$ \\small($N\\times T$)",
+   "out": "$\\hat{\\boldsymbol\\theta}$ \\small($M$)",
+   "intro": [
+    [
+     "What:",
+     "the same criterion as ML-2D, maximised one angle at a time."
+    ],
+    [
+     "Cost:",
+     "linear in the grid instead of quadratic."
+    ],
+    [
+     "Role:",
+     "a classical row, and the engine of the count-aware ML refinement (the Count-aware ML refinement tab)."
+    ]
+   ],
+   "diag_syms": [
+    "X",
+    "N",
+    "T",
+    "fm",
+    "M",
+    "thatv"
+   ],
+   "blocks": [
+    {
+     "title": "Projected 1-D profile",
+     "arrow": "$f_m(\\theta)$",
+     "fig": "mlap_1",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle f_m(\\theta)=\\frac{\\mathbf a(\\theta)^H\\mathbf P^{\\perp}_{\\bar m}\\hat{\\mathbf R}\\,\\mathbf P^{\\perp}_{\\bar m}\\mathbf a(\\theta)}{\\mathbf a(\\theta)^H\\mathbf P^{\\perp}_{\\bar m}\\mathbf a(\\theta)}$",
+      "$\\displaystyle \\operatorname{tr}[\\mathbf P_A^\\perp\\hat{\\mathbf R}]=\\text{const}-f_m(\\theta_m)$\\quad (other angles fixed)"
+     ],
+     "does": "scores every grid angle for source m with the other sources projected out.",
+     "io": "the covariance and the other angles in; a profile over the grid out.",
+     "why": [
+      "with the others fixed, raising this profile raises the joint ML fit exactly.",
+      "So a 2-D search becomes repeated 1-D searches."
+     ],
+     "syms": [
+      "fm",
+      "a",
+      "Pm",
+      "R",
+      "Pp",
+      "theta",
+      "tstar"
+     ],
+     "code": "ml_ap_doa.profile, .perp (deck/eval_150.py:209)"
+    },
+    {
+     "title": "Pick rule",
+     "arrow": "one angle",
+     "fig": "mlap_2",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\theta_m\\leftarrow\\arg\\max_{\\theta\\in\\Theta_{70}} f_m(\\theta)$\\ \\ if $|\\theta-\\theta_{m'}|>\\delta_{\\min}$ for all $m'\\neq m$",
+      "else: the largest \\emph{peak} of $f_m$ that is $\\delta_{\\min}$ apart"
+     ],
+     "does": "moves one angle to its profile's maximum, unless that sits on another source.",
+     "io": "a profile in; one new angle out.",
+     "why": [
+      "a maximum within 3° of another angle is the same source.",
+      "Jumping to a peak, not to the band's edge, avoids reporting one source twice."
+     ],
+     "syms": [
+      "pick",
+      "fm",
+      "theta",
+      "dmin",
+      "Th70",
+      "tstar"
+     ],
+     "code": "ml_ap_doa.pick (deck/eval_150.py:209)"
+    },
+    {
+     "title": "Add sources one by one",
+     "arrow": "$M$ angles",
+     "fig": "mlap_3",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\theta_m\\leftarrow\\operatorname{pick}\\big(f_m\\big),\\quad\\mathbf P^{\\perp}_{\\bar m}\\text{ built from }\\theta_1,\\dots,\\theta_{m-1},\\quad m=1,\\dots,M$"
+     ],
+     "does": "places the sources one at a time, each with those found so far projected out.",
+     "io": "the covariance in; M starting angles out.",
+     "why": [
+      "Ziskind and Wax's start: the first angle is the beamscan peak.",
+      "Each later source is searched where the earlier ones are removed."
+     ],
+     "syms": [
+      "pick",
+      "fm",
+      "Pm",
+      "theta",
+      "M",
+      "m",
+      "tstar"
+     ],
+     "code": "ml_ap_doa (deck/eval_150.py:209), sequential initialisation"
+    },
+    {
+     "title": "Alternating sweeps",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "mlap_4",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\text{for } m=1..M:\\ \\theta_m\\leftarrow\\operatorname{pick}(f_m)$",
+      "$\\displaystyle \\text{stop when }\\max_m|\\Delta\\theta_m|<0.01^\\circ\\ \\text{or after 12 sweeps}$"
+     ],
+     "does": "re-picks each angle in turn with the others projected out, until nothing moves.",
+     "io": "M angles in; M refined, sorted angles out.",
+     "why": [
+      "coordinate ascent of the joint fit: same answer as ML-2D on 77 % of pairs.",
+      "Within 0.11° on 90 %; a distant local optimum on the rest."
+     ],
+     "syms": [
+      "pick",
+      "theta",
+      "thatv",
+      "M",
+      "m",
+      "tstar"
+     ],
+     "code": "ml_ap_doa (deck/eval_150.py:209); AP_MAX_ITER (deck/eval_150.py:160), AP_TOL_DEG (deck/eval_150.py:161)"
+    }
+   ],
+   "pseudo": [
+    {
+     "step": "if $M=1$: \\textbf{return} ML (beamscan)",
+     "purpose": "one source: the ML peak",
+     "block": 1,
+     "code": "ml_doa"
+    },
+    {
+     "step": "$\\boldsymbol\\theta\\leftarrow\\emptyset$; while $|\\boldsymbol\\theta|<M$: $f\\leftarrow f(\\cdot\\,;\\boldsymbol\\theta)$, append $\\operatorname{pick}(f)$",
+     "purpose": "sequential start",
+     "block": 3,
+     "code": "profile, perp, pick"
+    },
+    {
+     "step": "for sweep $=1..12$: for $m=1..M$: $\\theta_m\\leftarrow\\operatorname{pick}(f_m)$",
+     "purpose": "coordinate ascent of the joint fit",
+     "block": 4,
+     "code": "profile, perp, pick"
+    },
+    {
+     "step": "\\quad if $\\max_m|\\Delta\\theta_m|<0.01^\\circ$: break",
+     "purpose": "converged",
+     "block": 4,
+     "code": "ml_ap_doa"
+    },
+    {
+     "step": "\\textbf{return} $\\operatorname{sort}(\\boldsymbol\\theta)$",
+     "purpose": "the estimates",
+     "block": 4,
+     "code": "np.sort"
+    }
+   ],
+   "pseudo_syms": [
+    "M",
+    "thv",
+    "fm",
+    "pick",
+    "theta",
+    "m"
+   ]
+  },
+  "ref": {
+   "name": "Count-aware ML refinement (shared stage)",
+   "sub": "ml_refine_count: ML-AP seeded by a method's own angles; ends MUSIC, MFOCUSS, IAA and DU",
+   "inp": "$\\mathbf X$, \\small seeds",
+   "out": "$\\hat{\\boldsymbol\\theta}$ \\small($M$, edge: fewer)",
+   "intro": [
+    [
+     "What:",
+     "ML-AP started from a spectral method's angles, each angle climbing its own lobe."
+    ],
+    [
+     "Why:",
+     "the spectral methods often find one lobe for two sources; this stage fits the M told."
+    ],
+    [
+     "Used by:",
+     "MUSIC, MFOCUSS, IAA and DU-MFOCUSS rows (and SubspaceNet, if adopted)."
+    ]
+   ],
+   "diag_syms": [
+    "X",
+    "M",
+    "fm",
+    "thatv"
+   ],
+   "blocks": [
+    {
+     "title": "Seeds",
+     "arrow": "$\\le M$ seeds",
+     "fig": "ref_1",
+     "scene": "all 4,800 bench pair scenes",
+     "eqs": [
+      "$\\displaystyle \\boldsymbol\\theta^{(0)}=\\operatorname{sort}(\\text{method's angles})_{1:M}$"
+     ],
+     "does": "takes the method's own angles, sorted, at most M of them.",
+     "io": "0 to M angles in; the starting angles out.",
+     "why": [
+      "the method's angles keep their lobes; the ML fit only polishes them.",
+      "Short of two: MUSIC 34\\,\\%, MFOCUSS 3\\,\\%, IAA 22\\,\\% of pair scenes."
+     ],
+     "syms": [
+      "thv",
+      "M"
+     ],
+     "code": "ml_ap_doa (deck/eval_150.py:209): th = sorted(seeds)[:M]"
+    },
+    {
+     "title": "Add missing sources",
+     "arrow": "$M$ angles",
+     "fig": "ref_2",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\theta_{m}\\leftarrow\\operatorname{pick}\\big(f_m\\big)$ with the seeds projected out, until $M$ angles"
+     ],
+     "does": "adds each missing source at the profile's best peak, the seeds projected out.",
+     "io": "fewer than M angles in; M angles out.",
+     "why": [
+      "a source the spectrum merged is found where the others leave power.",
+      "As sparse-then-parametric pipelines (RELAX) add a component."
+     ],
+     "syms": [
+      "pick",
+      "fm",
+      "Pm",
+      "theta",
+      "dmin",
+      "M",
+      "tstar"
+     ],
+     "code": "ml_ap_doa (deck/eval_150.py:209): while len(th) < M"
+    },
+    {
+     "title": "Climb to the lobe top",
+     "arrow": "one angle",
+     "fig": "ref_3",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\theta_m\\leftarrow\\arg\\max\\{f_m(\\theta_m-0.1^\\circ),\\ f_m(\\theta_m+0.1^\\circ)\\}$",
+      "while that exceeds $f_m(\\theta_m)$: one grid step uphill at a time"
+     ],
+     "does": "walks one grid step uphill at a time, from the angle's current value.",
+     "io": "a profile and an angle in; the top of that angle's own lobe out.",
+     "why": [
+      "an angle keeps its own lobe: the method's choice of lobe is respected.",
+      "It replaced a ±half-beamwidth window, which stopped at its edge on false lobes."
+     ],
+     "syms": [
+      "fm",
+      "theta",
+      "tstar"
+     ],
+     "code": "climb (deck/eval_150.py:174), ml_ap_doa.pick with start (deck/eval_150.py:209)"
+    },
+    {
+     "title": "Alternating sweeps",
+     "arrow": "$M$ angles",
+     "fig": "ref_4",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\text{for } m=1..M:\\ \\theta_m\\leftarrow\\operatorname{climb}(f_m,\\theta_m)$",
+      "stop when no angle moves $0.01^\\circ$, or after 12 sweeps"
+     ],
+     "does": "repeats the climbs, each angle with the others projected out, until settled.",
+     "io": "M angles in; M refined angles out.",
+     "why": [
+      "each climb raises the joint ML fit, so the sweeps converge.",
+      "Twelve sweeps cap coherent pairs that creep slowly."
+     ],
+     "syms": [
+      "climb",
+      "fm",
+      "theta",
+      "thatv",
+      "M",
+      "m",
+      "tstar"
+     ],
+     "code": "ml_ap_doa (deck/eval_150.py:209), local=True"
+    },
+    {
+     "title": "Cone-edge drop",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "ref_5",
+     "scene": "Scene: multipath15 seed 39, SNR 15.6 dB, Synth→Synth",
+     "eqs": [
+      "$\\displaystyle M\\ge2:\\ \\text{drop }\\hat\\theta_m\\text{ with }|\\hat\\theta_m|=70^\\circ$"
+     ],
+     "does": "drops a pair angle left on the ±70° cone edge.",
+     "io": "M angles in; M or fewer angles out.",
+     "why": [
+      "a profile still rising at the edge locates no source inside the cone.",
+      "Dev scenes (refine_edge_check_drop_edge_dec07): beats in 19 of 45 sets, trails in 1 (MFOCUSS +0.2 %). Kept since 2026-11-23."
+     ],
+     "syms": [
+      "that",
+      "fm",
+      "M",
+      "theta",
+      "tstar"
+     ],
+     "code": "drop_cone_edge (deck/eval_150.py:339); REFINE_DROP_EDGE (deck/eval_150.py:334)"
+    }
+   ],
+   "pseudo": [
+    {
+     "step": "$\\boldsymbol\\theta\\leftarrow\\operatorname{sort}(\\text{seeds})_{1:M}$",
+     "purpose": "start where the method found sources",
+     "block": 1,
+     "code": "ml_ap_doa"
+    },
+    {
+     "step": "while $|\\boldsymbol\\theta|<M$: append $\\operatorname{pick}(f(\\cdot\\,;\\boldsymbol\\theta))$",
+     "purpose": "add what the spectrum merged",
+     "block": 2,
+     "code": "ml_ap_doa: profile, perp, pick"
+    },
+    {
+     "step": "for sweep $=1..12$: for $m=1..M$: $\\theta_m\\leftarrow\\operatorname{climb}(f_m,\\theta_m)$",
+     "purpose": "each angle to the top of its own lobe",
+     "block": 3,
+     "code": "pick(start=...), climb"
+    },
+    {
+     "step": "\\quad if the top is within $\\delta_{\\min}$ of another angle: largest peak $\\delta_{\\min}$ apart",
+     "purpose": "never one source twice",
+     "block": 3,
+     "code": "pick"
+    },
+    {
+     "step": "\\quad if $\\max_m|\\Delta\\theta_m|<0.01^\\circ$: break",
+     "purpose": "converged",
+     "block": 4,
+     "code": "ml_ap_doa"
+    },
+    {
+     "step": "if $M\\ge2$: drop $\\theta_m$ with $|\\theta_m|=70^\\circ$",
+     "purpose": "no source on the cone edge",
+     "block": 5,
+     "code": "drop_cone_edge"
+    }
+   ],
+   "pseudo_syms": [
+    "thv",
+    "M",
+    "fm",
+    "pick",
+    "climb",
+    "theta",
+    "m",
+    "dmin"
+   ]
+  },
+  "music": {
+   "name": "MUSIC + ML refine",
+   "sub": "Bench row “MUSIC + ML refine”: Hof's cArray MUSIC, then the count-aware ML refinement",
+   "inp": "$\\mathbf X$ \\small($N\\times T$)",
+   "out": "$\\hat{\\boldsymbol\\theta}$ \\small($M$, edge: fewer)",
+   "intro": [
+    [
+     "What:",
+     "Hof's MUSIC spectrum and peak rule; its output seeds the shared refinement."
+    ],
+    [
+     "Own output:",
+     "the “MUSIC (Hof raw)” row, kept beside it."
+    ],
+    [
+     "Source:",
+     "Hof's cArray Calc_DOA_MUSIC, matched to MATLAB."
+    ]
+   ],
+   "diag_syms": [
+    "X",
+    "N",
+    "T",
+    "En",
+    "SMU",
+    "thatv",
+    "M"
+   ],
+   "blocks": [
+    {
+     "title": "Noise subspace",
+     "arrow": "$\\mathbf E_n$, $N\\times(N-M)$",
+     "fig": "music_1",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\hat{\\mathbf R}=\\sum_{i=1}^{N}\\nu_i\\mathbf e_i\\mathbf e_i^H,\\quad \\nu_1\\ge\\dots\\ge\\nu_N$",
+      "$\\displaystyle \\mathbf E_n=[\\mathbf e_{M+1}\\ \\cdots\\ \\mathbf e_N]$"
+     ],
+     "does": "splits the covariance's eigenvectors into M signal and N − M noise ones.",
+     "io": "the snapshots in; the noise eigenvectors out.",
+     "why": [
+      "sources' steering vectors are orthogonal to the noise subspace.",
+      "Hof runs it on the raw sample covariance: no smoothing, no loading."
+     ],
+     "syms": [
+      "R",
+      "nu",
+      "e",
+      "i",
+      "En",
+      "N",
+      "M"
+     ],
+     "code": "HofDOA.music (src/methods_pack/hof_doa.py:260)"
+    },
+    {
+     "title": "MUSIC spectrum",
+     "arrow": "$S_{\\mathrm{MU}}(\\theta_g)$",
+     "fig": "music_2",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle S_{\\mathrm{MU}}(\\theta_g)=10\\log_{10}\\frac{1}{\\lVert\\mathbf E_n^H\\tilde{\\mathbf a}_g\\rVert^2}\\;-\\;\\max+\\;\\max_g 10\\log_{10}s(\\theta_g)$"
+     ],
+     "does": "scores each atom by how orthogonal it is to the noise subspace.",
+     "io": "the noise eigenvectors in; a spectrum in dB out.",
+     "why": [
+      "peaks sharper than the beamscan's: it can split close sources.",
+      "Shifted to the beamscan's peak level, as Hof does, for its filters."
+     ],
+     "syms": [
+      "SMU",
+      "En",
+      "ag",
+      "s",
+      "thg",
+      "theta",
+      "tstar"
+     ],
+     "code": "HofDOA.music (src/methods_pack/hof_doa.py:260)"
+    },
+    {
+     "title": "Edge-skip + peak search",
+     "arrow": "$\\le M$ peaks",
+     "fig": "music_3",
+     "scene": "pair",
+     "eqs": [
+      "skip if $\\arg\\max_g s(\\theta_g)\\in\\{1,G\\}$ (as ML)",
+      "$\\displaystyle \\{\\hat\\theta_m\\}=\\operatorname{findpeaks}_{M}^{\\,\\delta_{\\min}}\\big(S_{\\mathrm{MU}}:\\ |\\theta_g|\\le70^\\circ\\big)$"
+     ],
+     "does": "takes the M largest MUSIC peaks in the cone, 3° apart.",
+     "io": "the spectrum in; at most M angles out.",
+     "why": [
+      "Hof's rules, shared with ML: the same guard and the same peak search.",
+      "Here the pair is one lobe: one peak only."
+     ],
+     "syms": [
+      "fp",
+      "SMU",
+      "s",
+      "thg",
+      "G",
+      "that",
+      "M",
+      "dmin",
+      "theta",
+      "tstar"
+     ],
+     "code": "HofDOA._skip_edge_ml (src/methods_pack/hof_doa.py:160), HofDOA._read_db (src/methods_pack/hof_doa.py:313)"
+    },
+    {
+     "title": "Weak-peak filter",
+     "arrow": "own $\\hat{\\boldsymbol\\theta}$",
+     "fig": "music_4",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\text{drop }\\hat\\theta_m\\text{ if }S_{\\mathrm{MU}}(\\hat\\theta_m)<10\\log_{10}\\big(S_{\\min}^{\\mathrm{lin}}+0.3\\,(S_{\\max}^{\\mathrm{lin}}-S_{\\min}^{\\mathrm{lin}})\\big)$",
+      "$S^{\\mathrm{lin}}=10^{S_{\\mathrm{MU}}/10}$ (dB against dB here)"
+     ],
+     "does": "drops a peak below 30 % of the spectrum's range.",
+     "io": "the peaks in; MUSIC's own output (“Hof raw”) out.",
+     "why": [
+      "Hof's rule, kept for parity with MATLAB.",
+      "Pair cells: 34 % short of two with it, 11 % without."
+     ],
+     "syms": [
+      "SMU",
+      "Slin",
+      "that",
+      "theta",
+      "tstar"
+     ],
+     "code": "HofDOA._read_db (src/methods_pack/hof_doa.py:313)"
+    },
+    {
+     "title": "Count-aware ML refinement",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "music_5",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\hat{\\boldsymbol\\theta}=\\operatorname{ML\\text{-}AP}\\big(\\mathbf X;\\ \\text{seeds}=\\text{own angles},\\ \\text{climb}\\big)$, then the cone-edge drop",
+      "$\\displaystyle \\text{climbs }f_m(\\theta)=\\frac{\\mathbf a^H\\mathbf P^{\\perp}_{\\bar m}\\hat{\\mathbf R}\\,\\mathbf P^{\\perp}_{\\bar m}\\mathbf a}{\\mathbf a^H\\mathbf P^{\\perp}_{\\bar m}\\mathbf a}$"
+     ],
+     "does": "fits the M told sources from MUSIC's own angles (the Count-aware ML refinement tab).",
+     "io": "MUSIC's angles in; M angles out (fewer if one ends on the cone edge).",
+     "why": [
+      "MUSIC gives under two angles on 34 % of pair scenes.",
+      "Refined vs own: beats/ties/trails 13/2/0 of 15 cells; pair GOSPA 6.57° → 4.41°."
+     ],
+     "syms": [
+      "MLAP",
+      "fm",
+      "a",
+      "Pm",
+      "R",
+      "X",
+      "M",
+      "thatv",
+      "theta",
+      "tstar"
+     ],
+     "code": "ml_refine_count (deck/eval_150.py:357)"
+    }
+   ],
+   "pseudo": [
+    {
+     "step": "if $\\arg\\max_g s(\\theta_g)\\in\\{1,G\\}$: \\textbf{return} $\\emptyset$",
+     "purpose": "a source outside the dictionary",
+     "block": 3,
+     "code": "HofDOA._skip_edge_ml"
+    },
+    {
+     "step": "$\\hat{\\mathbf R}\\leftarrow\\tfrac1T\\mathbf X\\mathbf X^H$; $\\mathbf E_n\\leftarrow$ eigenvectors $M{+}1..N$",
+     "purpose": "noise subspace of the raw covariance",
+     "block": 1,
+     "code": "np.linalg.eigh"
+    },
+    {
+     "step": "$S_{\\mathrm{MU}}\\leftarrow10\\log_{10}1/\\lVert\\mathbf E_n^H\\tilde{\\mathbf a}_g\\rVert^2$, shifted to $\\max10\\log_{10}s$",
+     "purpose": "MUSIC spectrum at the ML level",
+     "block": 2,
+     "code": "HofDOA.music"
+    },
+    {
+     "step": "peaks $\\leftarrow\\operatorname{findpeaks}_M^{\\delta_{\\min}}(S_{\\mathrm{MU}},|\\theta_g|\\le70^\\circ)$",
+     "purpose": "M strongest lobes in the cone",
+     "block": 3,
+     "code": "HofDOA._peaks"
+    },
+    {
+     "step": "drop weak peaks (30 \\% of the range) $\\to$ own $\\hat{\\boldsymbol\\theta}$",
+     "purpose": "Hof's filter; the raw row",
+     "block": 4,
+     "code": "HofDOA._read_db"
+    },
+    {
+     "step": "$\\hat{\\boldsymbol\\theta}\\leftarrow\\operatorname{ml\\_refine\\_count}(\\mathbf X,\\text{own},M)$",
+     "purpose": "fit the M sources told (the Count-aware ML refinement tab)",
+     "block": 5,
+     "code": "ml_refine_count"
+    }
+   ],
+   "pseudo_syms": [
+    "s",
+    "thg",
+    "G",
+    "R",
+    "X",
+    "T",
+    "En",
+    "M",
+    "N",
+    "SMU",
+    "ag",
+    "fp",
+    "dmin",
+    "mlrc",
+    "thatv"
+   ]
+  },
+  "mfocuss": {
+   "name": "MFOCUSS + ML refine",
+   "sub": "Bench row “MFOCUSS + ML refine”: Hof's sparse recovery, then the count-aware ML refinement",
+   "inp": "$\\mathbf X$ \\small($N\\times T$)",
+   "out": "$\\hat{\\boldsymbol\\theta}$ \\small($M$, edge: fewer)",
+   "intro": [
+    [
+     "What:",
+     "Hof's MFOCUSS: iteratively reweighted sparse recovery over the dictionary."
+    ],
+    [
+     "Own output:",
+     "the “MFOCUSS (Hof raw)” row; the bench's baseline."
+    ],
+    [
+     "DU-MFOCUSS",
+     "unrolls exactly these layers (the DU-MFOCUSS + prior refine tab)."
+    ]
+   ],
+   "diag_syms": [
+    "X",
+    "N",
+    "T",
+    "gamma",
+    "lam",
+    "p",
+    "Bm",
+    "SMF",
+    "thatv",
+    "M",
+    "G"
+   ],
+   "blocks": [
+    {
+     "title": "Initial weights",
+     "arrow": "$\\gamma^{(0)}_g$",
+     "fig": "mf_1",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\gamma^{(0)}_g=\\frac{s(\\theta_g)}{\\lVert s\\rVert_2},\\qquad g=1,\\dots,G$",
+      "skip if $\\arg\\max_g s(\\theta_g)\\in\\{1,G\\}$ (as ML)"
+     ],
+     "does": "starts every atom's weight at its normalised beamscan power.",
+     "io": "the snapshots in; G starting weights out.",
+     "why": [
+      "Hof's initByML: the start already favours the beamscan's lobes.",
+      "The edge guard is ML's, so the rows agree on which scenes have no answer."
+     ],
+     "syms": [
+      "gamma",
+      "s",
+      "thg",
+      "g",
+      "G",
+      "theta",
+      "tstar"
+     ],
+     "code": "HofDOA.mfocuss (src/methods_pack/hof_doa.py:346)"
+    },
+    {
+     "title": "Regularisation schedule",
+     "arrow": "$(\\lambda_k,p_k)$",
+     "fig": "mf_2",
+     "scene": "both",
+     "eqs": [
+      "$M=1$: $\\ \\displaystyle H=-\\sum_i q_i\\ln q_i,\\ \\ \\lambda_0=$ bucket whose median $H$ is nearest",
+      "$M=2$: $\\ \\lambda_0=3\\cdot10^{-4}$;\\quad then $\\lambda_k=\\lambda_0,\\ p_k=0.01$ for all $k$"
+     ],
+     "does": "sets every layer's regularisation. One source: Hof's Lambda stage. Pairs: a fixed value.",
+     "io": "the snapshots and M in; 50 pairs of (λ, p) out.",
+     "why": [
+      "Hof's Lambda stage put most pairs where MFOCUSS pruned to one atom.",
+      "Pair λ re-scanned on the current generator (dev). Mean raw GOSPA by λ: 0.01: 7.96°, 0.003: 7.26°, 0.001: 6.95°, 0.0003: 6.87°, 0.0001: 6.87°."
+     ],
+     "syms": [
+      "lamz",
+      "lam",
+      "p",
+      "k",
+      "H",
+      "q",
+      "i",
+      "nu",
+      "M"
+     ],
+     "code": "HofDOA.mfocuss_schedules (src/methods_pack/hof_doa.py:335), lambda_opt (src/methods_pack/hof_doa.py:197), eig_entropy (src/methods_pack/hof_doa.py:41), schedules (src/methods_pack/hof_doa.py:186)"
+    },
+    {
+     "title": "MFOCUSS layers",
+     "arrow": "$\\mathbf B$, $G\\times T$",
+     "fig": "mf_3",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\tilde{\\mathbf A}_{\\mathcal I}\\mathbf D=\\mathbf U\\operatorname{diag}(\\varsigma_i)\\mathbf V^H,\\quad \\omega_i=\\frac{\\sqrt{\\varsigma_i}}{\\varsigma_i+\\sqrt{\\lambda_k}}$",
+      "$\\displaystyle \\mathbf B=\\mathbf D\\mathbf V\\operatorname{diag}(\\omega_i)\\mathbf U^H\\,c\\mathbf X,\\quad \\mathbf B\\leftarrow\\mathbf B\\,\\frac{\\lVert c\\mathbf X\\rVert_F}{\\lVert\\tilde{\\mathbf A}_{\\mathcal I}\\mathbf B\\rVert_F}$",
+      "$\\displaystyle \\gamma_g\\leftarrow\\Big(\\tfrac1T\\sum_t|B_{gt}|^2\\Big)^{1-p_k/2}$"
+     ],
+     "does": "re-weights the atoms each layer, so power concentrates on few of them.",
+     "io": "the weights and schedule in; the source estimate per atom out.",
+     "why": [
+      "a regularised weighted least-squares step per layer: Hof's MFOCUSS_Core.",
+      "Exact port: 0 estimate mismatches with MATLAB in 300 scenes."
+     ],
+     "syms": [
+      "Ad",
+      "I",
+      "Dg",
+      "UV",
+      "vs",
+      "i",
+      "om",
+      "lam",
+      "Bm",
+      "c",
+      "X",
+      "gamma",
+      "p",
+      "T",
+      "k",
+      "theta",
+      "tstar"
+     ],
+     "code": "HofDOA.mfocuss_core (src/methods_pack/hof_doa.py:203)"
+    },
+    {
+     "title": "Power spectrum + peaks",
+     "arrow": "own $\\hat{\\boldsymbol\\theta}$",
+     "fig": "mf_4",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle S_{\\mathrm{MF}}(\\theta_g)=10\\log_{10}\\Big(\\tfrac1T\\sum_t|B_{gt}|^2\\Big)$",
+      "$\\displaystyle \\{\\hat\\theta_m\\}=\\operatorname{findpeaks}_M^{\\,\\delta_{\\min}}(S_{\\mathrm{MF}}:|\\theta_g|\\le70^\\circ)$, drop peaks $<-120$ dB"
+     ],
+     "does": "reads the M largest peaks of the recovered power.",
+     "io": "the source estimate in; MFOCUSS's own output (“Hof raw”) out.",
+     "why": [
+      "Hof's read-out: the same peak rule as ML and MUSIC.",
+      "Short of two on 3 % of pair scenes."
+     ],
+     "syms": [
+      "SMF",
+      "Bm",
+      "fp",
+      "that",
+      "M",
+      "dmin",
+      "thg",
+      "theta",
+      "tstar"
+     ],
+     "code": "HofDOA.mfocuss (src/methods_pack/hof_doa.py:346)"
+    },
+    {
+     "title": "Count-aware ML refinement",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "mf_5",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\hat{\\boldsymbol\\theta}=\\operatorname{ML\\text{-}AP}\\big(\\mathbf X;\\ \\text{seeds}=\\text{own angles},\\ \\text{climb}\\big)$, then the cone-edge drop",
+      "$\\displaystyle \\text{climbs }f_m(\\theta)=\\frac{\\mathbf a^H\\mathbf P^{\\perp}_{\\bar m}\\hat{\\mathbf R}\\,\\mathbf P^{\\perp}_{\\bar m}\\mathbf a}{\\mathbf a^H\\mathbf P^{\\perp}_{\\bar m}\\mathbf a}$"
+     ],
+     "does": "fits the M told sources from MFOCUSS's own angles (the Count-aware ML refinement tab).",
+     "io": "MFOCUSS's angles in; M angles out (fewer if one ends on the cone edge).",
+     "why": [
+      "MFOCUSS gives under two angles on 3 % of pair scenes.",
+      "Refined vs own: beats/ties/trails 15/0/0 of 15 cells; pair GOSPA 6.84° → 4.35°."
+     ],
+     "syms": [
+      "MLAP",
+      "fm",
+      "a",
+      "Pm",
+      "R",
+      "X",
+      "M",
+      "thatv",
+      "theta",
+      "tstar"
+     ],
+     "code": "ml_refine_count (deck/eval_150.py:357)"
+    }
+   ],
+   "pseudo": [
+    {
+     "step": "if $\\arg\\max_g s(\\theta_g)\\in\\{1,G\\}$: \\textbf{return} $\\emptyset$",
+     "purpose": "as ML",
+     "block": 1,
+     "code": "_skip_edge_ml"
+    },
+    {
+     "step": "$(\\lambda_k,p_k)_{k<K}\\leftarrow$ pair: $\\lambda_0=3\\cdot10^{-4}$; one: Lambda stage",
+     "purpose": "the layers' regularisation",
+     "block": 2,
+     "code": "mfocuss_schedules"
+    },
+    {
+     "step": "$\\gamma\\leftarrow s/\\lVert s\\rVert_2$",
+     "purpose": "start from the beamscan",
+     "block": 1,
+     "code": "mfocuss"
+    },
+    {
+     "step": "for $k=1..K$: prune $\\gamma_g\\le3.2\\times10^{-8}$; SVD of $\\tilde{\\mathbf A}_{\\mathcal I}\\mathbf D$",
+     "purpose": "keep live atoms",
+     "block": 3,
+     "code": "mfocuss_core"
+    },
+    {
+     "step": "\\quad $\\mathbf B\\leftarrow\\mathbf D\\mathbf V\\operatorname{diag}(\\omega)\\mathbf U^H c\\mathbf X$, rescale; $\\gamma_g\\leftarrow(\\tfrac1T\\sum_t|B_{gt}|^2)^{1-p_k/2}$",
+     "purpose": "re-weighted least squares",
+     "block": 3,
+     "code": "mfocuss_core"
+    },
+    {
+     "step": "\\quad stop if $\\mathbf B$ settles",
+     "purpose": "convergence test",
+     "block": 3,
+     "code": "mfocuss_core"
+    },
+    {
+     "step": "$S_{\\mathrm{MF}}\\leftarrow10\\log_{10}\\tfrac1T\\sum_t|B_{gt}|^2$; findpeaks; drop $<-120$ dB",
+     "purpose": "own output",
+     "block": 4,
+     "code": "mfocuss, _peaks"
+    },
+    {
+     "step": "$\\hat{\\boldsymbol\\theta}\\leftarrow\\operatorname{ml\\_refine\\_count}(\\mathbf X,\\text{own},M)$",
+     "purpose": "fit M sources (the Count-aware ML refinement tab)",
+     "block": 5,
+     "code": "ml_refine_count"
+    }
+   ],
+   "pseudo_syms": [
+    "s",
+    "thg",
+    "G",
+    "lam",
+    "p",
+    "k",
+    "K",
+    "gamma",
+    "I",
+    "Ad",
+    "Dg",
+    "UV",
+    "om",
+    "Bm",
+    "c",
+    "X",
+    "T",
+    "SMF",
+    "fp",
+    "mlrc",
+    "M",
+    "thatv"
+   ]
+  },
+  "iaa": {
+   "name": "IAA + ML refine",
+   "sub": "Bench row “IAA + ML refine”: Hof's iterative adaptive approach, then the count-aware ML refinement",
+   "inp": "$\\mathbf X$ \\small($N\\times T$)",
+   "out": "$\\hat{\\boldsymbol\\theta}$ \\small($M$, edge: fewer)",
+   "intro": [
+    [
+     "What:",
+     "Hof's IAA: a power per atom, refined by weighted least squares."
+    ],
+    [
+     "Own output:",
+     "the “IAA (Hof raw)” row."
+    ],
+    [
+     "Source:",
+     "Hof's cArray Calc_DOA_IAA, matched to MATLAB."
+    ]
+   ],
+   "diag_syms": [
+    "X",
+    "N",
+    "T",
+    "eta",
+    "SIAA",
+    "thatv",
+    "M"
+   ],
+   "blocks": [
+    {
+     "title": "Edge-skip + uniform start",
+     "arrow": "$\\eta^{(0)}_g$",
+     "fig": "iaa_1",
+     "scene": "pair",
+     "eqs": [
+      "skip if $\\arg\\max_g s(\\theta_g)\\in\\{1,G\\}$;\\quad $\\displaystyle \\eta^{(0)}_g=\\frac1G$"
+     ],
+     "does": "checks ML's edge guard, then gives every atom the same power.",
+     "io": "the snapshots in; G equal powers out.",
+     "why": [
+      "Hof's IAA starts flat (initByML off): the data alone shape the powers.",
+      "The guard is ML's, as for the other Hof rows."
+     ],
+     "syms": [
+      "eta",
+      "s",
+      "thg",
+      "G",
+      "g",
+      "theta",
+      "tstar"
+     ],
+     "code": "HofDOA.iaa (src/methods_pack/hof_doa.py:273)"
+    },
+    {
+     "title": "IAA passes",
+     "arrow": "$\\eta_g$",
+     "fig": "iaa_2",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf R_\\eta=\\tilde{\\mathbf A}\\operatorname{diag}(\\eta)\\tilde{\\mathbf A}^H,\\quad\\eta_g\\leftarrow\\sum_{t}\\Big|\\frac{\\tilde{\\mathbf a}_g^H\\mathbf R_\\eta^{+}\\mathbf x_t}{\\tilde{\\mathbf a}_g^H\\mathbf R_\\eta^{+}\\tilde{\\mathbf a}_g}\\Big|^2$",
+      "at most 10 passes; stop when $\\operatorname{mean}_g|\\Delta\\eta_g|^2<10^{-6}$"
+     ],
+     "does": "re-estimates each atom's power with the others' powers as interference.",
+     "io": "the powers in; refined powers out.",
+     "why": [
+      "weighted least squares suppresses the other lobes' leakage.",
+      "Hof's settings: pinv inverse, no loading, an absolute stop threshold."
+     ],
+     "syms": [
+      "eta",
+      "Ad",
+      "ag",
+      "xt",
+      "g",
+      "G",
+      "theta",
+      "tstar"
+     ],
+     "code": "HofDOA.iaa (src/methods_pack/hof_doa.py:273)"
+    },
+    {
+     "title": "Spectrum at the beamscan level",
+     "arrow": "$S_{\\mathrm{IAA}}(\\theta_g)$",
+     "fig": "iaa_3",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle S_{\\mathrm{IAA}}(\\theta_g)=10\\log_{10}\\eta_g-\\max+\\max_g10\\log_{10}s(\\theta_g)$"
+     ],
+     "does": "converts the powers to dB and shifts them to the beamscan's peak.",
+     "io": "the powers in; a spectrum in dB out.",
+     "why": [
+      "as Hof does for MUSIC: the filters then compare like with like."
+     ],
+     "syms": [
+      "SIAA",
+      "eta",
+      "s",
+      "thg",
+      "theta",
+      "tstar"
+     ],
+     "code": "HofDOA.iaa (src/methods_pack/hof_doa.py:273)"
+    },
+    {
+     "title": "Peaks + one per cluster",
+     "arrow": "own $\\hat{\\boldsymbol\\theta}$",
+     "fig": "iaa_4",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\operatorname{findpeaks}_M^{\\,0}(S_{\\mathrm{IAA}}:|\\theta_g|\\le70^\\circ)$, weak-peak filter (30 \\%)",
+      "then, strongest first: drop any other peak within $\\delta_{\\min}$"
+     ],
+     "does": "reads M peaks with no spacing, then keeps the strongest of each 3° cluster.",
+     "io": "the spectrum in; IAA's own output (“Hof raw”) out.",
+     "why": [
+      "Hof's IAA order: peaks first, clusters after (Take_only_strongest_peak).",
+      "Short of two on 22 % of pair scenes."
+     ],
+     "syms": [
+      "fp",
+      "SIAA",
+      "that",
+      "M",
+      "dmin",
+      "theta",
+      "tstar"
+     ],
+     "code": "HofDOA._read_db (src/methods_pack/hof_doa.py:313), _one_per_cluster (src/methods_pack/hof_doa.py:323)"
+    },
+    {
+     "title": "Count-aware ML refinement",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "iaa_5",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\hat{\\boldsymbol\\theta}=\\operatorname{ML\\text{-}AP}\\big(\\mathbf X;\\ \\text{seeds}=\\text{own angles},\\ \\text{climb}\\big)$, then the cone-edge drop",
+      "$\\displaystyle \\text{climbs }f_m(\\theta)=\\frac{\\mathbf a^H\\mathbf P^{\\perp}_{\\bar m}\\hat{\\mathbf R}\\,\\mathbf P^{\\perp}_{\\bar m}\\mathbf a}{\\mathbf a^H\\mathbf P^{\\perp}_{\\bar m}\\mathbf a}$"
+     ],
+     "does": "fits the M told sources from IAA's own angles (the Count-aware ML refinement tab).",
+     "io": "IAA's angles in; M angles out (fewer if one ends on the cone edge).",
+     "why": [
+      "IAA gives under two angles on 22 % of pair scenes.",
+      "Refined vs own: beats/ties/trails 15/0/0 of 15 cells; pair GOSPA 8.36° → 4.40°."
+     ],
+     "syms": [
+      "MLAP",
+      "fm",
+      "a",
+      "Pm",
+      "R",
+      "X",
+      "M",
+      "thatv",
+      "theta",
+      "tstar"
+     ],
+     "code": "ml_refine_count (deck/eval_150.py:357)"
+    }
+   ],
+   "pseudo": [
+    {
+     "step": "if $\\arg\\max_g s(\\theta_g)\\in\\{1,G\\}$: \\textbf{return} $\\emptyset$",
+     "purpose": "as ML",
+     "block": 1,
+     "code": "_skip_edge_ml"
+    },
+    {
+     "step": "$\\eta_g\\leftarrow1/G$",
+     "purpose": "flat start",
+     "block": 1,
+     "code": "iaa"
+    },
+    {
+     "step": "for pass $=1..10$: $\\mathbf R_\\eta\\leftarrow\\tilde{\\mathbf A}\\operatorname{diag}(\\eta)\\tilde{\\mathbf A}^H$; update every $\\eta_g$",
+     "purpose": "weighted least squares per atom",
+     "block": 2,
+     "code": "iaa"
+    },
+    {
+     "step": "\\quad if $\\operatorname{mean}_g|\\Delta\\eta_g|^2<10^{-6}$: break",
+     "purpose": "converged",
+     "block": 2,
+     "code": "iaa"
+    },
+    {
+     "step": "$S_{\\mathrm{IAA}}\\leftarrow10\\log_{10}\\eta$ at the beamscan's peak level",
+     "purpose": "comparable spectrum",
+     "block": 3,
+     "code": "iaa"
+    },
+    {
+     "step": "findpeaks (no spacing), weak-peak filter, one per $\\delta_{\\min}$ cluster",
+     "purpose": "own output",
+     "block": 4,
+     "code": "_read_db, _one_per_cluster"
+    },
+    {
+     "step": "$\\hat{\\boldsymbol\\theta}\\leftarrow\\operatorname{ml\\_refine\\_count}(\\mathbf X,\\text{own},M)$",
+     "purpose": "fit M sources (the Count-aware ML refinement tab)",
+     "block": 5,
+     "code": "ml_refine_count"
+    }
+   ],
+   "pseudo_syms": [
+    "s",
+    "thg",
+    "G",
+    "eta",
+    "Ad",
+    "SIAA",
+    "dmin",
+    "mlrc",
+    "X",
+    "M",
+    "thatv"
+   ]
+  },
+  "du": {
+   "name": "DU-MFOCUSS + prior refine",
+   "sub": "Bench row “DU-MFOCUSS + prior refine”: MFOCUSS unrolled with learned per-layer factors",
+   "inp": "$\\mathbf X$ \\small($N\\times T$)",
+   "out": "$\\hat{\\boldsymbol\\theta}$ \\small($M$)",
+   "intro": [
+    [
+     "What:",
+     "MFOCUSS's own layers with learned factors on λ and p. Then a MAP refinement near its angles."
+    ],
+    [
+     "Special case:",
+     "all coefficients 0 give MFOCUSS exactly; training starts there."
+    ],
+    [
+     "Learned:",
+     "12 coefficients per count; trained by an evolution strategy, no backprop."
+    ]
+   ],
+   "diag_syms": [
+    "X",
+    "N",
+    "T",
+    "lam0",
+    "flam",
+    "lam",
+    "p",
+    "Bm",
+    "thraw",
+    "thref",
+    "thatv"
+   ],
+   "blocks": [
+    {
+     "title": "MFOCUSS front end",
+     "arrow": "$\\gamma^{(0)},\\ (\\lambda^0_k,p^0_k)$",
+     "fig": "du_1",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\gamma^{(0)}_g=\\frac{s(\\theta_g)}{\\lVert s\\rVert_2},\\qquad(\\lambda^0_k,p^0_k)=\\text{MFOCUSS's schedule (the MFOCUSS + ML refine tab, block 2)}$"
+     ],
+     "does": "runs MFOCUSS's own start: beamscan weights and its λ, p schedule.",
+     "io": "the snapshots in; starting weights and the schedule out.",
+     "why": [
+      "DU changes only what MFOCUSS learns badly; the rest stays Hof's.",
+      "So DU holds MFOCUSS as its special case."
+     ],
+     "syms": [
+      "gamma",
+      "s",
+      "thg",
+      "lam0",
+      "k",
+      "theta",
+      "tstar"
+     ],
+     "code": "DUHofMFOCUSS.schedules (src/models_pack/du_hof_mfocuss.py:47) -> HofDOA.mfocuss_schedules (src/methods_pack/hof_doa.py:335)"
+    },
+    {
+     "title": "Learned layer factors",
+     "arrow": "$(\\lambda_k,p_k)$",
+     "fig": "du_2",
+     "scene": "learned weights (Synth); no scene: the trained factors themselves",
+     "eqs": [
+      "$\\displaystyle \\ln f^{\\lambda}_k=\\sum_{b=0}^{5}\\vartheta^{\\lambda}_b\\cos\\frac{\\pi bk}{K-1},\\quad\\ln f^{p}_k\\ \\text{likewise}$",
+      "$\\displaystyle \\lambda_k=\\lambda^0_k f^{\\lambda}_k,\\qquad p_k=\\min(p^0_kf^{p}_k,\\,1)$"
+     ],
+     "does": "scales each layer's λ and p by a smooth learned factor.",
+     "io": "MFOCUSS's schedule in; DU's schedule out.",
+     "why": [
+      "six cosines per factor: few weights, smooth over the 50 layers.",
+      "DU's own output vs MFOCUSS's: beats/ties/trails 13/2/0 of 15 cells."
+     ],
+     "syms": [
+      "flam",
+      "vth",
+      "lam0",
+      "lam",
+      "p",
+      "k",
+      "K"
+     ],
+     "code": "DUHofMFOCUSS.factors (src/models_pack/du_hof_mfocuss.py:42), schedules (src/models_pack/du_hof_mfocuss.py:47)"
+    },
+    {
+     "title": "Unrolled MFOCUSS layers",
+     "arrow": "$\\mathbf B$",
+     "fig": "du_3",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\omega_i=\\frac{\\sqrt{\\varsigma_i}}{\\varsigma_i+\\sqrt{\\lambda_k}},\\quad\\gamma_g\\leftarrow\\Big(\\tfrac1T\\sum_t|B_{gt}|^2\\Big)^{1-p_k/2}$",
+      "the MFOCUSS layer of the MFOCUSS + ML refine tab, with DU's $(\\lambda_k,p_k)$"
+     ],
+     "does": "runs Hof's MFOCUSS layers with DU's schedule.",
+     "io": "the weights and DU's schedule in; the source estimate out.",
+     "why": [
+      "the same code as MFOCUSS: only the schedule differs.",
+      "The plot shows DU's layers against MFOCUSS's last one."
+     ],
+     "syms": [
+      "om",
+      "vs",
+      "lam",
+      "p",
+      "gamma",
+      "Bm",
+      "T",
+      "k",
+      "theta",
+      "tstar"
+     ],
+     "code": "HofDOA.mfocuss_core (src/methods_pack/hof_doa.py:203) via HofDOA.mfocuss (src/methods_pack/hof_doa.py:346)"
+    },
+    {
+     "title": "Power spectrum + peaks",
+     "arrow": "$\\hat{\\boldsymbol\\theta}^{\\mathrm{raw}}$",
+     "fig": "du_4",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle S_{\\mathrm{MF}}(\\theta_g)=10\\log_{10}\\Big(\\tfrac1T\\sum_t|B_{gt}|^2\\Big),\\quad\\operatorname{findpeaks}_M^{\\,\\delta_{\\min}}$"
+     ],
+     "does": "reads DU's own angles as MFOCUSS reads its own.",
+     "io": "the source estimate in; DU's own output (“DU-MFOCUSS (raw)”) out.",
+     "why": [
+      "the same read-out keeps DU comparable to MFOCUSS, block for block.",
+      "Short of two on 1 % of pair scenes (MFOCUSS: 3 %)."
+     ],
+     "syms": [
+      "SMF",
+      "Bm",
+      "fp",
+      "thraw",
+      "dmin",
+      "M",
+      "theta",
+      "tstar"
+     ],
+     "code": "HofDOA.mfocuss (src/methods_pack/hof_doa.py:346)"
+    },
+    {
+     "title": "ML refine, edge angles kept",
+     "arrow": "$\\hat{\\boldsymbol\\theta}^{\\mathrm{ref}}$",
+     "fig": "du_5",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\hat{\\boldsymbol\\theta}^{\\mathrm{ref}}=\\operatorname{ML\\text{-}AP}\\big(\\mathbf X;\\ \\text{seeds}=\\hat{\\boldsymbol\\theta}^{\\mathrm{raw}},\\ \\text{climb}\\big)$, all $M$ angles"
+     ],
+     "does": "runs the shared refinement from DU's angles, keeping cone-edge angles.",
+     "io": "DU's own angles in; M refined angles out.",
+     "why": [
+      "it is one candidate of the prior search (block 6), so all M angles are kept.",
+      "Dropping edge angles for DU was tested on dev and not adopted (du_edge_check)."
+     ],
+     "syms": [
+      "MLAP",
+      "thref",
+      "thraw",
+      "X",
+      "fm",
+      "M",
+      "theta",
+      "tstar"
+     ],
+     "code": "ml_refine_count(drop_edge=False) (deck/eval_150.py:357); REFINE_KEEP_EDGE (deck/eval_150.py:335)"
+    },
+    {
+     "title": "Prior refine (MAP near DU's angles)",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "du_6",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\hat{\\boldsymbol\\theta}=\\arg\\min_{\\boldsymbol\\theta\\in\\mathcal C}\\ w(\\rho)\\,NT\\ln\\operatorname{tr}\\!\\big[\\mathbf P_A^\\perp(\\boldsymbol\\theta)\\hat{\\mathbf R}\\big]+\\sum_{m}\\big(\\theta_m-\\hat\\theta^{\\mathrm{raw}}_m\\big)^2$",
+      "$\\displaystyle w(\\rho)=W_{\\mathrm{inc}}^{\\,1-\\rho}\\,W_{\\mathrm{coh}}^{\\,\\rho},\\quad\\rho\\ \\text{at}\\ \\hat{\\boldsymbol\\theta}^{\\mathrm{ref}}$"
+     ],
+     "does": "trades the ML fit against the move from DU's own angles.",
+     "io": "DU's angles and their refinement in; the deployed pair out.",
+     "why": [
+      "the plain refinement can jump to a wrong pair the fit prefers; the prior limits that.",
+      "Coherent pairs bias the fit, so a smaller w pulls harder to DU's angles."
+     ],
+     "syms": [
+      "thatv",
+      "Cset",
+      "w",
+      "WW",
+      "rho",
+      "N",
+      "T",
+      "Pp",
+      "R",
+      "thraw",
+      "thref",
+      "m"
+     ],
+     "code": "du_deploy (deck/eval_150.py:515), fit_pairs (deck/eval_150.py:475), coherence (deck/eval_150.py:400)"
+    }
+   ],
+   "pseudo": [
+    {
+     "step": "$(\\lambda^0_k,p^0_k)\\leftarrow$ MFOCUSS's schedule; $\\gamma\\leftarrow s/\\lVert s\\rVert_2$",
+     "purpose": "MFOCUSS's own start",
+     "block": 1,
+     "code": "DUHofMFOCUSS.schedules"
+    },
+    {
+     "step": "$\\lambda_k\\leftarrow\\lambda^0_kf^{\\lambda}_k$, $p_k\\leftarrow\\min(p^0_kf^{p}_k,1)$",
+     "purpose": "learned schedule",
+     "block": 2,
+     "code": "factors"
+    },
+    {
+     "step": "run MFOCUSS's layers with $(\\lambda_k,p_k)$ $\\to\\mathbf B$",
+     "purpose": "sparse recovery",
+     "block": 3,
+     "code": "HofDOA.mfocuss"
+    },
+    {
+     "step": "$\\hat{\\boldsymbol\\theta}^{\\mathrm{raw}}\\leftarrow$ peaks of $S_{\\mathrm{MF}}$",
+     "purpose": "DU's own output",
+     "block": 4,
+     "code": "HofDOA.mfocuss"
+    },
+    {
+     "step": "$\\hat{\\boldsymbol\\theta}^{\\mathrm{ref}}\\leftarrow\\operatorname{ml\\_refine\\_count}(\\mathbf X,\\hat{\\boldsymbol\\theta}^{\\mathrm{raw}},M)$, edges kept",
+     "purpose": "the fit's own pair near DU's",
+     "block": 5,
+     "code": "ml_refine_count"
+    },
+    {
+     "step": "if $M<2$ or a count is short: \\textbf{return} $\\hat{\\boldsymbol\\theta}^{\\mathrm{ref}}$",
+     "purpose": "the prior is for pairs",
+     "block": 6,
+     "code": "du_deploy"
+    },
+    {
+     "step": "$\\rho\\leftarrow$ coherence at $\\hat{\\boldsymbol\\theta}^{\\mathrm{ref}}$; $w\\leftarrow W_{\\mathrm{inc}}^{1-\\rho}W_{\\mathrm{coh}}^{\\rho}$",
+     "purpose": "how far to trust the fit",
+     "block": 6,
+     "code": "coherence, du_deploy"
+    },
+    {
+     "step": "$\\hat{\\boldsymbol\\theta}\\leftarrow\\arg\\min_{\\mathcal C}w\\,NT\\ln\\operatorname{tr}[\\mathbf P_A^\\perp\\hat{\\mathbf R}]+\\sum_m(\\theta_m-\\hat\\theta^{\\mathrm{raw}}_m)^2$",
+     "purpose": "MAP pair near DU's angles",
+     "block": 6,
+     "code": "du_deploy, fit_pairs"
+    }
+   ],
+   "pseudo_syms": [
+    "lam0",
+    "flam",
+    "lam",
+    "p",
+    "gamma",
+    "s",
+    "Bm",
+    "SMF",
+    "thraw",
+    "thref",
+    "mlrc",
+    "X",
+    "rho",
+    "w",
+    "WW",
+    "Cset",
+    "Pp",
+    "R",
+    "N",
+    "T",
+    "M",
+    "thatv"
+   ]
+  },
+  "ssn": {
+   "name": "SubspaceNet-MUSIC + ML refine",
+   "sub": "Bench row “SubspaceNet + ML refine”: a CNN corrects the covariance; MUSIC reads it out. Two refines keep the better fit",
+   "inp": "$\\mathbf X$ \\small($N\\times T$)",
+   "out": "$\\hat{\\boldsymbol\\theta}$ \\small($M$)",
+   "intro": [
+    [
+     "What:",
+     "a CNN learns a covariance correction; MUSIC reads the angles off it."
+    ],
+    [
+     "Size:",
+     "about 43k weights; unchanged by the 20,000-scene retrain."
+    ],
+    [
+     "Special case:",
+     "the CNN weight r = 0 gives MUSIC on the sample covariance."
+    ]
+   ],
+   "diag_syms": [
+    "X",
+    "N",
+    "T",
+    "Ri",
+    "tau",
+    "Cn",
+    "Rz",
+    "SSN",
+    "thatv"
+   ],
+   "blocks": [
+    {
+     "title": "Scale-free lag covariances",
+     "arrow": "$\\mathbf R_i$, $\\tau\\times2N\\times N$",
+     "fig": "ssn_1",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\bar{\\mathbf X}=\\frac{\\mathbf X}{\\sqrt{\\operatorname{mean}_{n,t}|X_{nt}|^2}},\\quad\\mathbf y_t=\\bar{\\mathbf x}_t-\\operatorname{mean}_t\\bar{\\mathbf x}_t$",
+      "$\\displaystyle \\mathbf R_\\ell=\\frac{1}{T-\\ell-1}\\sum_{t=1}^{T-\\ell}\\mathbf y_t\\mathbf y_{t+\\ell}^H,\\quad \\ell=0,\\dots,\\tau-1$"
+     ],
+     "does": "builds τ lag covariances of the power-normalised snapshots; real and imaginary parts are stacked.",
+     "io": "the snapshots in; a τ × 2N × N real tensor out.",
+     "why": [
+      "the network sees the scene's shape, not its power.",
+      "Lags carry the waveforms' time correlation: SubspaceNet's own design."
+     ],
+     "syms": [
+      "Xb",
+      "Y",
+      "Ri",
+      "ell",
+      "tau",
+      "X",
+      "T"
+     ],
+     "code": "SubspaceNet.get_learned_covariance (src/models_pack/subspacenet.py:159), pre_processing (src/models_pack/subspacenet.py:447)"
+    },
+    {
+     "title": "Encoder–decoder CNN",
+     "arrow": "$\\mathbf C$, $N\\times N$",
+     "fig": "ssn_2",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf C=\\operatorname{CNN}(\\mathbf R_0,\\dots,\\mathbf R_{\\tau-1}),\\quad\\operatorname{AR}(x)=[\\max(x,0);\\ \\max(-x,0)]$",
+      "$\\displaystyle \\mathbf C\\leftarrow\\mathbf C/\\lVert\\mathbf C\\rVert_2$ (spectral normalisation)"
+     ],
+     "does": "maps the lag covariances to one complex N × N matrix.",
+     "io": "the lag tensor in; the matrix C out.",
+     "why": [
+      "three convolutions down, three deconvolutions up, anti-rectifier activations: SubspaceNet as published.",
+      "Spectral normalisation keeps its scale fixed for the next block."
+     ],
+     "syms": [
+      "Cn",
+      "CNN",
+      "AR",
+      "xr",
+      "Ri",
+      "tau",
+      "N"
+     ],
+     "code": "SubspaceNet.get_learned_covariance (src/models_pack/subspacenet.py:159)"
+    },
+    {
+     "title": "Surrogate covariance",
+     "arrow": "$\\mathbf R_z$",
+     "fig": "ssn_3",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf R_z=\\frac{\\bar{\\mathbf R}}{\\operatorname{tr}\\bar{\\mathbf R}}+r\\,\\frac{\\mathbf C^H\\mathbf C+\\mathbf I}{\\operatorname{tr}(\\mathbf C^H\\mathbf C+\\mathbf I)},\\quad\\bar{\\mathbf R}=\\tfrac1T\\bar{\\mathbf X}\\bar{\\mathbf X}^H$"
+     ],
+     "does": "adds the CNN's correction to the normalised sample covariance, weighted by a learned r.",
+     "io": "C and the snapshots in; the covariance MUSIC reads out.",
+     "why": [
+      "at r = 0 it is MUSIC on the sample covariance. Training starts there.",
+      "Retrained from r = 0 on 20,000 scenes (was 0.1 on 5,000). Vs the old net: beats/ties/trails 12/3/0 of 15 dev cells."
+     ],
+     "syms": [
+      "Rz",
+      "Rb",
+      "Xb",
+      "Cn",
+      "r",
+      "T"
+     ],
+     "code": "SubspaceNet.get_learned_covariance (src/models_pack/subspacenet.py:159); residual_weight (src/models_pack/subspacenet.py:47)"
+    },
+    {
+     "title": "MUSIC spectrum",
+     "arrow": "$S_{\\mathrm{SN}}(\\theta)$",
+     "fig": "ssn_4",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle S_{\\mathrm{SN}}(\\theta)=10\\log_{10}\\frac{1}{\\lVert\\mathbf E_n^H\\tilde{\\mathbf a}(\\theta)\\rVert^2},\\quad \\mathbf E_n\\text{ of }\\mathbf R_z+10^{-6}\\mathbf I$",
+      "grid: $-70^\\circ$ to $70^\\circ$ in $0.0625^\\circ$ steps"
+     ],
+     "does": "computes MUSIC on the surrogate covariance.",
+     "io": "the surrogate covariance in; a spectrum out.",
+     "why": [
+      "a differentiable classical readout: the network only has to fix the covariance.",
+      "The plot compares it with the same readout on the plain covariance."
+     ],
+     "syms": [
+      "SSN",
+      "En",
+      "at",
+      "Rz",
+      "Rb",
+      "theta",
+      "tstar"
+     ],
+     "code": "MUSIC.forward (src/methods_pack/music.py:88)"
+    },
+    {
+     "title": "Peak read-out",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "ssn_5",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\{\\hat\\theta_m\\}=$ the $M$ largest local maxima of $S_{\\mathrm{SN}}$, at least $8^\\circ$ apart"
+     ],
+     "does": "takes the M strongest spectrum peaks, at least 8° apart.",
+     "io": "the spectrum in; M angles out (SubspaceNet's own output).",
+     "why": [
+      "always M angles: the readout never comes up short.",
+      "Its 8° spacing is the published model's; the refinement below re-fits the pair."
+     ],
+     "syms": [
+      "SSN",
+      "that",
+      "M",
+      "theta",
+      "tstar"
+     ],
+     "code": "MUSIC._peak_finder_1d (src/methods_pack/music.py:352)"
+    },
+    {
+     "title": "Two-start ML refine",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "ssn_6",
+     "scene": "Scene: reuse ≥15°, bench seed 33, SNR 9.7 dB, Synth→Synth. Picked as the first bench scene where MUSIC's climb wins",
+     "eqs": [
+      "$\\displaystyle \\boldsymbol\\theta^{a}=\\operatorname{ml\\_refine\\_count}(\\mathbf X,\\hat{\\boldsymbol\\theta}^{\\mathrm{SN}},M),\\quad\\boldsymbol\\theta^{b}=\\operatorname{ml\\_refine\\_count}(\\mathbf X,\\hat{\\boldsymbol\\theta}^{\\mathrm{MU}},M)$",
+      "$\\displaystyle \\varepsilon(\\boldsymbol\\theta)=\\frac{\\lVert\\mathbf P_A^{\\perp}(\\boldsymbol\\theta)\\mathbf X\\rVert_F^2}{\\lVert\\mathbf X\\rVert_F^2}$",
+      "$\\displaystyle \\hat{\\boldsymbol\\theta}=\\begin{cases}\\boldsymbol\\theta^{b}&\\varepsilon(\\boldsymbol\\theta^{b})<\\varepsilon(\\boldsymbol\\theta^{a})\\\\ \\boldsymbol\\theta^{a}&\\text{otherwise}\\end{cases}$, then the cone-edge drop"
+     ],
+     "does": "refines from SubspaceNet's angles and from MUSIC's; keeps the pair that explains more power. Synthetic-trained net only.",
+     "io": "SubspaceNet's and MUSIC's angles in; M angles out. A cone-edge angle is dropped.",
+     "why": [
+      "At r = 0 SubspaceNet is MUSIC: MUSIC's refined pair is its special case.",
+      "Own-angle refine vs MUSIC + ML refine, dev: beats/ties/trails 0/13/2 of 15 dev cells.",
+      "Two starts, dev: beats/ties/trails 4/11/0 of 15 dev cells; held-out: beats/ties/trails 6/9/0 of 15 held cells."
+     ],
+     "syms": [
+      "mlrc",
+      "thab",
+      "thsn",
+      "thmu",
+      "eps",
+      "Pp",
+      "X",
+      "M",
+      "thatv",
+      "s",
+      "theta",
+      "tstar"
+     ],
+     "code": "two_start (deck/eval_150.py:183), ssn_refine (deck/eval_150.py:200), resid (deck/eval_150.py:588)"
+    }
+   ],
+   "pseudo": [
+    {
+     "step": "$\\bar{\\mathbf X}\\leftarrow\\mathbf X/\\mathrm{rms}$; $\\mathbf R_\\ell\\leftarrow$ lag covariances, $\\ell<\\tau$",
+     "purpose": "scale-free input",
+     "block": 1,
+     "code": "pre_processing"
+    },
+    {
+     "step": "$\\mathbf C\\leftarrow\\operatorname{CNN}(\\mathbf R_{0..\\tau-1})$; $\\mathbf C\\leftarrow\\mathbf C/\\lVert\\mathbf C\\rVert_2$",
+     "purpose": "learned correction",
+     "block": 2,
+     "code": "conv/deconv, SpectralNormalization"
+    },
+    {
+     "step": "$\\mathbf R_z\\leftarrow\\bar{\\mathbf R}/\\operatorname{tr}\\bar{\\mathbf R}+r(\\mathbf C^H\\mathbf C+\\mathbf I)/\\operatorname{tr}(\\cdot)$",
+     "purpose": "surrogate covariance",
+     "block": 3,
+     "code": "get_learned_covariance"
+    },
+    {
+     "step": "$\\mathbf E_n\\leftarrow$ smallest $N-M$ eigenvectors of $\\mathbf R_z$; $S_{\\mathrm{SN}}\\leftarrow1/\\lVert\\mathbf E_n^H\\tilde{\\mathbf a}\\rVert^2$",
+     "purpose": "MUSIC readout",
+     "block": 4,
+     "code": "MUSIC.forward"
+    },
+    {
+     "step": "$\\hat{\\boldsymbol\\theta}\\leftarrow M$ largest peaks $8^\\circ$ apart",
+     "purpose": "own output",
+     "block": 5,
+     "code": "_peak_finder_1d"
+    },
+    {
+     "step": "$\\boldsymbol\\theta^{a}\\leftarrow\\operatorname{ml\\_refine\\_count}(\\mathbf X,\\hat{\\boldsymbol\\theta}^{\\mathrm{SN}},M)$; $\\boldsymbol\\theta^{b}\\leftarrow\\operatorname{ml\\_refine\\_count}(\\mathbf X,\\hat{\\boldsymbol\\theta}^{\\mathrm{MU}},M)$",
+     "purpose": "refine from both starts (synthetic-trained net; the DataSim one returns step 5)",
+     "block": 6,
+     "code": "two_start"
+    },
+    {
+     "step": "$\\hat{\\boldsymbol\\theta}\\leftarrow$ the one with smaller $\\varepsilon$; drop a cone-edge angle",
+     "purpose": "never trail MUSIC + ML refine",
+     "block": 6,
+     "code": "two_start, drop_cone_edge"
+    }
+   ],
+   "pseudo_syms": [
+    "X",
+    "Xb",
+    "Ri",
+    "ell",
+    "tau",
+    "CNN",
+    "Cn",
+    "Rz",
+    "Rb",
+    "r",
+    "En",
+    "at",
+    "SSN",
+    "M",
+    "N",
+    "thatv",
+    "mlrc",
+    "thab",
+    "thsn",
+    "thmu",
+    "eps"
+   ]
+  },
+  "dfm": {
+   "name": "DoAFormer + MAP readout",
+   "sub": "Bench row “DoAFormer”: a transformer proposes angles with uncertainties; a MAP search reads them out",
+   "inp": "$\\mathbf X$ \\small($N\\times T$)",
+   "out": "$\\hat{\\boldsymbol\\theta}$ \\small($M$)",
+   "intro": [
+    [
+     "What:",
+     "a transformer encoder over covariance and snapshot tokens; one decoder query per source."
+    ],
+    [
+     "Readout:",
+     "a MAP search: the ML fit weighed against the network's angles and uncertainties."
+    ],
+    [
+     "Size:",
+     "451,876 weights (d = 96, 3 encoder layers)."
+    ]
+   ],
+   "diag_syms": [
+    "X",
+    "N",
+    "T",
+    "Z",
+    "Hm",
+    "d",
+    "mu",
+    "sig",
+    "beta",
+    "thatv"
+   ],
+   "blocks": [
+    {
+     "title": "Tokens",
+     "arrow": "$\\mathbf Z$, $13\\times2N$",
+     "fig": "dfm_1",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf z_n=\\frac{[\\operatorname{Re}\\hat{\\mathbf R}_{n,:}\\ \\ \\operatorname{Im}\\hat{\\mathbf R}_{n,:}]}{\\lVert\\hat{\\mathbf R}\\rVert_F},\\ n\\le N;\\qquad \\mathbf z_{N+t}=\\frac{[\\operatorname{Re}\\mathbf x_t^T\\ \\ \\operatorname{Im}\\mathbf x_t^T]}{\\lVert\\mathbf X\\rVert_F},\\ t\\le T$"
+     ],
+     "does": "turns the covariance rows and the snapshots into 13 real tokens.",
+     "io": "the snapshots in; a 13 × 10 token matrix out.",
+     "why": [
+      "covariance rows give the second-order picture; snapshots keep the phases a covariance averages.",
+      "Each normalised: the network sees no absolute power."
+     ],
+     "syms": [
+      "Z",
+      "zn",
+      "R",
+      "xt",
+      "X",
+      "fro",
+      "N",
+      "T"
+     ],
+     "code": "DoAFormer._tokens (src/models_pack/doa_former.py:127)"
+    },
+    {
+     "title": "Transformer encoder",
+     "arrow": "$\\mathbf H$, $13\\times d$",
+     "fig": "dfm_2",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf H\\leftarrow\\operatorname{LN}(\\mathbf Z\\mathbf W_{\\mathrm{in}})+\\mathbf P_{\\mathrm{pos}}$",
+      "$\\displaystyle \\text{each layer:}\\ \\ \\mathbf H\\leftarrow\\operatorname{LN}\\big(\\mathbf H+\\operatorname{MHA}(\\mathbf H)\\big),\\ \\ \\mathbf H\\leftarrow\\operatorname{LN}\\big(\\mathbf H+\\operatorname{FFN}(\\mathbf H)\\big)$"
+     ],
+     "does": "lets every token attend to every other, layer by layer.",
+     "io": "the tokens in; the memory, one row per token, out.",
+     "why": [
+      "attention relates sensors and snapshots without a fixed geometry prior.",
+      "Position embeddings tell the tokens apart: sensor identity matters."
+     ],
+     "syms": [
+      "Hm",
+      "Z",
+      "Win",
+      "Ppos",
+      "LN",
+      "MHA",
+      "FFN"
+     ],
+     "code": "DoAFormer.forward (src/models_pack/doa_former.py:158), input_proj / encoder"
+    },
+    {
+     "title": "Decoder: angle and uncertainty",
+     "arrow": "$\\mu_m,\\ \\sigma_m$",
+     "fig": "dfm_3",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle [\\mathbf d_1\\cdots\\mathbf d_M]=\\operatorname{Decoder}([\\mathbf q_1\\cdots\\mathbf q_M],\\mathbf H)$",
+      "$\\displaystyle \\mu_m=70^\\circ\\tanh(\\mathbf v^T\\mathbf d_m),\\quad\\sigma_m=\\sigma_{\\mathrm{lo}}\\Big(\\frac{\\sigma_{\\mathrm{hi}}}{\\sigma_{\\mathrm{lo}}}\\Big)^{\\operatorname{sigmoid}(\\mathbf v_\\sigma^T\\mathbf d_m)}$"
+     ],
+     "does": "decodes one learned query per source into an angle and its uncertainty.",
+     "io": "the memory in; M angles and M uncertainties out.",
+     "why": [
+      "the same σ head as Lite: the readout needs each source's uncertainty.",
+      "No dropout: with 0.1 it under-fit (train loss -0.38 vs -2.37).",
+      "Dev, vs the old DoAFormer row: beats/ties/trails 15/0/0 of 15 dev cells."
+     ],
+     "syms": [
+      "dm",
+      "qm",
+      "Hm",
+      "mu",
+      "sig",
+      "vh",
+      "sl",
+      "M",
+      "theta",
+      "tstar"
+     ],
+     "code": "DoAFormerLite._decode (src/models_pack/doa_former_lite.py:199)"
+    },
+    {
+     "title": "Pair coherence → likelihood weight",
+     "arrow": "$\\beta$",
+     "fig": "dfm_4",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf P=\\mathbf A^{+}\\hat{\\mathbf R}\\mathbf A^{+H},\\ \\ \\mathbf A=\\mathbf A(\\boldsymbol\\mu),\\quad \\rho=\\frac{|P_{12}|}{\\sqrt{P_{11}P_{22}}}$",
+      "$\\displaystyle \\beta=\\beta_{\\mathrm{inc}}^{\\,1-\\rho}\\,\\beta_{\\mathrm{coh}}^{\\,\\rho}\\ \\ (M=2),\\qquad \\beta=\\beta_{\\mathrm{single}}\\ \\ (M=1)$"
+     ],
+     "does": "measures how coherent the proposed pair looks and sets the likelihood's weight.",
+     "io": "the snapshots and the network's angles in; β out.",
+     "why": [
+      "coherent pairs make the two-source fit ill-conditioned; there the network is trusted more.",
+      "Both end values are tuned on validation scenes, never on the bench."
+     ],
+     "syms": [
+      "rho",
+      "Pls",
+      "A",
+      "R",
+      "beta",
+      "bb",
+      "bs",
+      "mu",
+      "M"
+     ],
+     "code": "DoAFormerLite.pair_coherence (src/models_pack/doa_former_lite.py:180), _decode (src/models_pack/doa_former_lite.py:199)"
+    },
+    {
+     "title": "MAP readout",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "dfm_5",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\hat{\\boldsymbol\\theta}=\\arg\\min_{\\boldsymbol\\theta}\\ \\beta\\,NT\\ln\\operatorname{tr}\\big[\\mathbf P_A^\\perp(\\boldsymbol\\theta)\\hat{\\mathbf R}\\big]+\\sum_m\\frac{(\\theta_m-\\mu_m)^2}{2\\sigma_m^2}$",
+      "grid $0.1^\\circ$, $\\sigma_m\\ge0.1^\\circ$, $|\\theta_m-\\mu_m|\\le\\min(6^\\circ,\\kappa\\sigma_m)$; parabolic sub-grid step"
+     ],
+     "does": "finds the angles that best balance the ML fit and the network's proposal.",
+     "io": "the snapshots, angles, uncertainties and β in; M angles out.",
+     "why": [
+      "the network proposes; the likelihood polishes within its uncertainty.",
+      "Held-out pair mean: network 3.44° → MAP 3.11°.",
+      "Vs Lite: dev beats/ties/trails 2/13/0 of 15 dev cells; held-out beats/ties/trails 3/11/1 of 15 held cells."
+     ],
+     "syms": [
+      "thatv",
+      "beta",
+      "N",
+      "T",
+      "Pp",
+      "R",
+      "thv",
+      "mu",
+      "sig",
+      "kap"
+     ],
+     "code": "map_refine_c2f (src/models_pack/doa_former_lite.py:104), map_joint_refine (src/models_pack/doa_former_lite.py:29)"
+    }
+   ],
+   "pseudo": [
+    {
+     "step": "$\\mathbf Z\\leftarrow$ [covariance rows; snapshots], each normalised",
+     "purpose": "tokens",
+     "block": 1,
+     "code": "_tokens"
+    },
+    {
+     "step": "$\\mathbf H\\leftarrow\\operatorname{Encoder}(\\operatorname{LN}(\\mathbf Z\\mathbf W_{\\mathrm{in}})+\\mathbf P_{\\mathrm{pos}})$",
+     "purpose": "relate all tokens",
+     "block": 2,
+     "code": "input_proj, encoder"
+    },
+    {
+     "step": "$\\mathbf d_m\\leftarrow\\operatorname{Decoder}(\\mathbf q_m,\\mathbf H)$; $\\mu_m,\\sigma_m$ from two heads",
+     "purpose": "proposal with uncertainty",
+     "block": 3,
+     "code": "_decode"
+    },
+    {
+     "step": "if $M=2$: $\\rho\\leftarrow$ coherence at $\\boldsymbol\\mu$; $\\beta\\leftarrow\\beta_{\\mathrm{inc}}^{1-\\rho}\\beta_{\\mathrm{coh}}^{\\rho}$; else $\\beta\\leftarrow\\beta_{\\mathrm{single}}$",
+     "purpose": "how far to trust the fit",
+     "block": 4,
+     "code": "pair_coherence"
+    },
+    {
+     "step": "$\\hat{\\boldsymbol\\theta}\\leftarrow\\arg\\min\\beta NT\\ln\\operatorname{tr}[\\mathbf P_A^\\perp\\hat{\\mathbf R}]+\\sum_m(\\theta_m-\\mu_m)^2/2\\sigma_m^2$ near $\\boldsymbol\\mu$",
+     "purpose": "MAP readout",
+     "block": 5,
+     "code": "map_refine_c2f"
+    },
+    {
+     "step": "\\textbf{return} $\\operatorname{sort}(\\hat{\\boldsymbol\\theta})$",
+     "purpose": "the estimates",
+     "block": 5,
+     "code": "map_joint_refine"
+    }
+   ],
+   "pseudo_syms": [
+    "Z",
+    "Hm",
+    "LN",
+    "Win",
+    "Ppos",
+    "dm",
+    "qm",
+    "mu",
+    "sig",
+    "rho",
+    "beta",
+    "bb",
+    "bs",
+    "Pp",
+    "R",
+    "N",
+    "T",
+    "M",
+    "thatv"
+   ]
+  },
+  "lite": {
+   "name": "DoAFormer-Lite",
+   "sub": "Bench row “DoAFormer-Lite”: a transformer proposes angles with uncertainties; a MAP search reads them out",
+   "inp": "$\\mathbf X$ \\small($N\\times T$)",
+   "out": "$\\hat{\\boldsymbol\\theta}$ \\small($M$)",
+   "intro": [
+    [
+     "What:",
+     "a transformer encoder over covariance and snapshot tokens; one decoder query per source."
+    ],
+    [
+     "Readout:",
+     "a MAP search: the ML fit weighed against the network's angles and uncertainties."
+    ],
+    [
+     "Size:",
+     "39,492 weights (d = 32, 3 encoder layers)."
+    ]
+   ],
+   "diag_syms": [
+    "X",
+    "N",
+    "T",
+    "Z",
+    "Hm",
+    "d",
+    "mu",
+    "sig",
+    "beta",
+    "thatv"
+   ],
+   "blocks": [
+    {
+     "title": "Tokens",
+     "arrow": "$\\mathbf Z$, $13\\times2N$",
+     "fig": "lite_1",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf z_n=\\frac{[\\operatorname{Re}\\hat{\\mathbf R}_{n,:}\\ \\ \\operatorname{Im}\\hat{\\mathbf R}_{n,:}]}{\\lVert\\hat{\\mathbf R}\\rVert_F},\\ n\\le N;\\qquad \\mathbf z_{N+t}=\\frac{[\\operatorname{Re}\\mathbf x_t^T\\ \\ \\operatorname{Im}\\mathbf x_t^T]}{\\lVert\\mathbf X\\rVert_F},\\ t\\le T$"
+     ],
+     "does": "turns the covariance rows and the snapshots into 13 real tokens.",
+     "io": "the snapshots in; a 13 × 10 token matrix out.",
+     "why": [
+      "covariance rows give the second-order picture; snapshots keep the phases a covariance averages.",
+      "Each normalised: the network sees no absolute power."
+     ],
+     "syms": [
+      "Z",
+      "zn",
+      "R",
+      "xt",
+      "X",
+      "fro",
+      "N",
+      "T"
+     ],
+     "code": "DoAFormer._tokens (src/models_pack/doa_former.py:127)"
+    },
+    {
+     "title": "Transformer encoder",
+     "arrow": "$\\mathbf H$, $13\\times d$",
+     "fig": "lite_2",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf H\\leftarrow\\operatorname{LN}(\\mathbf Z\\mathbf W_{\\mathrm{in}})+\\mathbf P_{\\mathrm{pos}}$",
+      "$\\displaystyle \\text{each layer:}\\ \\ \\mathbf H\\leftarrow\\operatorname{LN}\\big(\\mathbf H+\\operatorname{MHA}(\\mathbf H)\\big),\\ \\ \\mathbf H\\leftarrow\\operatorname{LN}\\big(\\mathbf H+\\operatorname{FFN}(\\mathbf H)\\big)$"
+     ],
+     "does": "lets every token attend to every other, layer by layer.",
+     "io": "the tokens in; the memory, one row per token, out.",
+     "why": [
+      "attention relates sensors and snapshots without a fixed geometry prior.",
+      "Position embeddings tell the tokens apart: sensor identity matters."
+     ],
+     "syms": [
+      "Hm",
+      "Z",
+      "Win",
+      "Ppos",
+      "LN",
+      "MHA",
+      "FFN"
+     ],
+     "code": "DoAFormer.forward (src/models_pack/doa_former.py:158), input_proj / encoder"
+    },
+    {
+     "title": "Decoder: angle and uncertainty",
+     "arrow": "$\\mu_m,\\ \\sigma_m$",
+     "fig": "lite_3",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle [\\mathbf d_1\\cdots\\mathbf d_M]=\\operatorname{Decoder}([\\mathbf q_1\\cdots\\mathbf q_M],\\mathbf H)$",
+      "$\\displaystyle \\mu_m=70^\\circ\\tanh(\\mathbf v^T\\mathbf d_m),\\quad\\sigma_m=\\sigma_{\\mathrm{lo}}\\Big(\\frac{\\sigma_{\\mathrm{hi}}}{\\sigma_{\\mathrm{lo}}}\\Big)^{\\operatorname{sigmoid}(\\mathbf v_\\sigma^T\\mathbf d_m)}$"
+     ],
+     "does": "decodes one learned query per source into an angle and its uncertainty.",
+     "io": "the memory in; M angles and M uncertainties out.",
+     "why": [
+      "σ is trained by a Gaussian likelihood on the angle error, so it tracks real uncertainty.",
+      "Retrained on 20,000 scenes, same size: beats/ties/trails 6/9/0 of 15 dev cells."
+     ],
+     "syms": [
+      "dm",
+      "qm",
+      "Hm",
+      "mu",
+      "sig",
+      "vh",
+      "sl",
+      "M",
+      "theta",
+      "tstar"
+     ],
+     "code": "DoAFormerLite._decode (src/models_pack/doa_former_lite.py:199)"
+    },
+    {
+     "title": "Pair coherence → likelihood weight",
+     "arrow": "$\\beta$",
+     "fig": "lite_4",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf P=\\mathbf A^{+}\\hat{\\mathbf R}\\mathbf A^{+H},\\ \\ \\mathbf A=\\mathbf A(\\boldsymbol\\mu),\\quad \\rho=\\frac{|P_{12}|}{\\sqrt{P_{11}P_{22}}}$",
+      "$\\displaystyle \\beta=\\beta_{\\mathrm{inc}}^{\\,1-\\rho}\\,\\beta_{\\mathrm{coh}}^{\\,\\rho}\\ \\ (M=2),\\qquad \\beta=\\beta_{\\mathrm{single}}\\ \\ (M=1)$"
+     ],
+     "does": "measures how coherent the proposed pair looks and sets the likelihood's weight.",
+     "io": "the snapshots and the network's angles in; β out.",
+     "why": [
+      "coherent pairs make the two-source fit ill-conditioned; there the network is trusted more.",
+      "Both end values are tuned on validation scenes, never on the bench."
+     ],
+     "syms": [
+      "rho",
+      "Pls",
+      "A",
+      "R",
+      "beta",
+      "bb",
+      "bs",
+      "mu",
+      "M"
+     ],
+     "code": "DoAFormerLite.pair_coherence (src/models_pack/doa_former_lite.py:180), _decode (src/models_pack/doa_former_lite.py:199)"
+    },
+    {
+     "title": "MAP readout",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "lite_5",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\hat{\\boldsymbol\\theta}=\\arg\\min_{\\boldsymbol\\theta}\\ \\beta\\,NT\\ln\\operatorname{tr}\\big[\\mathbf P_A^\\perp(\\boldsymbol\\theta)\\hat{\\mathbf R}\\big]+\\sum_m\\frac{(\\theta_m-\\mu_m)^2}{2\\sigma_m^2}$",
+      "grid $0.1^\\circ$, $\\sigma_m\\ge0.1^\\circ$, $|\\theta_m-\\mu_m|\\le\\min(6^\\circ,\\kappa\\sigma_m)$; parabolic sub-grid step"
+     ],
+     "does": "finds the angles that best balance the ML fit and the network's proposal.",
+     "io": "the snapshots, angles, uncertainties and β in; M angles out.",
+     "why": [
+      "a small network plus the ML fit: memory-light, close to the likelihood's accuracy.",
+      "Held-out pair mean: network 3.42° → MAP 3.16°.",
+      "One source: β stays at the ML peak unless another β wins on validation (paired bootstrap)."
+     ],
+     "syms": [
+      "thatv",
+      "beta",
+      "N",
+      "T",
+      "Pp",
+      "R",
+      "thv",
+      "mu",
+      "sig",
+      "kap"
+     ],
+     "code": "map_refine_c2f (src/models_pack/doa_former_lite.py:104), map_joint_refine (src/models_pack/doa_former_lite.py:29)"
+    }
+   ],
+   "pseudo": [
+    {
+     "step": "$\\mathbf Z\\leftarrow$ [covariance rows; snapshots], each normalised",
+     "purpose": "tokens",
+     "block": 1,
+     "code": "_tokens"
+    },
+    {
+     "step": "$\\mathbf H\\leftarrow\\operatorname{Encoder}(\\operatorname{LN}(\\mathbf Z\\mathbf W_{\\mathrm{in}})+\\mathbf P_{\\mathrm{pos}})$",
+     "purpose": "relate all tokens",
+     "block": 2,
+     "code": "input_proj, encoder"
+    },
+    {
+     "step": "$\\mathbf d_m\\leftarrow\\operatorname{Decoder}(\\mathbf q_m,\\mathbf H)$; $\\mu_m,\\sigma_m$ from two heads",
+     "purpose": "proposal with uncertainty",
+     "block": 3,
+     "code": "_decode"
+    },
+    {
+     "step": "if $M=2$: $\\rho\\leftarrow$ coherence at $\\boldsymbol\\mu$; $\\beta\\leftarrow\\beta_{\\mathrm{inc}}^{1-\\rho}\\beta_{\\mathrm{coh}}^{\\rho}$; else $\\beta\\leftarrow\\beta_{\\mathrm{single}}$",
+     "purpose": "how far to trust the fit",
+     "block": 4,
+     "code": "pair_coherence"
+    },
+    {
+     "step": "$\\hat{\\boldsymbol\\theta}\\leftarrow\\arg\\min\\beta NT\\ln\\operatorname{tr}[\\mathbf P_A^\\perp\\hat{\\mathbf R}]+\\sum_m(\\theta_m-\\mu_m)^2/2\\sigma_m^2$ near $\\boldsymbol\\mu$",
+     "purpose": "MAP readout",
+     "block": 5,
+     "code": "map_refine_c2f"
+    },
+    {
+     "step": "\\textbf{return} $\\operatorname{sort}(\\hat{\\boldsymbol\\theta})$",
+     "purpose": "the estimates",
+     "block": 5,
+     "code": "map_joint_refine"
+    }
+   ],
+   "pseudo_syms": [
+    "Z",
+    "Hm",
+    "LN",
+    "Win",
+    "Ppos",
+    "dm",
+    "qm",
+    "mu",
+    "sig",
+    "rho",
+    "beta",
+    "bb",
+    "bs",
+    "Pp",
+    "R",
+    "N",
+    "T",
+    "M",
+    "thatv"
+   ]
+  }
+ },
+ "symbols": {
+  "X": {
+   "tex": "\\mathbf X",
+   "meaning": "snapshot matrix, one column per snapshot",
+   "units": "--"
+  },
+  "xt": {
+   "tex": "\\mathbf x_t",
+   "meaning": "snapshot $t$: column $t$ of $\\mathbf X$",
+   "units": "--"
+  },
+  "N": {
+   "tex": "N",
+   "meaning": "array elements",
+   "units": "--"
+  },
+  "T": {
+   "tex": "T",
+   "meaning": "snapshots per scene",
+   "units": "--"
+  },
+  "M": {
+   "tex": "M",
+   "meaning": "number of sources, given to every method",
+   "units": "--"
+  },
+  "R": {
+   "tex": "\\hat{\\mathbf R}",
+   "meaning": "sample covariance $\\tfrac1T\\mathbf X\\mathbf X^H$",
+   "units": "--"
+  },
+  "a": {
+   "tex": "\\mathbf a(\\theta)",
+   "meaning": "steering vector at azimuth $\\theta$, from the recorded 150-MHz pattern",
+   "units": "--"
+  },
+  "A": {
+   "tex": "\\mathbf A(\\boldsymbol\\theta)",
+   "meaning": "steering matrix $[\\mathbf a(\\theta_1)\\ \\cdots\\ \\mathbf a(\\theta_M)]$",
+   "units": "--"
+  },
+  "PA": {
+   "tex": "\\mathbf P_A",
+   "meaning": "projector onto the columns of $\\mathbf A$: $\\mathbf A(\\mathbf A^H\\mathbf A)^{-1}\\mathbf A^H$",
+   "units": "--"
+  },
+  "Pp": {
+   "tex": "\\mathbf P_A^{\\perp}",
+   "meaning": "projector orthogonal to them: $\\mathbf I-\\mathbf P_A$",
+   "units": "--"
+  },
+  "theta": {
+   "tex": "\\theta",
+   "meaning": "azimuth",
+   "units": "deg"
+  },
+  "thv": {
+   "tex": "\\boldsymbol\\theta",
+   "meaning": "a set of $M$ azimuths $(\\theta_1,\\dots,\\theta_M)$",
+   "units": "deg"
+  },
+  "that": {
+   "tex": "\\hat\\theta_m",
+   "meaning": "estimated azimuth of source $m$",
+   "units": "deg"
+  },
+  "thatv": {
+   "tex": "\\hat{\\boldsymbol\\theta}",
+   "meaning": "the algorithm's estimates (its output)",
+   "units": "deg"
+  },
+  "tstar": {
+   "tex": "\\theta^\\ast",
+   "meaning": "true azimuth of a source (dashed lines in the plots)",
+   "units": "deg"
+  },
+  "m": {
+   "tex": "m",
+   "meaning": "source index",
+   "units": "--"
+  },
+  "g": {
+   "tex": "g",
+   "meaning": "dictionary atom index",
+   "units": "--"
+  },
+  "G": {
+   "tex": "G",
+   "meaning": "dictionary atoms: $-85^\\circ$ to $85^\\circ$ in $0.1^\\circ$ steps",
+   "units": "--"
+  },
+  "thg": {
+   "tex": "\\theta_g",
+   "meaning": "azimuth of atom $g$",
+   "units": "deg"
+  },
+  "ag": {
+   "tex": "\\tilde{\\mathbf a}_g",
+   "meaning": "unit-norm steering vector of atom $g$",
+   "units": "--"
+  },
+  "lamz": {
+   "tex": "\\lambda_0",
+   "meaning": "MFOCUSS's starting $\\lambda$: the Lambda stage's pick (one source), a fixed value (pairs)",
+   "units": "--"
+  },
+  "zn": {
+   "tex": "\\mathbf z_n",
+   "meaning": "token $n$: covariance row $n$ ($n\\le N$) or snapshot $t$ ($n=N+t$), as $[\\operatorname{Re}\\ \\operatorname{Im}]$",
+   "units": "--"
+  },
+  "fro": {
+   "tex": "\\lVert\\cdot\\rVert_F",
+   "meaning": "Frobenius norm: root of the summed squared magnitudes",
+   "units": "--"
+  },
+  "xr": {
+   "tex": "x",
+   "meaning": "any real activation inside the CNN",
+   "units": "--"
+  },
+  "at": {
+   "tex": "\\tilde{\\mathbf a}(\\theta)",
+   "meaning": "unit-norm steering vector at azimuth $\\theta$",
+   "units": "--"
+  },
+  "Ad": {
+   "tex": "\\tilde{\\mathbf A}",
+   "meaning": "dictionary: the $G$ unit-norm atoms as columns",
+   "units": "--"
+  },
+  "s": {
+   "tex": "s(\\theta)",
+   "meaning": "beamscan power: the one-source ML spectrum",
+   "units": "power"
+  },
+  "dmin": {
+   "tex": "\\delta_{\\min}",
+   "meaning": "least spacing of two reported angles (Hof's \\texttt{minDistDoaCluster})",
+   "units": "deg"
+  },
+  "Th70": {
+   "tex": "\\Theta_{70}",
+   "meaning": "ML search grid: $-70^\\circ$ to $70^\\circ$ in $0.1^\\circ$ steps",
+   "units": "--"
+  },
+  "F": {
+   "tex": "F(\\theta_1,\\theta_2)",
+   "meaning": "joint fit $\\operatorname{tr}[\\mathbf P_A\\hat{\\mathbf R}]$ of the pair $\\theta_1,\\theta_2$",
+   "units": "power"
+  },
+  "fm": {
+   "tex": "f_m(\\theta)",
+   "meaning": "1-D fit of source $m$ at $\\theta$, the other angles projected out",
+   "units": "power"
+  },
+  "Pm": {
+   "tex": "\\mathbf P^{\\perp}_{\\bar m}",
+   "meaning": "projector orthogonal to the steering vectors of all angles but $m$",
+   "units": "--"
+  },
+  "En": {
+   "tex": "\\mathbf E_n",
+   "meaning": "noise eigenvectors: the $N-M$ of smallest eigenvalue",
+   "units": "--"
+  },
+  "nu": {
+   "tex": "\\nu_i",
+   "meaning": "eigenvalue $i$ of $\\hat{\\mathbf R}$, largest first",
+   "units": "power"
+  },
+  "SMU": {
+   "tex": "S_{\\mathrm{MU}}(\\theta)",
+   "meaning": "MUSIC spectrum, shifted to the beamscan's peak level",
+   "units": "dB"
+  },
+  "SMF": {
+   "tex": "S_{\\mathrm{MF}}(\\theta_g)",
+   "meaning": "MFOCUSS power spectrum",
+   "units": "dB"
+  },
+  "SIAA": {
+   "tex": "S_{\\mathrm{IAA}}(\\theta)",
+   "meaning": "IAA spectrum, shifted to the beamscan's peak level",
+   "units": "dB"
+  },
+  "eta": {
+   "tex": "\\eta_g",
+   "meaning": "IAA power estimate of atom $g$",
+   "units": "power"
+  },
+  "gamma": {
+   "tex": "\\gamma_g",
+   "meaning": "MFOCUSS weight of atom $g$",
+   "units": "--"
+  },
+  "k": {
+   "tex": "k",
+   "meaning": "MFOCUSS layer (iteration)",
+   "units": "--"
+  },
+  "K": {
+   "tex": "K",
+   "meaning": "MFOCUSS layers at most",
+   "units": "--"
+  },
+  "lam": {
+   "tex": "\\lambda_k",
+   "meaning": "MFOCUSS regularisation in layer $k$",
+   "units": "--"
+  },
+  "p": {
+   "tex": "p_k",
+   "meaning": "MFOCUSS diversity exponent in layer $k$",
+   "units": "--"
+  },
+  "Bm": {
+   "tex": "\\mathbf B",
+   "meaning": "MFOCUSS source estimate: one row per atom, $G\\times T$",
+   "units": "--"
+  },
+  "c": {
+   "tex": "c",
+   "meaning": "input scale $15/\\sqrt{\\operatorname{mean}_{n,t}|X_{nt}|^2}$",
+   "units": "--"
+  },
+  "I": {
+   "tex": "\\mathcal I",
+   "meaning": "atoms kept: $\\gamma_g>10^{-150/20}\\approx3.2\\times10^{-8}$",
+   "units": "--"
+  },
+  "Dg": {
+   "tex": "\\mathbf D",
+   "meaning": "$\\operatorname{diag}(\\sqrt{\\gamma_g})$ over the kept atoms",
+   "units": "--"
+  },
+  "UV": {
+   "tex": "\\mathbf U,\\,\\mathbf V",
+   "meaning": "singular vectors of $\\tilde{\\mathbf A}_{\\mathcal I}\\mathbf D$",
+   "units": "--"
+  },
+  "vs": {
+   "tex": "\\varsigma_i",
+   "meaning": "its singular values",
+   "units": "--"
+  },
+  "om": {
+   "tex": "\\omega_i",
+   "meaning": "per-singular-value weight of the update",
+   "units": "--"
+  },
+  "Xi": {
+   "tex": "\\boldsymbol\\Xi",
+   "meaning": "MFOCUSS update matrix",
+   "units": "--"
+  },
+  "H": {
+   "tex": "H",
+   "meaning": "eigen-entropy of the scaled covariance",
+   "units": "nats"
+  },
+  "q": {
+   "tex": "q_i",
+   "meaning": "eigenvalue share $\\nu_i/\\sum_j\\nu_j$ (of the scaled covariance)",
+   "units": "--"
+  },
+  "lam0": {
+   "tex": "\\lambda^0_k,\\ p^0_k",
+   "meaning": "MFOCUSS's own schedule (what DU starts from)",
+   "units": "--"
+  },
+  "flam": {
+   "tex": "f^{\\lambda}_k,\\ f^{p}_k",
+   "meaning": "DU's learned factors on $\\lambda$ and $p$ in layer $k$",
+   "units": "--"
+  },
+  "vth": {
+   "tex": "\\vartheta_b",
+   "meaning": "learned cosine coefficients, $b=0,\\dots,5$ (one set per factor)",
+   "units": "--"
+  },
+  "thraw": {
+   "tex": "\\hat{\\boldsymbol\\theta}^{\\mathrm{raw}}",
+   "meaning": "DU's own output",
+   "units": "deg"
+  },
+  "thref": {
+   "tex": "\\hat{\\boldsymbol\\theta}^{\\mathrm{ref}}",
+   "meaning": "its count-aware ML refinement",
+   "units": "deg"
+  },
+  "rho": {
+   "tex": "\\rho",
+   "meaning": "pair coherence: $|$correlation$|$ of the two least-squares source waveforms",
+   "units": "--"
+  },
+  "w": {
+   "tex": "w(\\rho)",
+   "meaning": "weight of the fit against the squared move",
+   "units": "deg$^2$"
+  },
+  "WW": {
+   "tex": "W_{\\mathrm{inc}},\\,W_{\\mathrm{coh}}",
+   "meaning": "$w$ at $\\rho=0$ and at $\\rho=1$",
+   "units": "deg$^2$"
+  },
+  "Cset": {
+   "tex": "\\mathcal C",
+   "meaning": "candidates: grid pairs within $\\pm6^\\circ$ of DU's angles, DU's pair, its refinement",
+   "units": "--"
+  },
+  "Xb": {
+   "tex": "\\bar{\\mathbf X}",
+   "meaning": "$\\mathbf X$ scaled to unit mean power",
+   "units": "--"
+  },
+  "Rb": {
+   "tex": "\\bar{\\mathbf R}",
+   "meaning": "$\\tfrac1T\\bar{\\mathbf X}\\bar{\\mathbf X}^H$",
+   "units": "--"
+  },
+  "Y": {
+   "tex": "\\mathbf y_t",
+   "meaning": "centred snapshot $\\bar{\\mathbf x}_t-\\operatorname{mean}_t\\bar{\\mathbf x}_t$",
+   "units": "--"
+  },
+  "Ri": {
+   "tex": "\\mathbf R_\\ell",
+   "meaning": "lag-$\\ell$ covariance of the centred snapshots",
+   "units": "--"
+  },
+  "tau": {
+   "tex": "\\tau",
+   "meaning": "lags fed to the CNN",
+   "units": "--"
+  },
+  "Cn": {
+   "tex": "\\mathbf C",
+   "meaning": "CNN output: an $N\\times N$ complex matrix, spectral norm 1",
+   "units": "--"
+  },
+  "r": {
+   "tex": "r",
+   "meaning": "learned weight of the CNN term",
+   "units": "--"
+  },
+  "Rz": {
+   "tex": "\\mathbf R_z",
+   "meaning": "surrogate covariance read out by MUSIC",
+   "units": "--"
+  },
+  "SSN": {
+   "tex": "S_{\\mathrm{SN}}(\\theta)",
+   "meaning": "SubspaceNet's MUSIC spectrum of $\\mathbf R_z$",
+   "units": "dB"
+  },
+  "Z": {
+   "tex": "\\mathbf Z",
+   "meaning": "input tokens: $N$ covariance rows, then $T$ snapshots",
+   "units": "--"
+  },
+  "Hm": {
+   "tex": "\\mathbf H",
+   "meaning": "encoder output (the memory), one row per token",
+   "units": "--"
+  },
+  "d": {
+   "tex": "d",
+   "meaning": "model width",
+   "units": "--"
+  },
+  "qm": {
+   "tex": "\\mathbf q_m",
+   "meaning": "learned query of source $m$",
+   "units": "--"
+  },
+  "dm": {
+   "tex": "\\mathbf d_m",
+   "meaning": "decoder output of source $m$",
+   "units": "--"
+  },
+  "mu": {
+   "tex": "\\mu_m",
+   "meaning": "network's angle of source $m$",
+   "units": "deg"
+  },
+  "sig": {
+   "tex": "\\sigma_m",
+   "meaning": "network's uncertainty of source $m$",
+   "units": "deg"
+  },
+  "beta": {
+   "tex": "\\beta",
+   "meaning": "weight of the likelihood in the MAP cost",
+   "units": "--"
+  },
+  "bb": {
+   "tex": "\\beta_{\\mathrm{inc}},\\,\\beta_{\\mathrm{coh}}",
+   "meaning": "$\\beta$ at $\\rho=0$ and at $\\rho=1$ (tuned on validation)",
+   "units": "--"
+  },
+  "bs": {
+   "tex": "\\beta_{\\mathrm{single}}",
+   "meaning": "$\\beta$ for one source",
+   "units": "--"
+  },
+  "kap": {
+   "tex": "\\kappa",
+   "meaning": "search only within $\\kappa\\sigma_m$ of $\\mu_m$",
+   "units": "--"
+  },
+  "i": {
+   "tex": "i",
+   "meaning": "index of an eigenvalue or singular value, largest first",
+   "units": "--"
+  },
+  "e": {
+   "tex": "\\mathbf e_i",
+   "meaning": "eigenvector of $\\nu_i$",
+   "units": "--"
+  },
+  "smm": {
+   "tex": "s_{\\min},\\,s_{\\max}",
+   "meaning": "least and largest beamscan power",
+   "units": "power"
+  },
+  "Slin": {
+   "tex": "S^{\\mathrm{lin}}",
+   "meaning": "MUSIC spectrum in linear power, $10^{S_{\\mathrm{MU}}/10}$",
+   "units": "power"
+  },
+  "fp": {
+   "tex": "\\operatorname{findpeaks}_M^{\\delta}",
+   "meaning": "MATLAB findpeaks: the $M$ largest local maxima, $\\delta$ apart",
+   "units": "--"
+  },
+  "pick": {
+   "tex": "\\operatorname{pick}",
+   "meaning": "ML-AP's pick rule (the ML-AP tab, block 2)",
+   "units": "--"
+  },
+  "climb": {
+   "tex": "\\operatorname{climb}",
+   "meaning": "walk uphill to the lobe top (the Count-aware ML refinement tab, block 3)",
+   "units": "--"
+  },
+  "MLAP": {
+   "tex": "\\operatorname{ML\\text{-}AP}",
+   "meaning": "alternating-projection ML (the ML-AP tab)",
+   "units": "--"
+  },
+  "mlrc": {
+   "tex": "\\operatorname{ml\\_refine\\_count}",
+   "meaning": "the count-aware ML refinement (the Count-aware ML refinement tab)",
+   "units": "--"
+  },
+  "ell": {
+   "tex": "\\ell",
+   "meaning": "lag index",
+   "units": "--"
+  },
+  "LN": {
+   "tex": "\\operatorname{LN}",
+   "meaning": "layer normalisation",
+   "units": "--"
+  },
+  "MHA": {
+   "tex": "\\operatorname{MHA}",
+   "meaning": "multi-head self-attention, 4 heads",
+   "units": "--"
+  },
+  "FFN": {
+   "tex": "\\operatorname{FFN}",
+   "meaning": "two-layer feed-forward net, width $2d$",
+   "units": "--"
+  },
+  "AR": {
+   "tex": "\\operatorname{AR}",
+   "meaning": "anti-rectifier: both signs through a ReLU",
+   "units": "--"
+  },
+  "CNN": {
+   "tex": "\\operatorname{CNN}",
+   "meaning": "3 convolutions, then 3 deconvolutions (16-32-64 channels)",
+   "units": "--"
+  },
+  "Pls": {
+   "tex": "\\mathbf P",
+   "meaning": "least-squares source covariance $\\mathbf A^{+}\\hat{\\mathbf R}\\mathbf A^{+H}$",
+   "units": "--"
+  },
+  "Win": {
+   "tex": "\\mathbf W_{\\mathrm{in}}",
+   "meaning": "input projection to the model width",
+   "units": "--"
+  },
+  "Ppos": {
+   "tex": "\\mathbf P_{\\mathrm{pos}}",
+   "meaning": "learned position embedding, one row per token",
+   "units": "--"
+  },
+  "vh": {
+   "tex": "\\mathbf v,\\ \\mathbf v_\\sigma",
+   "meaning": "angle head and uncertainty head weights",
+   "units": "--"
+  },
+  "sl": {
+   "tex": "\\sigma_{\\mathrm{lo}},\\,\\sigma_{\\mathrm{hi}}",
+   "meaning": "range of $\\sigma_m$",
+   "units": "deg"
+  },
+  "thsn": {
+   "tex": "\\hat{\\boldsymbol\\theta}^{\\mathrm{SN}}",
+   "meaning": "SubspaceNet's own angles (block 5)",
+   "units": "deg"
+  },
+  "thmu": {
+   "tex": "\\hat{\\boldsymbol\\theta}^{\\mathrm{MU}}",
+   "meaning": "Hof's MUSIC angles on the same snapshots",
+   "units": "deg"
+  },
+  "thab": {
+   "tex": "\\boldsymbol\\theta^{a},\\,\\boldsymbol\\theta^{b}",
+   "meaning": "the refinement's result from each start",
+   "units": "deg"
+  },
+  "eps": {
+   "tex": "\\varepsilon(\\boldsymbol\\theta)",
+   "meaning": "share of the snapshot power the angles leave unexplained",
+   "units": "\\%"
+  }
+ }
+}

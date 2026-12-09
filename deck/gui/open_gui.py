@@ -1,15 +1,13 @@
-"""Open the DoA Verification Bench GUI in the browser.
+"""Open the DoA Explorer (deck/explorer, Task 63) in the browser.
 
     python deck/gui/open_gui.py [--port 8790]
 
-Rebuilds the page (build_gui.py) when doa_verify.html or its data is newer than the built page,
-starts the seed runner (seed_server.py) unless one already answers on the port, waits until it
-serves, then opens the browser. A runner this script started keeps running here: Ctrl+C stops it.
+Starts the seed runner (seed_server.py), which serves the explorer and runs its jobs, unless one already answers on
+the port, waits until it serves, then opens the browser. A runner this script started keeps running here: Ctrl+C
+stops it. The explorer needs no build step (its old page, doa_verify.html, is archived in deck/archive/doa_verify).
 """
 import argparse, json, socket, subprocess, sys, time, urllib.request, webbrowser
 from pathlib import Path
-
-import build_gui
 
 HERE = Path(__file__).resolve().parent
 PORT = 8790                 # seed_server.py's default port
@@ -45,21 +43,11 @@ def find_port(port):
     sys.exit(f"ports {port}-{port + MAX_PORT_TRIES} are all held by other programs: pass --port")
 
 
-def build_if_stale():
-    if not build_gui.DATA.exists():
-        sys.exit(f"no GUI data at {build_gui.DATA}: run python deck/export_gui_data.py first")
-    newest = max(build_gui.SRC.stat().st_mtime, build_gui.DATA.stat().st_mtime)
-    if not build_gui.OUT.exists() or build_gui.OUT.stat().st_mtime < newest:
-        print("rebuilding the GUI page (its source or data changed) ...", flush=True)
-        build_gui.main()
-
-
 def main():
-    ap = argparse.ArgumentParser(description="Open the DoA Verification Bench GUI.")
+    ap = argparse.ArgumentParser(description="Open the DoA Explorer.")
     ap.add_argument("--port", type=int, default=PORT)
     port = find_port(ap.parse_args().port)
     url = f"http://localhost:{port}/"
-    build_if_stale()
     if ping(port):
         print(f"seed runner already serving at {url}")
         webbrowser.open(url)
@@ -71,7 +59,7 @@ def main():
             sys.exit(f"seed runner exited (code {srv.returncode}) before serving")
         time.sleep(POLL_S)
     webbrowser.open(url)
-    print(f"GUI at {url}  -- Ctrl+C stops the seed runner", flush=True)
+    print(f"DoA Explorer at {url}  -- Ctrl+C stops the seed runner", flush=True)
     try:
         srv.wait()
     except KeyboardInterrupt:

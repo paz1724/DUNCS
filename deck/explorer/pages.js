@@ -1,0 +1,415 @@
+// The stage tabs: Flow (home), Scene, Estimator, Refinement, Score.
+"use strict";
+const Pages = {};
+const $ = (sel, root = document) => root.querySelector(sel);
+
+// ================================================================ Flow
+Pages.flow = {
+  build(sec) {
+    const R = App.reg, sc = R.scene, ch = R.chosen;
+    const box = (n, t, c, go) => `<div class="fbox" data-go="${go}" tabindex="0"><div class="n">${n}</div><div class="t">${t}</div><div class="c">${c}</div></div>`;
+    const arrow = lbl => `<div class="farrow"><div>${lbl}</div><div class="ln"></div></div>`;
+    sec.innerHTML = `
+    <div class="card"><h2>The processing chain</h2>
+      <div class="sub">Click a stage to open it. Each box shows what the deployed chain uses.</div>
+      <div class="flow">
+        ${box("1", "Scene", `${sc.N} antennas, ${sc.T} snapshots, 1 or 2 sources`, "scene")}
+        ${arrow(Tex.html("snapshots $\\mathbf X$") + "<br>" + Tex.html(`$${sc.N}\\times${sc.T}$ complex`))}
+        ${box("2", "Covariance", Tex.html("$\\hat{\\mathbf R}=\\tfrac1T\\mathbf X\\mathbf X^H$"), "scene")}
+        ${arrow(Tex.html(`$\\hat{\\mathbf R}$, $${sc.N}\\times${sc.N}$`))}
+        ${box("3", "Estimator", `${App.dot(ch)}${App.name(ch)} (chosen); ${Object.keys(R.algorithms).length} options`, "estimator")}
+        ${arrow("a spectrum, a joint fit's angles, or μ and σ (DoAFormers)")}
+        ${box("4", "Readout", "M peaks, or MAP within σ", "estimator")}
+        ${arrow(Tex.html("raw angles, $M$ values"))}
+        ${box("5", "Refinement", "each algorithm deploys its own: ML climb, two-start, prior or none", "refine")}
+        ${arrow(Tex.html("$\\hat{\\boldsymbol\\theta}$, up to $M$ angles"))}
+        ${box("6", "Score", `GOSPA (c = ${sc.gospa_c_deg}°), RMS, misses, CRLB`, "score")}
+      </div>
+    </div>
+    <div class="row">
+      <div class="card col"><h2>How to use it</h2><ul class="b">
+        <li><b>Understand:</b> open a stage; each algorithm has a <b>Blocks</b> tab.</li>
+        <li><b>Blocks:</b> click a block for its equations, plot and legend.</li>
+        <li><b>Run:</b> Estimator tab: pick an algorithm, its parameters, scenes; press Run.</li>
+        <li><b>See:</b> Monte Carlo plots; then one scene, step by step (<kbd>←</kbd> <kbd>→</kbd>).</li>
+        <li><b>Decide:</b> every run shows its difference to the chosen algorithm, paired on the same scenes.</li>
+      </ul></div>
+      <div class="card col"><h2>Algorithms on the bench</h2>
+        <div class="sub">GOSPA [deg] on two-source scenes: each cell's RMS over its ${sc.bench_n} scenes, averaged over
+          ${R.cells.filter(c => !c.startsWith("single|")).length} cells; bootstrap 95% CI; lower is better.</div>
+        <table class="t" id="flowcand"></table></div>
+    </div>`;
+    for (const b of sec.querySelectorAll(".fbox")) {
+      b.addEventListener("click", () => App.go(b.dataset.go));
+      b.addEventListener("keydown", e => { if (e.key === "Enter") App.go(b.dataset.go); });
+    }
+    const C = R.candidates;
+    const ks = Object.keys(C).sort((a, b) => C[a].pair[0] - C[b].pair[0]);
+    $("#flowcand", sec).innerHTML = `<tr><th>Algorithm</th><th class="num">pair GOSPA</th><th class="num">95% CI</th><th></th></tr>` +
+      ks.map(k => `<tr class="click ${k === ch ? "chosen" : ""}" data-k="${k}"><td>${App.dot(k)}${App.name(k)}
+        ${k === ch ? '<span class="tag chosen">chosen</span>' : ""}</td><td class="num">${App.fmt(C[k].pair[0])}</td>
+        <td class="num ci">${App.fmt(C[k].pair[1])} – ${App.fmt(C[k].pair[2])}</td>
+        <td><button class="btn small" data-blocks="${k}">Blocks</button></td></tr>`).join("");
+    for (const tr of sec.querySelectorAll("#flowcand tr[data-k]"))
+      tr.addEventListener("click", e => { if (!e.target.dataset.blocks) { Pages.estimator.pick(tr.dataset.k); App.go("estimator"); } });
+    for (const b of sec.querySelectorAll("[data-blocks]")) b.addEventListener("click", () => App.openAlg(b.dataset.blocks));
+  },
+};
+
+// ================================================================ Scene
+Pages.scene = {
+  build(sec) {
+    const R = App.reg, s = R.scene;
+    const scen = Object.entries(R.scenarios).map(([k, v]) => `<tr><td>${App.SCEN_LABEL[k]}</td><td class="num">${v.M}</td>
+      <td class="num">${v.gap === null ? "—" : `${v.gap}–${s.sep_max_deg}°`}</td><td class="num">${v.rho}</td>
+      <td>${v.imbalance ? `${s.power_imbalance[0]}–${s.power_imbalance[1]}` : "equal"}</td></tr>`).join("");
+    const cols = R.columns.map(c => `<tr><td>${c.name}</td><td>${c.dom === "synth" ? "synthetic" : "DataSim"}</td>
+      <td>${c.datasim ? "DataSim (echoes)" : "synthetic"}</td></tr>`).join("");
+    sec.innerHTML = `
+    <div class="row">
+      <div class="card col"><h2>What a scene is</h2><ul class="b">
+        <li><b>Array:</b> ${s.N} elements, the recorded manifold, ${s.carrier_mhz} MHz.</li>
+        <li><b>Snapshots:</b> T = ${s.T} per scene; ${Tex.html("$\\hat{\\mathbf R}=\\tfrac1T\\mathbf X\\mathbf X^H$")}.</li>
+        <li><b>SNR:</b> per element, drawn in ${s.snr_db[0]}–${s.snr_db[1]} dB per scene.</li>
+        <li><b>Sources:</b> inside ±65°; reported angles inside the ±${s.cone_deg}° cone.</li>
+        <li><b>Multipath:</b> the pair's waveforms correlated, ρ = ${s.rho_partial}, random path phase.</li>
+        <li><b>Reuse:</b> independent sources, the weaker at ${s.power_imbalance[0]}–${s.power_imbalance[1]} of the stronger.</li>
+        <li><b>DataSim:</b> ${s.datasim_nrefl[0]}–${s.datasim_nrefl[1]} echoes per source, within ±${s.datasim_spread_deg}°, ${100 * s.datasim_power_budget}% power.</li>
+        <li><b>Phase noise:</b> ${s.phase_noise_deg}° per element and snapshot.</li>
+        <li><b>Count:</b> every algorithm is told the true number of sources M.</li>
+      </ul></div>
+      <div class="card col"><h2>Scenarios</h2>
+        <table class="t"><tr><th>Scenario</th><th class="num">M</th><th class="num">separation</th><th class="num">ρ</th><th>power</th></tr>${scen}</table>
+        <h2 style="margin-top:14px">Train → test columns</h2>
+        <table class="t"><tr><th>Column</th><th>networks trained on</th><th>scenes</th></tr>${cols}</table>
+        <p class="small muted">A cell = scenario × column. The bench holds ${s.bench_n} scenes per cell; a run may take more.</p>
+      </div>
+    </div>
+    <div class="card"><h2>Look at one scene</h2>
+      <div class="bar"><label class="f">cell<select id="sc-cell">${R.cells.map(c => `<option value="${c}">${App.cellLabel(c)}</option>`).join("")}</select></label>
+        <label class="f">scene<input id="sc-i" type="number" min="1" max="${s.bench_n}" value="1" style="width:90px"></label>
+        <button class="btn" id="sc-go">Show</button><span class="small muted" id="sc-note"></span></div>
+      <div class="row"><div class="col"><div id="sc-scene" class="plot"></div></div><div class="col"><div id="sc-eig" class="plot"></div></div></div>
+    </div>`;
+    $("#sc-cell", sec).value = "multipath15|Synth→Sim";
+    $("#sc-go", sec).addEventListener("click", () => this.show());
+  },
+  shown() { if (!this._drawn) { this._drawn = true; this.show(); } },   // the tab opens with a scene drawn
+  async show() {
+    const cell = $("#sc-cell").value, i = +$("#sc-i").value;
+    $("#sc-note").textContent = "loading …";
+    Plotly.purge($("#sc-scene")); Plotly.purge($("#sc-eig"));         // no stale scene under the new label
+    try {
+      const id = await App.startRun({ alg: App.reg.chosen, cells: [cell], first: 1, n: App.reg.scene.bench_n },
+                                    { activate: false, baselines: false, hidden: true });
+      const it = await App.api("item", { id, cell, i });
+      Dbg.plotScene($("#sc-scene"), it);
+      Dbg.plotEig($("#sc-eig"), it);
+      $("#sc-note").textContent = `SNR ${App.fmt(it.snr, 1)} dB; truth ${it.gt.map(v => App.fmt(v, 1) + "°").join(", ")}` +
+        (it.scene.coherence !== null ? `; waveform coherence |ρ| = ${it.scene.coherence}` : "");
+    } catch (e) { App.toast(e.message); $("#sc-note").textContent = ""; }
+  },
+};
+
+// ================================================================ Estimator
+Pages.estimator = {
+  form: null,
+  build(sec) {
+    sec.innerHTML = `
+    <div class="card"><h2>Candidates</h2>
+      <div class="sub">Each algorithm as deployed, on the full bench (${App.reg.scene.bench_n} scenes per cell). Click a row to set it up below.</div>
+      <div class="sub">One source: every deployed chain ends with the ML fit, an ML refine or an ML-weighted MAP, so that column
+        nearly agrees by design. Pairs separate the algorithms.</div>
+      <table class="t" id="cand"></table></div>
+    <div class="card"><h2>Run</h2><div class="sub">Change one algorithm's parameters and last stage; every other stage stays deployed.</div>
+      <div id="setup"></div></div>
+    <div class="card"><h2>Runs</h2><div class="sub">Show one; tick up to 4 to compare on the same plots.</div><div id="runs" class="runs"></div></div>
+    <div class="card"><h2>Monte Carlo</h2><div id="mc"></div></div>
+    <div class="card"><h2>One scene, step by step</h2><div id="dbg"></div></div>`;
+    this.cand();
+    this.form = { alg: App.reg.chosen, params: {}, refine: null, refine_params: {}, cells: ["multipath15|Synth→Synth"],
+                  first: 1, n: App.reg.defaults.n, snr: null, rho: null };
+    this.setup();
+    Mc.build($("#mc", sec));
+    Dbg.build($("#dbg", sec));
+    App.on(() => { this.runsList(); Mc.render(); Dbg.render(); });
+  },
+  shown() { this.runsList(); Mc.render(); Dbg.render(); },
+  pick(k) { this.form.alg = k; this.form.params = {}; this.form.refine = null; this.form.refine_params = {}; this.setup(); },
+  cand() {
+    const R = App.reg, C = R.candidates, n = Object.keys(C).length;
+    const ks = Object.keys(C).sort((a, b) => C[a].pair[0] - C[b].pair[0]);
+    const tm = k => { const t = R.algorithms[k].s_per_scene; return t ? App.fmt(t.pair, 3) : "—"; };
+    $("#cand").innerHTML = `<tr><th>Algorithm</th><th>kind</th><th class="num">pair GOSPA [95% CI]</th><th class="num">one source</th>
+      <th class="num" title="cells (of 15) where it beats / trails another algorithm, by the paired bootstrap; ${n - 1} rivals">cells won / lost</th>
+      <th class="num">s / scene</th><th>why it is here</th><th></th></tr>` +
+      ks.map(k => { const c = C[k], a = R.algorithms[k];
+        return `<tr class="click ${a.chosen ? "chosen" : ""}" data-k="${k}"><td>${App.dot(k)}<b>${a.name}</b> ${a.chosen ? '<span class="tag chosen">chosen</span>' : ""}</td>
+          <td>${a.kind}</td><td class="num">${App.fmt(c.pair[0])} <span class="muted">[${App.fmt(c.pair[1])}, ${App.fmt(c.pair[2])}]</span></td>
+          <td class="num">${App.fmt(c.single[0])}</td><td class="num">${c.won} / ${c.lost}</td><td class="num">${tm(k)}</td>
+          <td class="small">${Tex.esc(a.why)}</td><td><button class="btn small" data-blocks="${k}">Blocks</button></td></tr>`; }).join("");
+    for (const tr of document.querySelectorAll("#cand tr[data-k]"))
+      tr.addEventListener("click", e => { if (!e.target.dataset.blocks) this.pick(tr.dataset.k); });
+    for (const b of document.querySelectorAll("#cand [data-blocks]")) b.addEventListener("click", () => App.openAlg(b.dataset.blocks));
+  },
+  input(p, val, onchange, trained) {
+    const id = "p-" + p.name, changed = p.apply === "net" ? val !== null && val !== undefined && val !== "" : val !== p.default;
+    let ctl;
+    const defTxt = p.apply === "net" ? `trained: ${Object.entries(trained || {}).map(([d, v]) => `${d === "synth" ? "Synth" : "Sim"} ${v}`).join(" / ")}`
+                                     : `default ${p.default}`;
+    if (p.type === "bool") ctl = `<select id="${id}" class="${changed ? "changed" : ""}"><option value="true">on</option><option value="false">off</option></select>`;
+    else if (p.type === "choice") ctl = `<select id="${id}" class="${changed ? "changed" : ""}">${p.choices.map(c => `<option>${c}</option>`).join("")}</select>`;
+    else ctl = `<input id="${id}" class="${changed ? "changed" : ""}" type="text" inputmode="decimal" placeholder="${p.apply === "net" ? "trained" : p.default}" value="${val === null || val === undefined ? "" : val}">`;
+    const lab = App.el("label", { class: "f", title: `${p.help}\ncode: ${p.where}` }, `${Tex.esc(p.label)}${ctl}<span class="def">${Tex.esc(defTxt)}</span>`);
+    const c = lab.querySelector("select, input");
+    if (p.type === "bool") c.value = String(val);
+    if (p.type === "choice") c.value = val;
+    c.addEventListener("change", () => {
+      let v = c.value;
+      if (p.type === "bool") v = v === "true";
+      else if (p.type !== "choice") v = v.trim() === "" ? (p.apply === "net" ? null : p.default) : (p.type === "int" ? parseInt(v) : (v === "inf" ? "inf" : parseFloat(v)));
+      onchange(v);
+    });
+    return lab;
+  },
+  setup() {
+    const f = this.form, R = App.reg, a = R.algorithms[f.alg];
+    if (!f.refine) f.refine = a.refine;
+    const host = $("#setup");
+    host.innerHTML = "";
+    const top = App.el("div", { class: "bar" });
+    const algSel = App.el("label", { class: "f" }, `algorithm<select id="s-alg">${Object.entries(R.algorithms).map(([k, x]) =>
+      `<option value="${k}">${x.name}${x.chosen ? " (chosen)" : ""}</option>`).join("")}</select>`);
+    algSel.querySelector("select").value = f.alg;
+    algSel.querySelector("select").addEventListener("change", e => this.pick(e.target.value));
+    const rfSel = App.el("label", { class: "f", title: "the last stage" }, `refinement<select id="s-rf">${a.refines.map(k =>
+      `<option value="${k}">${R.refines[k].label}${k === a.refine ? " (deployed)" : ""}</option>`).join("")}</select>`);
+    rfSel.querySelector("select").value = f.refine;
+    rfSel.querySelector("select").addEventListener("change", e => { f.refine = e.target.value; f.refine_params = {}; this.setup(); });
+    if (f.refine !== a.refine) rfSel.querySelector("select").classList.add("changed");
+    top.append(algSel, rfSel,
+      App.el("button", { class: "btn small", on: { click: () => App.openAlg(f.alg) } }, "Blocks of this algorithm"),
+      App.el("button", { class: "btn small", on: { click: () => { f.params = {}; f.refine = a.refine; f.refine_params = {}; this.setup(); } } }, "Reset to deployed"));
+    host.appendChild(top);
+    host.appendChild(App.el("p", { class: "small muted" }, `${Tex.esc(a.why)}. Refinement: ${Tex.esc(R.refines[f.refine].help)}.`));
+    const specs = a.params.map(p => [p, "params"]).concat(R.refines[f.refine].params.map(p => [p, "refine_params"]));
+    const main = App.el("div", { class: "grid" }), adv = App.el("div", { class: "grid" });
+    for (const [p, where] of specs) {
+      const cur = f[where][p.name] !== undefined ? f[where][p.name] : (p.apply === "net" ? null : p.default);
+      (p.main ? main : adv).appendChild(this.input(p, cur, v => { f[where][p.name] = v; this.setup(); }, p.trained && p.trained[R.columns[0].dom] ?
+        Object.fromEntries(Object.entries(p.trained).map(([d, t]) => [d, t[f.alg]])) : null));
+    }
+    if (!specs.length) host.appendChild(App.el("p", { class: "small muted" }, "No tunable parameters: the algorithm is fixed by its definition or its training."));
+    if (main.children.length) host.appendChild(main);
+    if (adv.children.length) {
+      const d = App.el("details", { class: "adv" }, `<summary>Advanced (${adv.children.length})</summary>`);
+      d.appendChild(adv); host.appendChild(d);
+    }
+    // scenes
+    const sc = App.el("div", {}, `<h3 style="font-size:13px;margin:12px 0 4px">Scenes</h3>`);
+    const grid = App.el("div", { class: "cells" });
+    grid.innerHTML = `<div class="h">scenario \\ column</div>` + R.columns.map(c => `<div class="h">${c.name}</div>`).join("");
+    for (const s of Object.keys(R.scenarios)) {
+      grid.appendChild(App.el("div", {}, App.SCEN_LABEL[s]));
+      for (const c of R.columns) {
+        const cell = `${s}|${c.name}`;
+        const lab = App.el("label", {}, `<input type="checkbox" ${f.cells.includes(cell) ? "checked" : ""}> `);
+        lab.querySelector("input").addEventListener("change", e => {
+          f.cells = e.target.checked ? [...f.cells, cell] : f.cells.filter(x => x !== cell);
+          f.cells = R.cells.filter(x => f.cells.includes(x)); this.estimate(); });
+        grid.appendChild(lab);
+      }
+    }
+    sc.appendChild(grid);
+    const quick = App.el("div", { class: "bar" });
+    const setCells = fn => { f.cells = R.cells.filter(fn); this.setup(); };
+    quick.append(App.el("button", { class: "btn small", on: { click: () => setCells(() => true) } }, `all ${App.reg.cells.length} cells`),
+                 App.el("button", { class: "btn small", on: { click: () => setCells(App.isPair) } }, "all pair cells"),
+                 App.el("button", { class: "btn small", on: { click: () => setCells(c => c.endsWith("Synth→Synth")) } }, "Synth→Synth column"));
+    sc.appendChild(quick);
+    const opt = App.el("div", { class: "grid", style: "margin-top:8px" });
+    const num = (label, key, ph, title, parse) => {
+      const l = App.el("label", { class: "f", title }, `${label}<input type="text" placeholder="${ph}" value="${f[key] === null || f[key] === undefined ? "" : f[key]}">`);
+      l.querySelector("input").addEventListener("change", e => { f[key] = parse(e.target.value.trim()); this.estimate(); });
+      return l;
+    };
+    opt.append(num("first scene", "first", "1", "scenes past the bench's 400 are fresh ones", v => v ? parseInt(v) : 1),
+               num("scenes per cell", "n", String(R.defaults.n), `1..${R.defaults.max_n}`, v => v ? parseInt(v) : R.defaults.n));
+    const snr = App.el("label", { class: "f", title: "blank: the generator's own range" }, `SNR range [dB]<input type="text" placeholder="${R.scene.snr_db.join("–")} (generator)" value="${f.snr ? f.snr.join("-") : ""}">`);
+    snr.querySelector("input").addEventListener("change", e => { const m = e.target.value.match(/(-?[\d.]+)\s*[-–,]\s*(-?[\d.]+)/);
+      f.snr = m ? [parseFloat(m[1]), parseFloat(m[2])] : null; this.estimate(); });
+    const rho = App.el("label", { class: "f", title: "blank: the cell's own coherence (0 for reuse, 0.9 for multipath)" }, `pair coherence ρ<input type="text" placeholder="cell's own" value="${f.rho === null ? "" : f.rho}">`);
+    rho.querySelector("input").addEventListener("change", e => { f.rho = e.target.value.trim() === "" ? null : parseFloat(e.target.value); this.estimate(); });
+    opt.append(snr, rho);
+    sc.appendChild(opt);
+    host.appendChild(sc);
+    const bar = App.el("div", { class: "bar" });
+    bar.append(App.el("button", { class: "btn primary", id: "s-run", on: { click: () => this.run() } }, "Run"),
+               App.el("span", { id: "s-est", class: "small muted" }));
+    host.appendChild(bar);
+    this.estimate();
+  },
+  estimate() {
+    const f = this.form, R = App.reg, t = R.algorithms[f.alg].s_per_scene, el = $("#s-est");
+    if (!el) return;
+    if (!f.cells.length) { el.textContent = "pick at least one cell"; return; }
+    const dep = App.isDeployed({ ...f, params: this.full("params"), refine_params: this.full("refine_params"), refine: f.refine });
+    if (dep && !f.snr && f.rho === null && f.first + f.n - 1 <= R.scene.bench_n) {
+      el.textContent = "the deployed setting on the bench's own scenes: opens at once from the stored bench"; return;
+    }
+    const sec = f.cells.reduce((s, c) => s + f.n * (t ? (App.isPair(c) ? t.pair : t.single) : 0.05), 0);
+    el.textContent = `${f.cells.length * f.n} scenes; about ${sec < 90 ? Math.ceil(sec) + " s" : Math.ceil(sec / 60) + " min"}` +
+      (t ? "" : " (not timed yet)") + "; Run also starts the chosen algorithm's deployed run on the same scenes, for the paired comparison";
+  },
+  full(where) {
+    const f = this.form, a = App.reg.algorithms[f.alg];
+    const specs = where === "params" ? a.params : App.reg.refines[f.refine || a.refine].params;
+    return Object.fromEntries(specs.map(p => [p.name, f[where][p.name] !== undefined ? f[where][p.name] : (p.apply === "net" ? null : p.default)]));
+  },
+  async run() {
+    const f = this.form;
+    if (!f.cells.length) return App.toast("pick at least one cell");
+    try {
+      await App.startRun({ alg: f.alg, params: this.full("params"), refine: f.refine, refine_params: this.full("refine_params"),
+                           cells: f.cells, first: f.first, n: f.n, snr: f.snr, rho: f.rho });
+      App.st.cell = null; App.st.i = null; App.saveHash();
+    } catch (e) { App.toast(e.message); }
+  },
+  cellsText(cells) {                 // the cells of a run, briefly
+    const all = App.reg.cells, pairs = all.filter(App.isPair);
+    if (cells.length === all.length) return `all ${all.length} cells`;
+    if (cells.length === pairs.length && cells.every(App.isPair)) return `all ${pairs.length} pair cells`;
+    return cells.length <= 3 ? cells.map(App.cellLabel).join("; ") : `${cells.length} cells (hover for the list)`;
+  },
+  runsList() {
+    const host = $("#runs");
+    if (!host) return;
+    const ids = Object.keys(App.runs).filter(id => (App.runs[id].setup || App.runs[id].state) &&
+                                                   (!App.hidden.has(id) || id === App.st.run || App.st.cmp.includes(id)));
+    const col = App.runColors();
+    if (!ids.length) { host.innerHTML = `<p class="small muted">No runs yet. Set one up above and press Run.</p>`; return; }
+    const lab = id => App.runs[id].setup ? App.runLabel(App.runs[id]) : id;
+    ids.sort((a, b) => (b === App.st.run) - (a === App.st.run) || App.st.cmp.includes(b) - App.st.cmp.includes(a) || lab(a).localeCompare(lab(b)));
+    const pairMean = id => { const s = App.runs[id].result ? App.runs[id].result.cells : App.runs[id].summary;
+      if (!s) return "—"; const v = Object.entries(s).filter(([c]) => App.isPair(c)).map(([, x]) => x.gospa);
+      return v.length ? App.fmt(v.reduce((p, q) => p + q, 0) / v.length) : "—"; };
+    host.innerHTML = `<table class="t"><tr><th>show</th><th>compare</th><th>run</th><th class="num">cells × scenes</th><th>status</th>
+      <th class="num">pair mean GOSPA</th><th></th></tr>${ids.map(id => { const r = App.runs[id], st = r.state || {}, s = r.setup;
+        const pct = st.total ? Math.round(100 * st.done / st.total) : 0;
+        return `<tr><td><input type="radio" name="showrun" data-show="${id}" ${id === App.st.run ? "checked" : ""}>${id === App.st.run && App.st.cmp.length ? App.cdot(col[id]) : ""}</td>
+          <td><input type="checkbox" data-cmp="${id}" ${App.st.cmp.includes(id) ? "checked" : ""}>
+            ${App.st.cmp.includes(id) ? App.cdot(col[id] || App.slot(id)) : ""}</td>
+          <td>${s ? App.dot(s.alg) : ""}${Tex.esc(lab(id))}${s ? `<div class="small muted" title="${Tex.esc(s.cells.map(App.cellLabel).join("; "))}">${Tex.esc(Pages.estimator.cellsText(s.cells))}</div>` : ""}</td>
+          <td class="num">${s ? `${s.cells.length} × ${s.n}${s.first > 1 ? ` from #${s.first}` : ""}` : ""}</td>
+          <td>${st.status === "running" || st.status === "queued" ? `<div class="progress"><div style="width:${pct}%"></div></div>
+             <button class="btn small" data-stop="${id}">Stop</button>` : Tex.esc(st.status || "")}</td>
+          <td class="num">${pairMean(id)}</td>
+          <td><button class="btn small x" data-hide="${id}" title="remove from this list (the run stays cached)">×</button></td></tr>`; }).join("")}</table>`;
+    for (const r of host.querySelectorAll("[data-show]")) r.addEventListener("change", async () => {
+      App.st.run = r.dataset.show; App.st.cell = null; App.st.i = null; App.saveHash(); await App.result(App.st.run); App.emit(); });
+    for (const c of host.querySelectorAll("[data-cmp]")) c.addEventListener("change", async () => {
+      const id = c.dataset.cmp;
+      if (c.checked) { if (App.st.cmp.length >= 4) { c.checked = false; return App.toast("compare at most 4 runs"); }
+                       App.st.cmp.push(id); App.slot(id); await App.result(id); }
+      else { App.st.cmp = App.st.cmp.filter(x => x !== id); delete App.slotOf[id]; }
+      App.saveHash(); App.emit(); });
+    for (const b of host.querySelectorAll("[data-stop]")) b.addEventListener("click", () => App.api("stop", { id: b.dataset.stop }).catch(e => App.toast(e.message)));
+    for (const b of host.querySelectorAll("[data-hide]")) b.addEventListener("click", () => App.hide(b.dataset.hide));
+  },
+};
+
+// ================================================================ Refinement
+Pages.refine = {
+  build(sec) {
+    const R = App.reg;
+    const users = k => Object.entries(R.algorithms).filter(([, a]) => a.refine === k).map(([x]) => App.dot(x) + App.name(x)).join(", ") || "—";
+    const allowed = k => Object.entries(R.algorithms).filter(([, a]) => a.refines.includes(k)).length;
+    sec.innerHTML = `
+    <div class="row">
+      <div class="card col"><h2>What the refinement does</h2><ul class="b">
+        <li>A spectral readout often finds one lobe for a close pair.</li>
+        <li>The ML fit is told M; each angle climbs its own lobe.</li>
+        <li>A missing source is added where the fit improves most.</li>
+        <li>A pair angle left on the ±70° edge is reported as a miss.</li>
+      </ul><button class="btn" id="rf-blocks">Blocks of the ML refinement</button></div>
+      <div class="card col"><h2>Options</h2><table class="t"><tr><th>Option</th><th>what it does</th><th>deployed by</th><th class="num">allowed for</th></tr>
+        ${Object.entries(R.refines).map(([k, r]) => `<tr><td><b>${r.label}</b></td><td class="small">${Tex.esc(r.help)}</td>
+          <td class="small">${users(k)}</td><td class="num">${allowed(k)}</td></tr>`).join("")}</table></div>
+    </div>
+    <div class="card"><h2>Compare the refinement options of one algorithm</h2>
+      <div class="sub">Runs every option on the same scenes; each is judged against the deployed one, paired.</div>
+      <div class="bar">
+        <label class="f">algorithm<select id="rf-alg">${Object.entries(R.algorithms).filter(([, a]) => a.refines.length > 1)
+          .map(([k, a]) => `<option value="${k}">${a.name}</option>`).join("")}</select></label>
+        <label class="f">cell<select id="rf-cell">${R.cells.map(c => `<option value="${c}">${App.cellLabel(c)}</option>`).join("")}</select></label>
+        <label class="f">scenes<input id="rf-n" type="text" value="${R.scene.bench_n}" style="width:80px"></label>
+        <button class="btn primary" id="rf-go">Run every option</button><span class="small muted" id="rf-note"></span></div>
+      <div class="row"><div class="col" id="rf-table"></div><div class="col"><div id="rf-plot" class="plot"></div></div></div>
+    </div>`;
+    $("#rf-alg", sec).value = "music";
+    $("#rf-cell", sec).value = "multipath15|Synth→Synth";
+    $("#rf-blocks", sec).addEventListener("click", () => App.openAlg("ref"));
+    $("#rf-go", sec).addEventListener("click", () => this.go());
+  },
+  async go() {
+    const alg = $("#rf-alg").value, cell = $("#rf-cell").value, n = parseInt($("#rf-n").value) || App.reg.scene.bench_n;
+    const a = App.reg.algorithms[alg];
+    $("#rf-note").textContent = "running …";
+    try {
+      const ids = {};
+      for (const rf of a.refines) ids[rf] = await App.startRun({ alg, refine: rf, cells: [cell], first: 1, n }, { activate: false, baselines: false });
+      const wait = async id => { while (!(App.runs[id].state && ["done", "error", "stopped"].includes(App.runs[id].state.status)))
+                                   await new Promise(r => setTimeout(r, App.POLL_MS)); return App.result(id); };
+      const res = {};
+      for (const [rf, id] of Object.entries(ids)) res[rf] = await wait(id);
+      const base = ids[a.refine];
+      const rows = [];
+      for (const [rf, id] of Object.entries(ids)) {
+        const s = res[rf] && res[rf].cells[cell];
+        const d = rf === a.refine ? null : (await App.api("compare", { a: id, b: base }))[cell];
+        rows.push(`<tr ${rf === a.refine ? 'class="chosen"' : ""}><td><b>${App.reg.refines[rf].label}</b>${rf === a.refine ? ' <span class="tag chosen">deployed</span>' : ""}</td>
+          <td class="num">${s ? `${App.fmt(s.gospa)} <span class="muted">[${App.fmt(s.gospa_lo)}, ${App.fmt(s.gospa_hi)}]</span>` : "—"}</td>
+          <td class="num">${s ? App.fmt(s.md_pct, 1) : "—"}</td>
+          <td class="num">${d ? `${d.diff > 0 ? "+" : ""}${App.fmt(d.diff)} <span class="muted">[${App.fmt(d.lo)}, ${App.fmt(d.hi)}]</span> <span class="tag ${d.verdict}">${d.verdict}</span>` : "—"}</td></tr>`);
+      }
+      $("#rf-table").innerHTML = `<table class="t"><tr><th>refinement</th><th class="num">GOSPA [95% CI]</th><th class="num">MD %</th>
+        <th class="num">vs deployed, paired</th></tr>${rows.join("")}</table>
+        <p class="small muted">${App.cellLabel(cell)}, scenes 1–${n}. "beats": its whole 95% interval of the difference is below 0.</p>`;
+      Mc.snrPlot($("#rf-plot"), Object.entries(ids).map(([rf, id], j) => ({ id, res: res[rf], color: App.SLOT[j % 4], name: App.reg.refines[rf].label,
+                                                                              alg, deployed: rf === a.refine })), [cell]);
+      $("#rf-note").textContent = "";
+    } catch (e) { App.toast(e.message); $("#rf-note").textContent = ""; }
+  },
+};
+
+// ================================================================ Score
+Pages.score = {
+  build(sec) {
+    const s = App.reg.scene, c = s.gospa_c_deg, p = s.gospa_p;
+    const eq = t => `<div class="eq" style="font-size:16px;margin:8px 0">${Tex.html("$\\displaystyle " + t + "$", true)}</div>`;
+    sec.innerHTML = `
+    <div class="row">
+      <div class="card col"><h2>GOSPA: the ranking metric</h2>
+        ${eq(`\\mathrm{GOSPA}=\\Big(\\min_{\\pi}\\sum_{(i,j)\\in\\pi}\\min(|\\hat\\theta_j-\\theta_i|,c)^{${p}}+\\tfrac{c^{${p}}}{2}\\,\\big|\\,|\\hat{\\boldsymbol\\theta}|-|\\boldsymbol\\theta|\\,\\big|\\Big)^{1/${p}}`)}
+        <ul class="b"><li>${Tex.html(`$c=${c}^\\circ$`)}: an error beyond it costs the same as a miss.</li>
+          <li>${Tex.html("$\\pi$")}: the best one-to-one assignment of estimates to truths.</li>
+          <li>A missing estimate costs ${Tex.html(`$c^{${p}}/2$`)}; it cannot be hidden.</li>
+          <li>Per cell: the RMS of the per-scene GOSPA, with a bootstrap 95% CI.</li>
+          <li>"beats": the paired difference's whole 95% interval lies below 0.</li></ul></div>
+      <div class="card col"><h2>Detections, RMS and misses</h2>
+        ${eq(`\\text{detected}\\iff |\\hat\\theta_{\\pi(i)}-\\theta_i|\\le\\min\\!\\big(${c}^\\circ,\\ \\tfrac12\\min_{k\\ne l}|\\theta_k-\\theta_l|\\big)\\quad(\\text{one source: }${c}^\\circ)`)}
+        <ul class="b"><li><b>Matching:</b> one-to-one (Hungarian), cost capped at ${c}°: one estimate serves one source.</li>
+          <li>Half the separation: one estimate cannot detect both sources.</li>
+          <li>A source left without an estimate is a miss; its error is recorded as 180°.</li>
+          <li><b>RMS:</b> over the detected sources only; read it with MD.</li>
+          <li><b>MD %:</b> share of the true sources not detected.</li>
+          <li><b>Errors in the CDF:</b> every source, a miss clipped at 90°.</li></ul></div>
+    </div>
+    <div class="card"><h2>The Cramér–Rao bound</h2>
+      ${eq("\\mathbf F=\\frac{2T}{\\sigma^2}\\,\\mathrm{Re}\\big[(\\mathbf D^H\\mathbf P_{\\mathbf A}^{\\perp}\\mathbf D)\\odot\\hat{\\mathbf P}_s^{T}\\big],\\qquad \\mathrm{CRB}(\\theta_m)=\\tfrac{180}{\\pi}\\sqrt{[\\mathbf F^{-1}]_{mm}}\\ [^\\circ]")}
+      <ul class="b"><li>Deterministic (Stoica–Nehorai) bound for this scene's own waveforms.</li>
+        <li>Per scene: the RMS over sources; per cell: the RMS over scenes.</li>
+        <li>On GOSPA's scale it is multiplied by ${Tex.html("$\\sqrt{M}$")}: GOSPA adds the sources.</li>
+        <li>It holds for unbiased estimators; a learned prior can sit below it.</li></ul></div>`;
+  },
+};

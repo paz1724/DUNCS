@@ -42,7 +42,7 @@ EIG_GRID = 400                                                 # thresholds trie
 CRIT_STEP_DEG = 0.25                                           # the 2-D ML criterion's plotting grid
 CRIT_PAD_DEG = 8.0                                             # its window beyond the truths and estimates
 SPEC_STEP_DEG = 0.1                                            # the beamscan's plotting grid
-# GUI colours (deck/gui/doa_verify.html METHOD_COLOR) and MATLAB-style markers: filled = the deployed row
+# GUI colours (deck/archive/doa_verify/doa_verify.html METHOD_COLOR) and MATLAB-style markers: filled = the deployed row
 STY = {"DoAFormer": ("#51A0AD", "o", False, "DoAFormer (= bench '+ ML refine' on pairs)"),
        "local refine, no guard": ("#8A2E5D", "^", False, "DoAFormer + local refine, 60° guard OFF"),
        "count refine": ("#3D5A98", "s", False, "DoAFormer + count-aware joint-ML refine"),

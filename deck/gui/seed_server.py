@@ -20,7 +20,6 @@ import torch
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-PAGE = HERE / "doa_verify_inline.html"
 TRACES = ROOT / "data/simulations/results/eval_150_traces.npz"
 VERIFY_OUT = ROOT / "data/simulations/results/seed_verify.json"
 LOCK_DIR = ROOT / "data/simulations"   # one runner lock per port; a fixed place, whatever TEMP says
@@ -1010,8 +1009,9 @@ class Handler(BaseHTTPRequestHandler):
                 with RUN_LOCK:
                     res = run_ingredients(q["scen"], q["col"], int(q["i"]), draws)
                 self._send(200, json.dumps(res))
-            elif u.path in ("/", "/index.html"):
-                self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            elif XAPI.handles(u.path):             # the DoA Explorer: its page, files and runs (Task 63)
+                q = {k: v[0] for k, v in parse_qs(u.query).items()}
+                self._send(*XAPI.get(u.path, q))
             else:
                 self._send(404, json.dumps({"error": "not found"}))
         except Exception as ex:                                  # report it to the page, keep serving
@@ -1034,6 +1034,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 RUN_LOCK = threading.Lock()       # one rerun at a time: the models and the GPU are shared by every connection
+# The DoA Explorer (Task 63, 2026-12-09) runs in this process: one GPU context, the models already loaded, and this
+# lock around every scene it computes, so its runs and the seed endpoints never overlap on the GPU.
+import deck.explorer.engine as XE
+import deck.explorer.api as XAPI
+XE.init(RUN_LOCK, joint_profile=joint_profile)
 
 
 class Server(ThreadingHTTPServer):        # a thread per connection, so an idle one blocks no other

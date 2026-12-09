@@ -1,16 +1,14 @@
 @echo off
-REM Rebuild the DoA Verification Bench from the current benchmark results.
-REM Run this after deck/eval_150.py produces a new eval_150_traces.npz.
-REM No server, no hosting: it writes a plain HTML file you open by double-click.
+REM Refresh the GUI data after deck/eval_150.py produces a new eval_150_traces.npz.
+REM The DoA Explorer (deck/explorer, Task 63) reads the bench through its runner, so it needs no build;
+REM this step only repacks the JSON that deck/check_hard_seed.py and deck/ml_refine_hard_seed.py read.
+REM Also re-export the algorithm blocks when deck/build_algo_deck.py changed: python deck\explorer\export_blocks.py
+REM (the system Python: the deck builder imports python-pptx, which .venv does not have)
 cd /d "%~dp0..\.."
-echo [1/2] packing traces + table + CRLB into JSON...
+echo packing traces + table + CRLB into JSON...
 ".venv\Scripts\python.exe" deck\export_gui_data.py || goto :err
-echo [2/2] inlining the data into the page...
-python deck\gui\build_gui.py || goto :err
 echo.
-echo Done. Open:
-echo   G:\My Drive\DOA_AI\DoA_Verification_Bench.html
-echo   %CD%\deck\gui\doa_verify_inline.html
+echo Done. Open the explorer with: python deck\gui\open_gui.py
 exit /b 0
 :err
 echo.

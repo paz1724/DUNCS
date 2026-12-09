@@ -46,7 +46,7 @@ RAW = {"MUSIC (classical)": "MUSIC (Hof raw)", "MFOCUSS": "MFOCUSS (Hof raw)", "
 shown = lambda m: LAB.get(m, m)
 g4 = lambda s, c, m, cells=CELLS: cells[f"{s}|{c}|{m}"][4]          # GOSPA [deg]
 
-# Colours and markers: the GUI's (deck/gui/doa_verify.html METHOD_COLOR / METHOD_MARKER), matplotlib shapes
+# Colours and markers: the GUI's (deck/archive/doa_verify/doa_verify.html METHOD_COLOR / METHOD_MARKER; the explorer's engine.ALGOS), matplotlib shapes
 STYLE = {"ML (beamscan)": ("#0F6E5C", "o", True), "ML-2D (joint)": ("#B4531A", "x", False),
          "MUSIC (classical)": ("#8A2E5D", "s", True), "MUSIC (Hof raw)": ("#4E7A29", "s", False),
          "MFOCUSS": ("#14201E", "D", True), "MFOCUSS (Hof raw)": ("#2E7D8C", "D", False),

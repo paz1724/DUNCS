@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DoA Explorer</title>
+<!-- DoA Explorer (Task 63, 2026-12-09): understand the flow, know every algorithm's options, run them, decide.
+     Served by deck/gui/seed_server.py (python deck/gui/open_gui.py). Offline: KaTeX and Plotly are in vendor/. -->
+<script>   // a script error shows in the title, where the headless self-test (--dump-dom) reads it
+window.addEventListener("error", e => { document.title = "JSERROR " + e.message + " @" + (e.filename || "").split("/").pop() + ":" + e.lineno; });
+window.addEventListener("unhandledrejection", e => { document.title = "JSERROR " + (e.reason && e.reason.message || e.reason); });
+</script>
+<link rel="stylesheet" href="/x/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="/x/style.css">
+<script src="/x/vendor/katex/katex.min.js"></script>
+<script src="/x/vendor/plotly.min.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">DoA Explorer</div>
+  <nav id="tabs" role="tablist"></nav>
+  <div id="status" aria-live="polite"></div>
+</header>
+<main id="main"></main>
+<div id="toast" role="alert"></div>
+<script src="/x/tex.js"></script>
+<script src="/x/app.js"></script>
+<script src="/x/mc.js"></script>
+<script src="/x/dbg.js"></script>
+<script src="/x/alg.js"></script>
+<script src="/x/pages.js"></script>
+<script>App.start();</script>
+</body>
+</html>

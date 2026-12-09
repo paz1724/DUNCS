@@ -58,7 +58,8 @@ data/simulations/
 # about 1.8 MB of churn per rebuild if tracked. The editable source doa_verify.html stays
 # tracked; these two do not. Rebuild them with deck/gui/rebuild_gui.cmd.
 deck/gui/doa_verify_data.json
-deck/gui/doa_verify_inline.html
+# the old page's inline build, archived with it (Task 63)
+deck/archive/doa_verify/doa_verify_inline.html
 
 # Model checkpoints and trace archives, wherever they land
 *.pt
