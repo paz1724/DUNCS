@@ -5,7 +5,7 @@ that SAME code -- eval_150.cell_scenes() rebuilds the scene, eval_150.estimate()
 and returns each method's power-vs-angle spectrum beside its estimate and error. A number in the
 bench can then be traced to the spectrum it was read from, and checked against the stored trace.
 
-    python deck/gui/seed_server.py            serve the bench and /api/seed on http://localhost:8765
+    python deck/gui/seed_server.py            serve the bench and /api/seed on http://localhost:8790
                                               (on the GPU; it restarts itself if a GPU reset kills it)
                                               also /api/refine (one seed's ML refinements) and /api/ingredients
                                               (what makes a seed hard: one ingredient redrawn many times)
@@ -24,7 +24,7 @@ PAGE = HERE / "doa_verify_inline.html"
 TRACES = ROOT / "data/simulations/results/eval_150_traces.npz"
 VERIFY_OUT = ROOT / "data/simulations/results/seed_verify.json"
 LOCK_DIR = ROOT / "data/simulations"   # one runner lock per port; a fixed place, whatever TEMP says
-PORT = 8765
+PORT = 8790                       # this GUI's own port (2026-12-09): 8765 is the Hof Classifiers GUI's, 8766 Hof DTOA's
 SERVING = "seed runner on"        # a child prints this once it serves; the supervisor watches for it
 DISPLAY_GRID_DEG = np.round(np.arange(-90.0, 90.0 + 1e-9, 0.1), 1)   # one x axis for every spectrum
 DB_FLOOR = -40.0                  # spectra are clipped here [dB re. the spectrum's maximum]

@@ -17,7 +17,7 @@ your browser at the end.
     python deck/check_hard_seed.py --no-gui         skip the seed runner (the GUI's data file is still checked)
     python deck/check_hard_seed.py --no-show        write the report, do not open it
 
-The GUI checks need the seed runner: python deck/gui/seed_server.py (http://localhost:8765). The report is written to
+The GUI checks need the seed runner: python deck/gui/seed_server.py (http://localhost:8790). The report is written to
 data/simulations/results/check_hard_seed/report.html, with each figure as a PNG beside it.
 """
 import sys, os, io, json, html, base64, argparse, threading, traceback, webbrowser, urllib.request, urllib.parse
@@ -32,7 +32,7 @@ SCEN, COL, SEED = "multipath25", "Sim→Sim", 1          # SEED is 1-based, as t
 GUI_COL = "Sim-to-Sim"                                  # the same column as the traces and the GUI name it
 TRACES = "data/simulations/results/eval_150_traces.npz"
 GUI_DATA = "deck/gui/doa_verify_data.json"
-GUI_URL = "http://localhost:8765"
+GUI_URL = "http://localhost:8790"
 DECK_DATA = "data/simulations/results/ml_refine_hard_seed.json"   # the presentation's numbers for this seed
 DECK_PPTX = "G:/My Drive/DOA_AI/DOA_Algorithms_for_Implementation.pptx"
 OUT = "data/simulations/results/check_hard_seed"

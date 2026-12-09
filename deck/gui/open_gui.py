@@ -1,6 +1,6 @@
 """Open the DoA Verification Bench GUI in the browser.
 
-    python deck/gui/open_gui.py [--port 8765]
+    python deck/gui/open_gui.py [--port 8790]
 
 Rebuilds the page (build_gui.py) when doa_verify.html or its data is newer than the built page,
 starts the seed runner (seed_server.py) unless one already answers on the port, waits until it
@@ -12,7 +12,7 @@ from pathlib import Path
 import build_gui
 
 HERE = Path(__file__).resolve().parent
-PORT = 8765                 # seed_server.py's default port
+PORT = 8790                 # seed_server.py's default port
 PING_TIMEOUT_S = 5.0        # the runner answers one request at a time; a seed rerun takes ~1-2 s
 POLL_S = 1.0                # wait between pings while the runner loads its models
 MAX_PORT_TRIES = 10         # ports past --port to try when another program holds it
@@ -50,6 +50,7 @@ def build_if_stale():
         sys.exit(f"no GUI data at {build_gui.DATA}: run python deck/export_gui_data.py first")
     newest = max(build_gui.SRC.stat().st_mtime, build_gui.DATA.stat().st_mtime)
     if not build_gui.OUT.exists() or build_gui.OUT.stat().st_mtime < newest:
+        print("rebuilding the GUI page (its source or data changed) ...", flush=True)
         build_gui.main()
 
 
@@ -64,7 +65,7 @@ def main():
         webbrowser.open(url)
         return
     srv = subprocess.Popen([sys.executable, "-u", str(HERE / "seed_server.py"), "--port", str(port)])
-    print("starting the seed runner; it loads every model before it serves ...", flush=True)
+    print(f"starting the seed runner for {url}; it loads every model before it serves (~15-30 s) ...", flush=True)
     while not ping(port):
         if srv.poll() is not None:
             sys.exit(f"seed runner exited (code {srv.returncode}) before serving")

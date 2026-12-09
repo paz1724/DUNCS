@@ -754,7 +754,7 @@ def s_appendix():
         ["Hof ports", "src/methods_pack/hof_doa.py (checked by deck/hof_parity.py)"],
         ["DU-MFOCUSS", "src/models_pack/du_hof_mfocuss.py, trained by deck/train_du_hof.py"],
         ["DU's prior refinement", "eval_150.du_deploy, tuned by deck/du_prior_refine.py (+ du_echo_rule.py, 11-24)"],
-        ["Verification GUI", "python deck/gui/open_gui.py  → http://localhost:8765/"],
+        ["Verification GUI", "python deck/gui/open_gui.py  → http://localhost:8790/"],
         ["This deck", "python deck/build_compact_deck.py"],
         ["Long decks", "python deck/build_deck.py (derivations, journeys, every figure)"],
     ], [3.6, 8.9], size=14, head_fill=B.THEMES["Code"][0])
