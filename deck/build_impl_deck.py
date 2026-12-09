@@ -73,8 +73,9 @@ RAW_MF = C.RAW[BASE]             # "MFOCUSS (Hof raw)": the baseline, Hof's MFOC
 ROWS = C.DEPLOYED + [RAW_MF]     # every algorithm table's rows and the ranking's (2026-11-29, the user: "add to all the
                                  # tables the baseline mfocuss")
 N_ALG = len(C.DEPLOYED)          # the algorithms compared; the baseline comes on top
-FINAL = [CHOSEN, DU, BASE, RAW_MF, ML_BS, ML_2D]   # the closing table: the best DoAFormer, DU-MFOCUSS, MFOCUSS (refined
-                                                   # and the baseline) and both MLs
+FINAL = [CHOSEN, DFM, DU, BASE, RAW_MF, ML_BS, ML_2D]   # the closing table: both DoAFormers (2026-12-09, the user: Lite
+                                                        # chosen, "we want to see both in the tables"), DU-MFOCUSS, MFOCUSS (refined
+                                                        # and the baseline) and both MLs
 BASELINE_NOTE = f"{RAW_MF}: the baseline, Hof's MFOCUSS as is, with no refinement"
 # Every table's numbers on Excel's three-colour scale (2026-11-29, the user: "lower ... more green and higher is more
 # red, mid is yellow"): the best value green, the median yellow, the worst red, linear in value between them
@@ -89,7 +90,7 @@ RMS_MD = ("RMS°", "MD %")        # each scenario's (or algorithm's) two sub-col
 ALG_W = 3.3                      # the per-column RMS/MD table's algorithm column [in]
 FINAL_LEAD_W = (1.4, 1.25)       # the closing RMS/MD table's scenario and train -> test columns [in]
 FINAL_CRLB_W = 0.75              # ... and its CRLB column [in]
-FINAL_W = (1.5, 1.3, 1.4, 1.0)   # the closing GOSPA table: scenario, train -> test, each algorithm, CRLB [in]
+FINAL_W = (1.5, 1.3, 1.2, 1.0)   # the closing GOSPA table: scenario, train -> test, each algorithm, CRLB [in]
 KIND = {LITE: "network + likelihood", DFM: "network + likelihood", DU: "unfolded MFOCUSS",
         "SubspaceNet-MUSIC": "network + MUSIC + ML refine",
         "MFOCUSS": "classical", ML_2D: "classical, joint", "IAA": "classical",
@@ -560,7 +561,7 @@ def s_perf_rms_md(col):
 
 
 def s_final():
-    sl = C.slide(f"{shown(CHOSEN)} against DU-MFOCUSS, MFOCUSS, the baseline and ML", "Results",
+    sl = C.slide(f"{shown(CHOSEN)} and {shown(DFM)} against DU-MFOCUSS, MFOCUSS, the baseline and ML", "Results",
                  f"GOSPA [deg] in every cell; lower is better (green); bold = lowest of the {len(FINAL)}")
     rows = [["Scenario", "Train → test"] + [shown(m) + (" (chosen)" if m == CHOSEN else "") for m in FINAL]
             + ["CRLB·√M"]]
@@ -595,7 +596,8 @@ def s_final():
 
 def s_final_rms_md():
     """The closing table's companion: the same five rows and cells, scored as RMS over the detected sources and MD."""
-    sl = C.slide(f"{shown(CHOSEN)} against DU-MFOCUSS, MFOCUSS, the baseline and ML: RMS and MD", "Results",
+    sl = C.slide(f"{shown(CHOSEN)} and {shown(DFM)} against DU-MFOCUSS, MFOCUSS, the baseline and ML: RMS and MD",
+                 "Results",
                  f"RMS [deg] over the detected sources, MD [%] of the sources missed; lower is better (green); "
                  f"bold = lowest of the {len(FINAL)}")
     body, vals = [], []

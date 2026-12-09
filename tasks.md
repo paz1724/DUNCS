@@ -1147,7 +1147,9 @@ Date: 2026-12-07
 Request: why SubspaceNet got worse, fix it; why DoAFormer trails Lite, fix both; all others to their optimum;
 a slide on DU's prior refine; a new deck of every algorithm block by block. "Do what you recommend and implement";
 20,000 training scenes, but no larger networks (memory matters).
-Status: Done, not committed (2026-12-07); open: the user to confirm Lite as the implementation choice
+Status: Done; committed 965470a (2026-12-09). The user confirmed Lite as the implementation choice (cheaper to
+implement) and wants both DoAFormers in the tables: the implementation deck's closing tables (GOSPA; RMS and MD) now
+show Lite (chosen) and DoAFormer side by side (2026-12-09)
 - Findings (read-only, scratchpad snet_swap.py / lite_vs_dfm.py, 400 bench scenes per cell, Synth→Synth):
   - SubspaceNet old net: 3.92 on 0°-phase mp15, 5.88 on random phase; new net 5.68; new + ML refine 4.85
     vs MUSIC + ML refine 4.68 → the 11-30 retrain trails its classical special case (bug)
