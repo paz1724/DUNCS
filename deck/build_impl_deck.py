@@ -65,8 +65,10 @@ FOOT_SIZE = 10
 HILITE = RGBColor(0xE2, 0xF1, 0xE7)   # the top 3's rows; the chosen algorithm's row or column
 LITE, DFM, DU, BASE = "DoAFormer-Lite", "DoAFormer", C.DU, C.BASE
 ML_BS, ML_2D = "ML (beamscan)", "ML-2D (joint)"
-EXPECTED_TOP = [LITE, DU, DFM]   # the three these slides describe (since the MAP gate, 2026-11-23, DU ranks 2nd)
-CHOSEN = LITE
+EXPECTED_TOP = [DFM, LITE, DU]   # the three these slides describe (2026-12-07: DoAFormer, now the Lite design at its
+                                 # size with the MAP readout, ranks first; DU third)
+FIRST = DFM                      # the bench's first by cells won - lost
+CHOSEN = LITE                    # chosen for memory: ties FIRST in most cells with ~11x fewer weights (2026-12-07)
 RAW_MF = C.RAW[BASE]             # "MFOCUSS (Hof raw)": the baseline, Hof's MFOCUSS as is, with no refinement
 ROWS = C.DEPLOYED + [RAW_MF]     # every algorithm table's rows and the ranking's (2026-11-29, the user: "add to all the
                                  # tables the baseline mfocuss")
@@ -88,7 +90,8 @@ ALG_W = 3.3                      # the per-column RMS/MD table's algorithm colum
 FINAL_LEAD_W = (1.4, 1.25)       # the closing RMS/MD table's scenario and train -> test columns [in]
 FINAL_CRLB_W = 0.75              # ... and its CRLB column [in]
 FINAL_W = (1.5, 1.3, 1.4, 1.0)   # the closing GOSPA table: scenario, train -> test, each algorithm, CRLB [in]
-KIND = {LITE: "network + likelihood", DFM: "network", DU: "unfolded MFOCUSS", "SubspaceNet-MUSIC": "network + MUSIC",
+KIND = {LITE: "network + likelihood", DFM: "network + likelihood", DU: "unfolded MFOCUSS",
+        "SubspaceNet-MUSIC": "network + MUSIC + ML refine",
         "MFOCUSS": "classical", ML_2D: "classical, joint", "IAA": "classical",
         "MUSIC (classical)": "classical", ML_BS: "classical", RAW_MF: "classical, the baseline"}
 
@@ -111,9 +114,9 @@ N_LEARNED = sum(v.numel() for k, v in _SD.items() if v.dtype.is_floating_point a
 D = _SD["pos_embed"].shape[1]
 _layers = lambda sd, part: len({k.split(".")[2] for k in sd if k.startswith(f"{part}.layers.")})
 N_ENC, N_DEC = _layers(_SD, "encoder"), _layers(_SD, "decoder")
-_DF = torch.load(REPO / "data/weights/doaformer_150MHz_synth.pt", map_location="cpu")
+_DF = torch.load(REPO / "data/weights/doaformermap_150MHz_synth.pt", map_location="cpu")   # since 2026-12-07
 DF_D, DF_ENC, DF_DEC = _DF["pos_embed"].shape[1], _layers(_DF, "encoder"), _layers(_DF, "decoder")
-DF_PARAMS = sum(v.numel() for v in _DF.values() if v.dtype.is_floating_point)
+DF_PARAMS = sum(v.numel() for k, v in _DF.items() if v.dtype.is_floating_point and not k.startswith("map_"))
 WAVELEN = S.C_M_S / 150e6
 APERTURE = (N_EL - 1) * S.ELEMENT_SPACING_M
 DUW = json.loads((REPO / "data/weights/du_hof_150MHz_synth.json").read_text())
@@ -187,8 +190,8 @@ for _a in EXPECTED_TOP:                     # the same verdicts as the bench's o
 ORDERS = [RANK] + [ranking(sd, G_SCENES)[0] for sd in range(B._BOOT_SEED + 1, B._BOOT_SEED + 1 + RANK_SEEDS)]
 RANGE = {m: (min(o.index(m) for o in ORDERS) + 1, max(o.index(m) for o in ORDERS) + 1) for m in ROWS}
 TOP = RANK[:TOP_N]
-assert TOP[0] == CHOSEN and set(TOP) == set(EXPECTED_TOP), f"the bench's top {TOP_N} is now {TOP}"
-assert all(o[0] == CHOSEN and set(o[:TOP_N]) == set(EXPECTED_TOP) for o in ORDERS), \
+assert TOP[0] == FIRST and set(TOP) == set(EXPECTED_TOP), f"the bench's top {TOP_N} is now {TOP}"
+assert all(o[0] == FIRST and set(o[:TOP_N]) == set(EXPECTED_TOP) for o in ORDERS), \
     "the winner or the top-3 set depends on the bootstrap seed: revisit these slides"
 rank_txt = lambda m: f"{RANGE[m][0]}" if RANGE[m][0] == RANGE[m][1] else f"{RANGE[m][0]}–{RANGE[m][1]}"
 
@@ -341,9 +344,9 @@ def s_top3():
     rows = [(LITE, ["x → 13 tokens", f"transformer\n{N_ENC} + {N_DEC} layers, d = {D}", "per source:\nangle μ, spread σ",
                     "MAP search:\nlikelihood + prior", "M angles"],
              f"{N_LEARNED:,} weights\n({kb(N_LEARNED):.0f} kB)\nnetwork + search"),
-            (DFM, ["x → 13 tokens", f"transformer\n{DF_ENC} + {DF_DEC} layers, d = {DF_D}", "per source:\nan angle",
-                   "M angles"],
-             f"{DF_PARAMS:,} weights\n({kb(DF_PARAMS) / 1e3:.1f} MB)\nnetwork only"),
+            (DFM, ["x → 13 tokens", f"transformer\n{DF_ENC} + {DF_DEC} layers, d = {DF_D}",
+                   "per source:\nangle μ, spread σ", "MAP search:\nlikelihood + prior", "M angles"],
+             f"{DF_PARAMS:,} weights\n({kb(DF_PARAMS) / 1e3:.1f} MB)\nnetwork + search"),
             (DU, ["x", f"MFOCUSS, up to {K_DU}\niterations; learned\nfactors on λ, p", "ML refinement\nto exactly M angles",
                   f"MAP search\nwithin ±{C.META['du_deploy']['win_deg']:g}°, prior\non DU's angles", "M angles"],
              f"{DU_PARAMS} learned numbers\nno network")]
@@ -361,13 +364,16 @@ def s_choice():
     C.pic(sl, chart_top3(), 0.25, 1.2, w=8.75)
     B._add_card(sl, 9.2, 1.25, 3.9, 0.7, fill=B.COL_CARD_BG2)
     C.label(sl, 9.3, 1.28, 3.7, 0.64, f"Chosen: {shown(CHOSEN)}", size=18, color=B.COL_OK, bold=True)
-    b1, t1, _ = H2H[(CHOSEN, DFM)]
+    b1, t1, tr1 = H2H[(CHOSEN, DFM)]
     b2, t2, _ = H2H[(CHOSEN, DU)]
     h1, h2 = hold_count(CHOSEN, DFM, "beats"), hold_count(CHOSEN, DU, "beats")
     ht1, ht2 = hold_count(CHOSEN, DFM, "ties"), hold_count(CHOSEN, DU, "ties")
     h_trail = hold_count(CHOSEN, DFM, "trails") + hold_count(CHOSEN, DU, "trails")
     C.pts(sl, 9.2, 2.1, 3.95, 4.95, [
-        f"Beats {shown(DFM)} in {b1} of 15 cells, ties {t1} (held-out: {h1}, ties {ht1})",
+        f"{shown(DFM)} ranks first: {DF_PARAMS / N_LEARNED:.0f}× the weights for {tr1} better cells"
+        if FIRST != CHOSEN else f"Ranks first by cells won − lost",
+        f"Against {shown(DFM)}: beats {b1}, ties {t1}, trails {tr1} of 15 cells "
+        f"(held-out: beats {h1}, ties {ht1}, trails {hold_count(CHOSEN, DFM, 'trails')})",
         f"Beats {shown(DU)} in {b2}, ties {t2} (held-out: {h2}, ties {ht2})",
         ("Trails no algorithm in any bench cell" if LOST[CHOSEN] == 0 else f"Trails in {LOST[CHOSEN]} cell comparisons")
         + ("; neither of the two held-out" if not h_trail else ""),
@@ -580,9 +586,10 @@ def s_final():
     for r in (len(rows) - 2, len(rows) - 1):
         t.cell(r, 0).merge(t.cell(r, 1))
         t.cell(r, 0).text_frame.paragraphs[0].font.bold = True
-    b1, t1, _ = H2H[CHOSEN, DFM]
-    C.label(sl, 0.5, 6.45, 11.6, 0.6, f"{shown(CHOSEN)}: the better DoAFormer (beats {shown(DFM)} in {b1} of 15 cells, "
-            f"ties {t1}). {BASELINE_NOTE}.\nML: Hof's beamscan ML, and the joint search over both angles (ML-2D).",
+    b1, t1, tr1 = H2H[CHOSEN, DFM]
+    C.label(sl, 0.5, 6.45, 11.6, 0.6, f"{shown(CHOSEN)}: the memory-light DoAFormer (against {shown(DFM)}: beats {b1}, "
+            f"ties {t1}, trails {tr1} of 15 cells, with {DF_PARAMS / N_LEARNED:.0f}× fewer weights). {BASELINE_NOTE}.\n"
+            f"ML: Hof's beamscan ML, and the joint search over both angles (ML-2D).",
             size=12, align=PP_ALIGN.LEFT)
 
 
@@ -630,15 +637,15 @@ def s_why():
     refined = [m for m in C.DEPLOYED if m in C.META["count_refined"] and m != DU]
     near = lambda m: max(abs(C.g4(s, c, m) - C.g4(s, c, ML_2D)) for s, c in PAIR_CELLS)
     fa = [few_angles(ML_BS, s, c) for s, c in PAIR_CELLS]
-    why = {DFM: f"Angles from the network alone, no likelihood check; {DF_PARAMS / N_LEARNED:.0f}× the weights",
+    why = {DFM: f"The same design and MAP readout; {DF_PARAMS / N_LEARNED:.0f}× the weights. Lite keeps memory low",
            DU: f"{DU_PARAMS} learned numbers tune MFOCUSS; no learned prior on the angles",
-           "SubspaceNet-MUSIC": "A network rebuilds the covariance; MUSIC picks the peaks; no likelihood check",
+           "SubspaceNet-MUSIC": "MUSIC on a learned covariance, then an ML refine; no learned prior on the angles",
            ML_2D: f"The same fit, but no prior and a global search; below the bound in {below_txt(ML_2D)} cells",
            ML_BS: f"A 1-D beam scan: fewer than 2 angles in {min(fa)}–{max(fa)} of {C.META['N']} two-source scenes",
            RAW_MF: f"Its own peaks, no likelihood check; its ML refine alone cuts the pair mean to {mean_pair(BASE):.2f}°",
            **{m: f"Its peaks seed an ML refine; it ends within {near(m):.2f}° of ML-2D's GOSPA" for m in refined}}
     others = [m for m in RANK if m != CHOSEN]
-    rows = [["Against", "Chosen beats / ties / trails", "Its two-source mean", "Why the chosen does better"]]
+    rows = [["Against", "Chosen beats / ties / trails", "Its two-source mean", "Why the chosen"]]
     rows += [[shown(m), " / ".join(map(str, H2H[CHOSEN, m])), f"{mean_pair(m):.2f}°", why[m]] for m in others]
     t = C.table(sl, 0.4, 1.25, 12.5, rows, [2.9, 1.75, 1.45, 6.4], size=13, head_fill=B.THEMES["Final"][0])
     heat(t, [(i, 2) for i in range(1, len(rows))], [mean_pair(m) for m in others])
@@ -687,6 +694,8 @@ def s_advantages():
         f"CPU, one thread, per scene: {cpu[CHOSEN]['single']:.1f} / {cpu[CHOSEN]['reuse15']:.1f} ms "
         f"(one / two sources); {shown(DFM)} {cpu[DFM]['single']:.1f} / {cpu[DFM]['reuse15']:.1f} ms",
         "M must be given, as for every algorithm here",
+        *([f"Trails {shown(DFM)} in {H2H[CHOSEN, DFM][2]} of 15 cells: the price of "
+           f"{DF_PARAMS / N_LEARNED:.0f}× fewer weights"] if H2H[CHOSEN, DFM][2] else []),
     ], size=14)
 
 
@@ -951,7 +960,7 @@ def s_refine_ex5():
 # One seed every method misses (deck/ml_refine_hard_seed.py; 2026-11-25, the user, from the GUI: "what is |est-peak|
 # column? and why non of the algos cannot deal with this multipath?", then "update gui and presentation").
 WEIGHTS = REPO / "data/weights"
-CKPT = {LITE: "doaformerlite_150MHz_{d}.pt", DFM: "doaformer_150MHz_{d}.pt", "SubspaceNet-MUSIC": "music_150MHz_{d}.pt",
+CKPT = {LITE: "doaformerlite_150MHz_{d}.pt", DFM: "doaformermap_150MHz_{d}.pt", "SubspaceNet-MUSIC": "music_150MHz_{d}.pt",
         DU: "du_hof_150MHz_{d}.json"}      # each learned model's stored weights, per training set
 FLOAT_BYTES = 4                            # a learned number in float32
 TASKS_MD = REPO / "tasks.md"
@@ -1345,6 +1354,17 @@ def s_du_calc():
             "(eval_150.du_deploy); deck/prior_refine_example.py reruns the scene", size=11, align=PP_ALIGN.LEFT)
 
 
+def s_t62_former():
+    """2026-12-07 (Task 62): why DoAFormer trailed Lite and its fix; the long decks' slide (build_deck.add_t62_former_slide)."""
+    B.add_t62_former_slide()
+
+
+def s_du_why():
+    """2026-12-07, the user: "Explain in a dedicated slide the prior refine of the du mfocuss and why we need it, with an
+    example plot". The same slide as the long decks' (build_deck.add_du_prior_why_slide)."""
+    B.add_du_prior_why_slide()
+
+
 # ---------------------------------------------------------------- MFOCUSS (Hof's), block by block (2026-11-30, the user:
 # "investigate why is mfocuss raw is so bad and what are the algorithmic parameters, update the presentation with slides
 # that describe in block diagram and details with latex and parameters describe and purpose and values chosen").
@@ -1569,14 +1589,15 @@ def s_eq_nets():
                   r"K=\frac{f_{\phi}(\hat{R}_0\ldots\hat{R}_{" + str(TAU - 1) + r"})}{\|f_{\phi}(\cdot)\|_2}"],
                  [f"f_φ: a CNN on the {TAU} lag covariances [Re | Im]; ‖·‖₂ its largest singular value",
                   f"w_r learned: {SSN_WR['synth']:.2f} (synthetic), {SSN_WR['datasim']:.2f} (DataSim)",
-                  f"MUSIC on R̃: the M largest peaks, ≥ {SSN_SEP:g}° apart; no ML refinement",
+                  f"MUSIC on R̃: the M largest peaks, ≥ {SSN_SEP:g}° apart",
+                  "Synthetic-trained net: then the ML refine from its peaks and from MUSIC's, the better fit kept",
                   f"{COST['params']['SubspaceNet-MUSIC']:,} weights ({head_n(_SSN['synth']):,} in an unused count head)"])
     eq_block(sl, y + 0.2, shown(DFM),
              [r"e=\mathrm{Enc}(\mathrm{LN}(XW_{in}+b)+P),\quad q=\mathrm{Dec}(Q_{1:M},e),\quad "
-              r"\hat{\theta}_m=" + f"{DOA_HI:g}" + r"^{\circ}\tanh(w^{T}q_m+b)"],
+              r"\mu_m=" + f"{DOA_HI:g}" + r"^{\circ}\tanh(w_{\mu}^{T}q_m+b_{\mu}),\ \sigma_m\ \mathrm{as\ Lite's}"],
              [f"Tokens: R̂'s rows and the snapshots, [Re | Im]",
               f"Transformer: {DF_ENC} + {DF_DEC} layers, d = {DF_D}; {DF_PARAMS:,} weights ({head_n(_DF)} unused)",
-              "The angles come straight from the network"])
+              f"Then {shown(LITE)}'s MAP readout: the likelihood fit near μ, within σ"])
     link_box(sl, 9.6, 6.55, 3.4, 0.45, f"{shown(DFM)}: the idea, block by block ▶", s_dfm_idea, acc(EQ_THEME), size=12)
 
 
@@ -1641,21 +1662,21 @@ def s_dfm_idea():
     high level algo explanation to doaFormer")."""
     h, p, t = DFB, DFB["params"], DFB["train"]
     sl = C.slide(f"{shown(DFM)}: the idea", EQ_THEME,
-                 "A transformer reads the snapshots and writes the angles directly: no spectrum, no peak search, no grid")
+                 "A transformer proposes each angle and its spread; a MAP search fits them to the data")
     a = acc(EQ_THEME)
     C.flow(sl, 0.4, 1.35, 12.5, 1.15, [f"x: {h['T']} snapshots\nof {h['N']} elements",
                                        f"{h['n_tok']} tokens: the {h['N']}\ncovariance rows and\nthe {h['T']} snapshots",
                                        f"Encoder, {h['n_enc']} layers:\nevery token reads\nevery other",
                                        f"Decoder, {h['n_dec']} layers:\none learned slot per\nsource reads the scene",
-                                       f"Each slot →\none angle\n(±{h['theta_max_deg']:g}°)"], a, size=12)
+                                       f"Each slot → μ, σ;\nMAP readout:\nthe angles"], a, size=12)
     C.pts(sl, 0.5, 2.85, 7.6, 4.1, [
         f"Learned from {t['n_train']:,} labelled synthetic scenes (one model per training set)",
         f"{p['total']:,} weights; one forward pass per scene",
         "Self-attention lets the covariance rows and the snapshots inform each other",
         "Set prediction, as in DETR: the order of the outputs does not matter",
         "Strength: it learns the scenes it was trained on, including what ML does not model",
-        "Limit: nothing checks the angles against the data; outside its training scenes it degrades",
-        f"{shown(LITE)} keeps the idea, is 11× smaller and adds a likelihood check",
+        "The MAP readout checks the angles against the data, as Lite's does",
+        f"{shown(LITE)} is the same design, {DF_PARAMS / N_LEARNED:.0f}× smaller",
     ], size=14)
     link_box(sl, 8.6, 3.0, 4.3, 0.9, "The block diagram ▶\nevery block, with its equations", s_dfm_diagram, a, size=12)
     link_box(sl, 8.6, 4.15, 4.3, 0.9, f"{shown(LITE)} vs {shown(DFM)} ▶\nwhat changed, and why", s_lite_vs_dfm, a,
@@ -1669,7 +1690,7 @@ def s_dfm_diagram():
     p, h = DFB["params"], DFB
     sl = C.slide(f"{shown(DFM)}: the block diagram (click a block)", EQ_THEME,
                  f"{p['total']:,} weights; d = {h['d']}, {h['heads']} heads; {h['n_enc']} encoder and {h['n_dec']} "
-                 f"decoder layers; one forward pass, no search")
+                 f"decoder layers; one forward pass, then the MAP search")
     a, gray = acc(EQ_THEME), B.COL_SUB
     yA, hA, yB, hB = 1.45, 1.25, 3.85, 1.25
     xs = [0.3, 2.3, 4.55, 6.8]
@@ -1702,9 +1723,9 @@ def s_dfm_diagram():
             bold=True)
     link_box(sl, dx, yB + 0.05, 4.55, hB - 0.1, f"7 · Query self-attention → cross-attention to E → FFN\n"
              f"each with Add & LN; {p['decoder_layer']:,} weights per layer", s_dfm_dec, a)
-    link_box(sl, hx, yB, 2.25, hB, f"8 · Angle head\nθ = {h['theta_max_deg']:g}° · tanh(wᵀz + b)\n"
-             f"{p['angle_head']} weights", s_dfm_head, a)
-    link_box(sl, ox, yB, 2.65, hB, "Output\nM angles, gridless", s_dfm_head, a)
+    link_box(sl, hx, yB, 2.25, hB, f"8 · Angle and σ heads\nμ = {h['theta_max_deg']:g}° · tanh(wᵀz + b)\n"
+             f"{p['angle_head'] + p['sigma_head']} weights", s_dfm_head, a)
+    link_box(sl, ox, yB, 2.65, hB, "Output\nMAP readout of μ, σ ▶", s_eq_lite, a)
     C.arrow(sl, qx + 2.1 + 0.03, yB + hB / 2, dx - 0.13, yB + hB / 2, a)
     C.arrow(sl, dx + 4.55 + 0.13, yB + hB / 2, hx - 0.03, yB + hB / 2, a)
     C.arrow(sl, hx + 2.25 + 0.03, yB + hB / 2, ox - 0.03, yB + hB / 2, a)
@@ -1714,7 +1735,8 @@ def s_dfm_diagram():
              s_dfm_count, gray, dashed=True)
     link_box(sl, 3.65, 5.65, 3.4, 0.8, "10 · Training: RMSPE + count CE\nset loss, best matching", s_dfm_loss, gray,
              dashed=True)
-    link_box(sl, 7.3, 5.65, 2.75, 0.8, f"{shown(LITE)} adds\nσ head + MAP search ▶", s_eq_lite, gray, dashed=True)
+    link_box(sl, 7.3, 5.65, 2.75, 0.8, f"{shown(LITE)}: same σ head and MAP,\nsmaller network ▶", s_eq_lite, gray,
+             dashed=True)
     link_box(sl, 10.3, 5.65, 2.7, 0.8, f"{shown(LITE)} vs {shown(DFM)} ▶", s_lite_vs_dfm, gray, dashed=True)
     C.label(sl, 0.3, 6.6, 12.7, 0.35, f"Weights per block from the checkpoint; the blocks add up to {p['total']:,}. "
             "Dashed: not on the test path. In slide show, a click opens the block's slide; each has a link back.",
@@ -1827,15 +1849,17 @@ def s_dfm_dec():
 
 def s_dfm_head():
     h, p = DFB, DFB["params"]
-    dfm_detail(8, "angle head", f"Map each decoded query to an angle inside ±{h['theta_max_deg']:g}°",
-               [r"\hat{\theta}_m=\theta_{max}\tanh\left(w^{\top}z_m+b\right),\quad \theta_{max}="
-                + f"{h['theta_max_deg']:g}" + r"^{\circ}"],
-               [f"{p['angle_head']} weights; tanh keeps every output inside the cone",
-                "Gridless: any angle, not a grid point",
-                f"Example: z = {h['pre'][0]:+.2f} and {h['pre'][1]:+.2f} give {deg_list(h['out_deg'])}; truths "
-                f"{deg_list(h['gt'])}",
-                f"Its GOSPA {h['gospa']:.2f}°, the cell's median {h['cell_median_gospa']:.2f}°",
-                f"Nothing checks the angles against the data: {shown(LITE)} adds that search"], DFB_FIG["head"])
+    lo, hi = h["sigma_range_deg"]
+    dfm_detail(8, "angle and σ heads", f"Give each source an angle μ inside ±{h['theta_max_deg']:g}° and a spread σ",
+               [r"\mu_m=\theta_{max}\tanh\left(w_{\mu}^{\top}z_m+b_{\mu}\right),\quad \theta_{max}="
+                + f"{h['theta_max_deg']:g}" + r"^{\circ}",
+                r"\sigma_m=\exp\left(\ln\sigma_{lo}+(\ln\sigma_{hi}-\ln\sigma_{lo})\,\mathrm{sigmoid}(w_{\sigma}^{\top}z_m"
+                r"+b_{\sigma})\right)"],
+               [f"{p['angle_head'] + p['sigma_head']} weights; tanh keeps μ inside the cone; σ in {lo:g}–{hi:g}°",
+                f"Example: μ {deg_list(h['out_deg'])}, σ {deg_list(h['sigma_deg'])}; truths {deg_list(h['gt'])}",
+                f"{shown(LITE)}'s MAP readout then gives {deg_list(h['map_deg'])}",
+                f"GOSPA {h['gospa_mu']:.2f}° from μ, {h['gospa']:.2f}° after MAP; the cell's median {h['cell_median_gospa']:.2f}°"],
+               DFB_FIG["head"])
 
 
 def s_dfm_count():
@@ -1850,17 +1874,20 @@ def s_dfm_count():
 
 def s_dfm_loss():
     h, t = DFB, DFB["train"]
-    dfm_detail(10, "training", "A set loss: the best matching of outputs to truths",
+    dfm_detail(10, "training", "A set loss on μ, and a likelihood that teaches σ",
                [r"\mathcal{L}_{RMSPE}=\min_{\sigma}\sqrt{\frac{1}{M}\sum_{m}\left[\left(\hat{\theta}_{\sigma(m)}-\theta_m+"
                 r"\frac{\pi}{2}\right)\,\mathrm{mod}\,\pi-\frac{\pi}{2}\right]^{2}}",
-                r"\mathcal{L}=\mathcal{L}_{RMSPE}+\mathrm{CE}(\pi,M)"],
+                r"\mathcal{L}=\mathcal{L}_{RMSPE}+w\,\overline{\ln\sigma_m+\frac{r_m^{2}}{2\sigma_m^{2}}}+\mathrm{CE}(\pi,M),\quad "
+                r"r_m=\mathrm{sg}(\mu_m)-\theta_m"],
                ["σ: every order of the outputs; the best counts, since query order is free",
+                f"sg: no gradient to μ through the NLL, so σ only learns μ's spread; w = {h['nll_weight']:g}",
                 "Errors wrapped modulo π, as the loss code does",
                 f"{t['n_train']:,} training scenes: {100 * t['single_frac']:.0f} % one source, "
                 f"{100 * t['coh_frac']:.0f} % independent pairs, {100 * (1 - t['single_frac'] - t['coh_frac']):.0f} % "
                 "coherent pairs",
                 f"Up to {t['epochs']} epochs, batch {t['batch']}; AdamW, learning rate {t['lr']:g}, weight decay "
-                f"{t['weight_decay']:g}, cosine schedule; gradient clip {t['clip']:g}; the best validated epoch is kept",
+                f"{t['weight_decay']:g}, cosine schedule; gradient clip {t['clip']:g}; dropout {t['dropout']:g}; "
+                "the best validated epoch is kept",
                 f"Coherent: ρ = {S.RHO_PARTIAL:g}. The bench uses two models: synthetic- and DataSim-trained"])
 
 
@@ -1917,7 +1944,7 @@ def s_memory():
     sl = C.slide("The AI models: parameters and memory", "Results",
                  f"Learned parameters, and their memory at {FLOAT_BYTES} bytes each (float32); the stored files beside them")
     note = {LITE: f"+ {len(READOUT['synth'])} readout settings (β, κ)",
-            DFM: f"{head_n(_DF):,} of them in an unused count head",
+            DFM: f"{head_n(_DF):,} of them in an unused count head; + {len(READOUT['synth'])} readout settings",
             "SubspaceNet-MUSIC": f"{head_n(_SSN['synth']):,} of them in an unused count head",
             DU: "factors on MFOCUSS's λ and p; a text file"}
     rows = [["Model", "Parameters", "Memory (float32)", "File: " + " / ".join(SET_NAME[d] for d in SET_NAME), "Note"]]
@@ -1932,7 +1959,7 @@ def s_memory():
         f"{shown(LITE)} and SubspaceNet: similar size ({fmt_bytes(N_LEARNED * FLOAT_BYTES)}, "
         f"{fmt_bytes(n['SubspaceNet-MUSIC'] * FLOAT_BYTES)})",
         f"{shown(DU)}: {DU_PARAMS} numbers; the rest is MFOCUSS itself",
-        f"{shown(DFM)} needs nothing else; the other three also search a steering table, as the classical methods do",
+        "All four also search a steering table at run time, as the classical methods do",
         "A file is larger than its numbers: each stored tensor adds a header",
     ], size=13)
 
@@ -1991,15 +2018,15 @@ def s_tasks(part):
 
 def s_lite_vs_dfm():
     sl = C.slide(f"{shown(LITE)} vs {shown(DFM)}: what changed, and why", EQ_THEME,
-                 f"Purpose: a lighter {shown(DFM)}, near SubspaceNet's size, that is also more accurate")
+                 f"One design at two sizes: what {DF_PARAMS / N_LEARNED:.0f}× the weights buy")
     cpu = COST["cpu"]["ms_batch1"]
     b1, t1, tr1 = H2H[LITE, DFM]
     rows = [["", shown(DFM), shown(LITE)],
             ["Transformer", f"{DF_ENC} + {DF_DEC} layers, d = {DF_D}", f"{N_ENC} + {N_DEC} layers, d = {D}"],
             ["Weights", f"{DF_PARAMS:,} ({kb(DF_PARAMS) / 1e3:.1f} MB)", f"{N_LEARNED:,} ({kb(N_LEARNED):.0f} kB)"],
-            ["Per source, the network gives", "an angle", "an angle μ and a spread σ"],
-            ["Training loss", "angle error (RMSPE)", "the same, + Gaussian NLL of σ"],
-            ["Final angles", "the network's", "MAP search: fit + prior N(μ, σ²)"],
+            ["Per source, the network gives", "an angle μ and a spread σ", "the same"],
+            ["Training loss", "RMSPE + Gaussian NLL of σ", "the same"],
+            ["Final angles", "MAP search: fit + prior N(μ, σ²)", "the same"],
             ["CPU, 1 thread, 1 scene: 1 / 2 sources", f"{cpu[DFM]['single']:.1f} / {cpu[DFM]['reuse15']:.1f} ms",
              f"{cpu[LITE]['single']:.1f} / {cpu[LITE]['reuse15']:.1f} ms"],
             ["GOSPA, two sources (mean)", f"{mean_pair(DFM):.2f}°", f"{mean_pair(LITE):.2f}°"],
@@ -2014,9 +2041,9 @@ def s_lite_vs_dfm():
     C.pts(sl, 0.45, 5.1, 7.4, 1.95, [
         f"Same tokens and transformer, {DF_PARAMS / N_LEARNED:.0f}× fewer weights "
         f"(SubspaceNet: {COST['params']['SubspaceNet-MUSIC']:,})",
-        f"{shown(DFM)}: angles from the network alone, never checked against the data",
-        "Lite: also σ, how sure it is; a search then fits both angles near μ",
-        "β, the fit's weight: " + "; ".join(
+        "Both: μ and σ per source; a MAP search fits the angles near μ",
+        f"{shown(DFM)} trains without dropout: with 0.1 it under-fit",
+        "Lite's β, the fit's weight: " + "; ".join(
             f"{SET_NAME[d]} {READOUT[d]['map_beta_pair_inc']:g}"
             + (f" → {READOUT[d]['map_beta_pair_coh']:g} as a pair turns coherent"
                if READOUT[d]['map_beta_pair_coh'] != READOUT[d]['map_beta_pair_inc'] else "")
@@ -2025,8 +2052,8 @@ def s_lite_vs_dfm():
 
 
 LAST_STEP = {RAW_MF: "MFOCUSS peaks, no refine", ML_BS: "peaks of the beamscan", ML_2D: "joint search, both angles", "MUSIC (classical)": "ML refinement",
-             BASE: "ML refinement", "IAA": "ML refinement", "SubspaceNet-MUSIC": "MUSIC peaks",
-             DFM: "the network's angles", LITE: "MAP search, network prior", DU: "MAP search, prior on DU's angles"}
+             BASE: "ML refinement", "IAA": "ML refinement", "SubspaceNet-MUSIC": "ML refine from two starts (synthetic net); own peaks (DataSim net)",
+             DFM: "MAP search, network prior", LITE: "MAP search, network prior", DU: "MAP search, prior on DU's angles"}
 
 
 def s_compare():
@@ -2384,9 +2411,10 @@ def s_ss_shift():
     """2026-12-02 (D2): the networks off the generator's training values; then trained wider (not adopted)."""
     m = SHIFT["meta"]
     lab = lambda k: (f"{C.SCEN_LAB[k.split('|')[0]]}, " + k.split("|")[1].replace("rho", "ρ"))
-    sl = C.slide(f"{SS}: the networks off their training values (2 Dec)", "Results",
+    sl = C.slide(f"{SS}: the networks off their training values", "Results",
                  f"The bench's own scenes with one value moved: ρ (trained at {m['rho_train']:g}) or the SNR (trained "
-                 f"{m['snr_train_db'][0]:g}–{m['snr_train_db'][1]:g} dB); {m['N']} scenes per cell")
+                 f"{m['snr_train_db'][0]:g}–{m['snr_train_db'][1]:g} dB); {m['N']} scenes per cell. "
+                 "Table: the 7 Dec networks; the wider-trained test is of 2 Dec")
     rows = [["GOSPA [deg]"] + [shown(r) for r in SHIFT_ROWS] + ["CRLB·√M"]]     # the bound on GOSPA's scale (Task 61)
     vals = []
     for k, c in SHIFT["cells"].items():
@@ -2415,9 +2443,10 @@ def s_ss_shift():
         + (". None adopted (the rule: no bench or shift cell worse, shift mean below "
            f"{B._module_literal(B._SHIFT_PY, 'MAX_SHIFT_MEAN_RATIO'):g}×)" if not any(v[r]["adopt"] for r in SHIFT_NETS)
            else ""),
-        f"{shown(DFM)} at high SNR stays {DFM_PAIR[hi][DFM]['rms']:.2f}°: it regresses angles with no grid, and its "
-        f"refine skips close pairs. The count-aware ML refine gets {DFM_PAIR[hi][DFM_COUNT_ROW]['rms']:.2f}° there, "
-        f"but is worse in {worse} of {len(bc)} bench pair cells. Per SNR: the next slides",
+        f"Before 7 Dec, {shown(DFM)} at high SNR stayed {DFM_PAIR[hi][DFM]['rms']:.2f}°: no grid, and its "
+        f"refine skipped close pairs. The count-aware ML refine got {DFM_PAIR[hi][DFM_COUNT_ROW]['rms']:.2f}° there, "
+        f"but was worse in {worse} of {len(bc)} bench pair cells (next slides). Since 7 Dec it ends in Lite's MAP "
+        f"readout: GOSPA {SHIFT['cells'][hi.replace('shift: ', '')][DFM][2]:.2f}° in that cell",
         f"{shown(LITE)}, the chosen algorithm: " + ("never trails ML-2D here" if not tr[LITE] else
                                                    f"trails ML-2D on {len(tr[LITE])} of {n}")
         + f"; at high SNR {DFM_PAIR[hi]['Lite']['rms']:.2f}° (ML-2D {DFM_PAIR[hi]['ML-2D']['rms']:.2f}°)",
@@ -2451,8 +2480,9 @@ def s_ss_dfm_floor():
     both = " and ".join(f"{at(s, DFM):.2f}° ({DFF_SCEN[s]})" for s in sc)
     bw = {bins[f"{s}|{a}-{b}"]["word_vs_dfm"][DFF_COUNT] for s in sc for a, b in m["bins"] if a < xo[s]}
     below = " or ".join(w for w in ("ties", "trails") if w in bw) or "beats"
-    sl = C.slide(f"{SS}: DoAFormer's pair floor — why, and why it stays (3 Dec)", "Results",
-                 f"RMS GOSPA per SNR bin, {m['n_bin']} scenes each: the bench's scenes with the SNR drawn in the bin")
+    sl = C.slide(f"{SS}: DoAFormer's pair floor before 7 Dec — why it stayed (3 Dec)", "Results",
+                 f"RMS GOSPA per SNR bin, {m['n_bin']} scenes each: the bench's scenes with the SNR drawn in the bin. "
+                 "Superseded on 7 Dec: DoAFormer now ends in Lite's MAP readout")
     y = pic_box(sl, SS_FIG["dfm_pair_floor_snr"], 0.3, 1.1, 12.7, SS_TOP_H)
     C.pts(sl, 0.5, y + 0.1, 12.3, 7.05 - y - 0.1, [
         f"At {m['bins'][-1][0]}–{m['bins'][-1][1]} dB {shown(DFM)} reads {both}. "
@@ -2622,7 +2652,7 @@ SLIDES = [s_title, s_task, s_bench, s_gen_fix,
           s_eq_ml, s_eq_music_iaa, s_eq_mfocuss_du,
           s_mf_diagram, s_mf_input, s_mf_lambda, s_mf_start, s_mf_svd, s_mf_solve, s_mf_update, s_mf_stop, s_mf_peaks,
           s_mf_filters, s_mf_raw, s_mf_why, s_mf_variants,
-          s_du_procedure, s_du_example, s_du_calc, s_eq_nets,
+          s_du_procedure, s_du_example, s_du_calc, s_du_why, s_t62_former, s_eq_nets,
           s_dfm_idea, s_dfm_diagram, s_dfm_tokens, s_dfm_embed, s_dfm_pos, s_dfm_attn, s_dfm_ffn, s_dfm_queries, s_dfm_dec,
           s_dfm_head, s_dfm_count, s_dfm_loss, s_eq_lite,
           s_lite_vs_dfm, s_compare, s_memory,

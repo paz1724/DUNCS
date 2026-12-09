@@ -4852,9 +4852,11 @@ _TRADEOFF_ROWS = [   # (row title, colour, methods summarized, what the method I
      "Hof's IAA, training-free weighted least squares. It models the sources as uncorrelated, which coherent pairs violate. "
      "On this short aperture its fixed point also grows false lobes near ±40°, even on noise alone. It ends in the count-aware ML refinement."),
     ("SubspaceNet-MUSIC", THEMES["SubspaceNet"][1], ("SubspaceNet-MUSIC",),
-     "MUSIC on a CNN-learned covariance; the CNN reshapes what MUSIC sees."),
+     "MUSIC on a CNN-learned covariance; the CNN reshapes what MUSIC sees. It ends in the ML refine from its peaks and "
+     "from MUSIC's, keeping the better fit."),
     ("DoAFormer", THEMES["SubspaceNet"][1], ("DoAFormer",),
-     "Gridless transformer set predictor; its own output, no ML polish."),
+     "Transformer set predictor: an angle and a spread per source, then a MAP search with the ML fit "
+     "(DoAFormer-Lite's design, at DoAFormer's own size)."),
     ("DU-MFOCUSS", THEMES["DUNCS"][1], ("DU-MFOCUSS",),
      "The MFOCUSS row unrolled, with a learned factor on its own \u03bb and p per layer; zero coefficients reproduce the MFOCUSS row exactly. It ends in a MAP search near its own angles: the pair within 6° of them, its own pair or MFOCUSS's ML refinement, whichever fits best for its move."),
     ("DU-MFOCUSS-guarded", THEMES["DUNCS"][1], ("DU-MFOCUSS-guarded",),
@@ -5036,8 +5038,8 @@ def _doa_correct_what(case):
         spread = max(max(r["df_error"].values()) - min(r["df_error"].values()) for r in sc)
         du_mf = max(abs(df(i, "DU_MFOCUSS") - df(i, "MFOCUSS")) for i in range(len(sc)))
         return [
-            "SINGLE source at the green-dashed GT. Spectra: ML (beamscan) \u00b7 classical MUSIC \u00b7 MFOCUSS \u00b7 IAA \u00b7 SubspaceNet-MUSIC \u00b7 DU-MFOCUSS. DoAFormer is gridless, so it shows angle markers only.",
-            "EVERY marker is the estimate the tables score: Hof's ML; MUSIC, MFOCUSS and IAA after the count-aware ML refinement (a pair angle on the ±70° edge dropped); DU-MFOCUSS after its prior search; each other network's own forward(). The legend's DF error is the tables' one-to-one matched error, averaged over the sources (a missing source counts 90\u00b0).",
+            "SINGLE source at the green-dashed GT. Spectra: ML (beamscan) \u00b7 classical MUSIC \u00b7 MFOCUSS \u00b7 IAA \u00b7 SubspaceNet-MUSIC \u00b7 DU-MFOCUSS. DoAFormer's MAP readout draws no spectrum, so it shows angle markers only.",
+            "EVERY marker is the estimate the tables score: Hof's ML; MUSIC, MFOCUSS and IAA after the count-aware ML refinement (a pair angle on the ±70° edge dropped); DU-MFOCUSS after its prior search; SubspaceNet after its two-start ML refine; DoAFormer after its MAP readout. The legend's DF error is the tables' one-to-one matched error, averaged over the sources (a missing source counts 90\u00b0).",
             f"In these two scenes the seven estimates spread over up to {spread:.2f}\u00b0 (DF {min(allv):.1f}\u2013{max(allv):.1f}\u00b0).",
             "READ THE WIDTH, NOT JUST THE PEAK: MUSIC and SubspaceNet-MUSIC are sharp because a noise-subspace null is sharp. ML is broad because it is beam-limited. MFOCUSS and DU-MFOCUSS are spikes: the atoms that survived pruning.",
             f"MFOCUSS's spike is Hof's surviving atom; its marker is that atom after the ML refinement. Table GOSPA: {_E150_CELLS[f'single|{_E150_C0}|MFOCUSS'][4]:.2f}\u00b0 against a {_E150_CELLS[f'single|{_E150_C0}|CRLB'][0]:.2f}\u00b0 CRLB.",
@@ -5927,7 +5929,7 @@ def add_doaformer_fix_slide():
              COL_SUB, 0.45),
             ("⑤ Fix 2 — four times the scenes",
              f"20000 scenes, raw output validated: {st('raw_20k')}. "
-             f"Pairs, mean GOSPA of four rows: {pg('before'):.2f} → {pg('raw_20k'):.2f}°. SubspaceNet and Lite still train on 5000.",
+             f"Pairs, mean GOSPA of four rows: {pg('before'):.2f} → {pg('raw_20k'):.2f}°. SubspaceNet and Lite followed on 7 Dec.",
              THEMES["Results"][1], 0.55),
             ("⑥ On the bench",
              f"GOSPA on {_E150_C0}, before → now: "
@@ -6755,6 +6757,63 @@ def add_du_prior_slide():
              COL_OK, 0.66),
         ])
 
+_DU_WHY = _E150.with_name("du_prior_why.json")                 # deck/du_prior_why.py: DU raw / + plain ML refine / + prior, bench
+_DU_WHY_FIG = Path(r"C:/GitHub/DUNCS/data/simulations/Plots/du_prior_why.png")
+_PRX = _E150.with_name("prior_refine_example.json")            # deck/prior_refine_example.py: one bench scene
+_PRX_FIG = Path(r"C:/GitHub/DUNCS/data/simulations/Plots/impl/prior_refine_example.png")
+
+
+def add_du_prior_why_slide():
+    """2026-12-07, the user: "Explain in a dedicated slide the prior refine of the du mfocuss and why we need it, with an
+    example plot". What the prior refine does, and the bench evidence for it against DU's own output and against the
+    plain ML refinement the classical rows end in; the example scene where the plain refinement jumps."""
+    title = "Why DU-MFOCUSS ends in a prior refine, not the plain ML refine"
+    if not (_DU_WHY.exists() and _DU_WHY_FIG.exists() and _PRX.exists() and _PRX_FIG.exists()):
+        return _journey_slide(title, "DUNCS", "[run du_prior_why.py and prior_refine_example.py]", [])
+    import numpy as _np
+    from PIL import Image as _Image
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    from doa_scenes import gospa_sets
+    d = _json.loads(_DU_WHY.read_text(encoding="utf-8"))
+    ex = _json.loads(_PRX.read_text(encoding="utf-8"))
+    cells, W = d["cells"], d["words"]
+    pc = [c for c in cells if not c.startswith("single")]
+    mp = [c for c in pc if c.startswith("multipath")]
+    cnt = lambda key: {w: sum(W[c][key] == w for c in pc) for w in ("beats", "ties", "trails")}
+    wd = lambda t: f"beats {t['beats']}, ties {t['ties']}, trails {t['trails']}"
+    mean = lambda k, cs: sum(cells[c][k] for c in cs) / len(cs)
+    sl = add_blank(title, theme="DUNCS",
+                   subtitle="The fit alone can prefer a wrong pair. The prior moves DU's angles only when the fit pays")
+    bullets(sl, 0.4, 1.12, 5.5, 3.35, [
+        f"What: the pair within ±{d['meta']['win_deg']:g}° of DU's angles minimising w·N T ln tr[P⊥R] + move².",
+        f"w is {d['meta']['w_inc']:.0f} deg² for independent-looking pairs, {d['meta']['w_coh']:.0f} deg² for coherent ones.",
+        f"Plain ML refine vs DU's own output, {len(pc)} pair cells: {wd(cnt('ml vs raw'))}.",
+        f"Prior refine vs the plain refine: {wd(cnt('prior vs ml'))}.",
+        f"Prior refine vs DU's own output: {wd(cnt('prior vs raw'))}.",
+        f"Multipath mean RMS GOSPA: own {mean('raw', mp):.2f}°, plain refine {mean('ml', mp):.2f}°, "
+        f"prior {mean('prior', mp):.2f}°.",
+    ], size=14)
+    with _Image.open(_PRX_FIG) as im:
+        a2 = im.size[1] / im.size[0]
+    w2 = min(7.0, 2.95 / a2)                     # the example, top right, its caption under it
+    sl.shapes.add_picture(str(_PRX_FIG), Inches(6.1), Inches(1.12), Inches(w2), Inches(w2 * a2))
+    cap_y = 1.15 + w2 * a2
+    with _Image.open(_DU_WHY_FIG) as im:
+        a1 = im.size[1] / im.size[0]
+    fy = cap_y + 0.5                             # the bench chart: a full-width band below both
+    fh = min(SLIDE_H - 0.12 - fy, (SLIDE_W - 0.8) * a1)
+    sl.shapes.add_picture(str(_DU_WHY_FIG), Inches((SLIDE_W - fh / a1) / 2), Inches(fy), Inches(fh / a1), Inches(fh))
+    g_ml = gospa_sets(_np.array(ex["du_ml"]), _np.array(ex["gt"]))
+    _add_text(sl, 6.1, cap_y, 7.0, 0.5,
+              f"Example (bench, {ex['scen'].replace('multipath', 'multipath ≥')}° {ex['col']}, seed {ex['seed']}, "
+              f"SNR {ex['snr_db']:.1f} dB). DU's own pair: {ex['rows']['DU-MFOCUSS (raw)']['gospa']:.2f}° GOSPA. The plain "
+              f"refine jumps to the fit's pair: {g_ml:.2f}°. The prior keeps {ex['rows']['DU-MFOCUSS']['gospa']:.2f}°.",
+              size=12, color=COL_SUB)
+    return sl
+
+
 _E150_PRE_EDGE = _E150.with_name("eval_150_pre_edge.json")      # the bench under the prior refinement, before the edge drop
 _EDGE_CHECK = {v: _E150.with_name(f"refine_edge_check_{v}.json") for v in ("interior", "monotone", "drop_edge")}
 _EDGE_REF = _E150.with_name("refine_edge_refcheck.json")         # the reference and verifier agents' verdicts on it
@@ -7147,6 +7206,7 @@ _SHIFT_ROWS = {"ML-2D (joint)": "ML-2D", "MFOCUSS": "MFOCUSS", "DU-MFOCUSS": "DU
 _SHIFT_NETS = ("DoAFormer", "DoAFormer-Lite", "SubspaceNet-MUSIC")
 _SHIFT_REF = "ML-2D (joint)"
 _DFM_PAIR_ROW = "DoAFormer + count refine"
+_SHIFT_PRE_DEC07 = _E150.with_name("shift_cells_pre_dec07.json")   # shift cells with the networks before Task 62
 
 
 def _module_literal(path, name):
@@ -7230,6 +7290,132 @@ def add_dec02_du_slide():
         ])
 
 
+_E150_PRE_DEC07 = _E150.with_name("eval_150_pre_dec07.json")   # the bench before Task 62 (2026-12-07)
+_T62 = {k: _E150.with_name(f"net_optimum_{k}_dec07.json") for k in ("dev", "held")}   # frozen dev / held-out compares
+_T62_TRAIN = _E150.with_name("task62_train_record.json")
+_SSN_PRIOR_TUNE = _E150.with_name("ssn_prior_tune_dev.json")
+_NET_COST = _E150.with_name("net_cost.json")
+_SSN_DOMAIN = _E150.with_name("ssn_domain_check.json")         # deck/ssn_domain_check.py: last stage per domain
+
+
+def _t62(s_="dev"):
+    return _json.loads(_T62[s_].read_text(encoding="utf-8"))
+
+
+def _t62_word(key, s_="dev"):
+    """'beats in 4, ties in 11, trails in 0 of 15 dev cells' for one Task-62 comparison."""
+    t = _t62(s_)["types"][key]["all"]
+    return f"beats in {t['beats']}, ties in {t['ties']}, trails in {t['trails']} of {sum(t.values())} {s_} cells"
+
+
+def _t62_mean(row, s_="held"):
+    """A Task-62 row's mean GOSPA over the pair cells (single-source cells left out)."""
+    v = [c[row] for k, c in _t62(s_)["cells"].items() if not k.startswith("single|")]
+    return sum(v) / len(v)
+
+
+def _t62_trails(key, s_="dev"):
+    """The cells where a Task-62 comparison trails, as 'reuse ≥15° Synth→Sim, …'."""
+    w = _t62(s_)["words"]
+    return ", ".join(_cell_place("|".join(k.split("|")[::-1])) for k in w if w[k].get(key) == "trails") or "none"
+
+
+def _t62_bench(m):
+    """Row m against the bench before Task 62, same scenes: beats / ties / trails per cell, and the pair mean."""
+    cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
+    old = _run_cells(_E150_PRE_DEC07)
+    words = [_run_word(s_, c_, m, _E150_PRE_DEC07, _E150) for s_ in _E150_SOURCES for c_ in cols]
+    pm = lambda cells: _np_mean([cells[f"{s_}|{c_}|{m}"][4] for s_ in _E150_PAIRS for c_ in cols])
+    return (f"{_shown(m)} against 1 Dec, same scenes: beats in {words.count('beats')}, ties in "
+            f"{words.count('ties with')}, trails in {words.count('trails')} of {len(words)} cells. "
+            f"Pair mean {pm(old):.2f} → {pm(_E150_CELLS):.2f}°.")
+
+
+def _t62_domain_txt():
+    """SubspaceNet's per-domain last stage (eval_150.SSN_REFINE_DOMS), from deck/ssn_domain_check.py."""
+    if not _SSN_DOMAIN.exists():
+        return "[run deck/ssn_domain_check.py]"
+    v = _json.loads(_SSN_DOMAIN.read_text(encoding="utf-8"))["verdict"]
+    t = lambda d, s, k: (lambda x: f"beats in {x['beats']}, trails in {x['trails']} of {sum(x.values())}")(v[d][s][k])
+    k_two, k_mu = "SubspaceNet raw | SubspaceNet + ML refine", "SubspaceNet raw | MUSIC + ML refine"
+    return (f"Echoes break the plane-wave fit. DataSim net's own angles vs the two-start refine: dev "
+            f"{t('datasim', 'dev', k_two)}, held-out {t('datasim', 'held', k_two)}. "
+            f"Vs MUSIC + ML refine: dev {t('datasim', 'dev', k_mu)}. The synthetic net keeps the refine: "
+            f"its own angles trail it in {v['synth']['dev'][k_two]['trails']} dev cells.")
+
+
+def _t62_ready():
+    return all(p_.exists() for p_ in (*_T62.values(), _T62_TRAIN, _SSN_PRIOR_TUNE, _E150_PRE_DEC07))
+
+
+def add_t62_ssn_slide():
+    """Task 62 (2026-12-07): why SubspaceNet dropped, and its fix, step by step (dev decides, held-out confirms)."""
+    title = "SubspaceNet — why it dropped, and its fix"
+    if not _t62_ready():
+        return _journey_slide(title, "SubspaceNet", "[run net_optimum.py dev + held, ssn_prior_tune.py, eval_150.py]", [])
+    S = THEMES["SubspaceNet"][1]
+    pt = _json.loads(_SSN_PRIOR_TUNE.read_text(encoding="utf-8"))
+    best = pt["summary"][pt["best"]]
+    mr = "MUSIC + ML refine"
+    return _journey_slide(
+        title, "SubspaceNet",
+        "Dev scenes (seeds + 500,000) decide; held-out scenes (+ 900,000) confirm. GOSPA, paired bootstrap per cell.",
+        [
+            ("① The drop", f"Held-out pair mean: old SubspaceNet {_t62_mean('SubspaceNet deployed'):.2f}°, "
+             f"{mr} {_t62_mean(mr):.2f}°. MUSIC is SubspaceNet's special case (r = 0): trailing it is a bug.",
+             COL_WARN, 0.5),
+            ("② Cause", "The 30 Nov generator fix randomised the path phase. The old net leaned on the 0° phase. "
+             "Its retrain started at r = 0.1, away from MUSIC.", COL_WARN, 0.5),
+            ("③ Retrained: r = 0, 20,000 scenes", "Same 43k weights; training starts at MUSIC. "
+             f"Network alone vs the old one: {_t62_word('SubspaceNet new | SubspaceNet deployed')}.", S, 0.5),
+            ("④ + ML refine from its own angles", f"Vs {mr}: {_t62_word('SubspaceNet new + refine | ' + mr)}. "
+             f"Trails in {_t62_trails('SubspaceNet new + refine | ' + mr)}.", S, 0.5),
+            ("⑤ + DU's prior refine — rejected", f"DU's weights: {_t62_word('SubspaceNet new + prior | ' + mr)}. "
+             f"Best of {len(pt['meta']['grid'])} tuned weights ({pt['best']}): beats in {best['beats']}, "
+             f"trails in {best['trails']}. Both trail somewhere.", S, 0.55),
+            ("⑥ Adopted: two starts", "Refine from the network's and from MUSIC's angles; keep the better fit. "
+             f"Dev: {_t62_word('SubspaceNet new + refine2 | ' + mr)}. "
+             f"Held-out: {_t62_word('SubspaceNet new + refine2 | ' + mr, 'held')}.", COL_OK, 0.55),
+            ("⑦ DataSim-trained net: its own angles", _t62_domain_txt(), COL_OK, 0.55),
+            ("⑧ Bench — GOSPA", _t62_bench("SubspaceNet-MUSIC"), COL_OK, 0.5),
+        ])
+
+
+def add_t62_former_slide():
+    """Task 62 (2026-12-07): why DoAFormer trailed Lite, the fix at the same size, and Lite's own retrain."""
+    title = "DoAFormer vs DoAFormer-Lite — the readout, not the network"
+    if not _t62_ready():
+        return _journey_slide(title, "SubspaceNet", "[run net_optimum.py dev + held, retrain_150.py, eval_150.py]", [])
+    S = THEMES["SubspaceNet"][1]
+    tr = _json.loads(_T62_TRAIN.read_text(encoding="utf-8"))["runs"]
+    loss = lambda k: tr[k]["final_train_loss"]
+    nc = _json.loads(_NET_COST.read_text(encoding="utf-8"))["params"] if _NET_COST.exists() else {}
+    size = (f" {nc['DoAFormer']:,} vs {nc['DoAFormer-Lite']:,} weights." if {"DoAFormer", "DoAFormer-Lite"} <= set(nc) else "")
+    return _journey_slide(
+        title, "SubspaceNet",
+        "DoAFormer is the larger network, so it should win. Dev scenes decide; held-out scenes confirm. No network grew.",
+        [
+            ("① The question", f"Held-out pair mean: DoAFormer {_t62_mean('DoAFormer deployed'):.2f}°, "
+             f"Lite {_t62_mean('Lite deployed'):.2f}°.", COL_WARN, 0.42),
+            ("② Cause: the readout", f"Networks alone: DoAFormer {_t62_mean('DoAFormer deployed'):.2f}°, "
+             f"Lite's network {_t62_mean('Lite deployed net only'):.2f}°. Lite adds a σ head and a MAP search with the ML fit.",
+             COL_WARN, 0.5),
+            ("③ Lite's design at DoAFormer's size", "d 96, 3 encoder + 2 decoder layers, FFN 192; σ head and MAP readout. "
+             f"With dropout 0.1, vs Lite: {_t62_word('DoAFormer + MAP | Lite new')}.", S, 0.5),
+            ("④ Dropout 0.1 under-fit", f"Final train loss {loss('DoAFormer+MAP dropout 0.1 synth'):.2f}; "
+             f"Lite's {loss('Lite synth'):.2f}; without dropout {loss('DoAFormer+MAP dropout 0 synth'):.2f}. "
+             f"No dropout vs 0.1: {_t62_word('DoAFormer + MAP d0 | DoAFormer + MAP')}.", S, 0.55),
+            ("⑤ Adopted: DoAFormer + MAP, no dropout", f"Vs Lite: dev {_t62_word('DoAFormer + MAP d0 | Lite new')}; "
+             f"held-out {_t62_word('DoAFormer + MAP d0 | Lite new', 'held')}. Held-out pair mean "
+             f"{_t62_mean('DoAFormer + MAP d0'):.2f}° vs {_t62_mean('Lite new'):.2f}°.{size}", COL_OK, 0.62),
+            ("⑥ Lite: 20,000 scenes, same size", f"Vs its old row: dev {_t62_word('Lite new | Lite deployed')}; "
+             f"held-out {_t62_word('Lite new | Lite deployed', 'held')}. One source: β stays at the ML peak "
+             "unless another β wins on validation.", COL_OK, 0.62),
+            ("⑦ Bench — GOSPA", _t62_bench("DoAFormer") + " " + _t62_bench("DoAFormer-Lite"), COL_OK, 0.62),
+        ])
+
+
+
 def add_shift_cells_slide():
     """2026-12-02 (D2): the bench's scenes with the generator's fixed rho or SNR range moved; networks trained wider."""
     title = "Generator-shift cells — and networks trained on wider ranges"
@@ -7259,6 +7445,10 @@ def add_shift_cells_slide():
     worse = [k for k in bc if dp[k][_DFM_PAIR_ROW]["word"] == "trails"]
     ex = max(bc, key=lambda k: dp[k][_DFM_PAIR_ROW]["rms"] / dp[k]["DoAFormer"]["rms"])
     lab_bc = lambda k: f"{_SCEN_LAB.get(k.split('|')[0], k)} {k.split('|')[1]}"
+    hk = hi.replace("shift: ", "")
+    pre = _json.loads(_SHIFT_PRE_DEC07.read_text(encoding="utf-8"))["cells"] if _SHIFT_PRE_DEC07.exists() else None
+    now = (f" 7 Dec, with Lite's MAP readout: GOSPA {pre[hk]['DoAFormer'][2]:.2f} → {sh['cells'][hk]['DoAFormer'][2]:.2f}° "
+           f"(Lite {sh['cells'][hk]['DoAFormer-Lite'][2]:.2f}°).") if pre and pre != sh["cells"] else ""
     return _journey_slide(
         title, "Results",
         "The networks train on one ρ and one SNR range. These cells move one of them, keeping every other draw of "
@@ -7269,17 +7459,19 @@ def add_shift_cells_slide():
              THEMES["Results"][1], 0.45),
             (f"② Shift cells — {m['column']}, GOSPA (°)", table, THEMES["Results"][1], 1.05),
             ("③ Against ML-2D (paired bootstrap)", vs + ".", COL_WARN, 0.4),
-            (f"④ Trained wider — ρ U({rho_w[0]:g}, {rho_w[1]:g}), SNR {snr_w[0]:g}–{snr_w[1]:g} dB",
+            (f"④ Trained wider (2 Dec, nets before 7 Dec) — ρ U({rho_w[0]:g}, {rho_w[1]:g}), "
+             f"SNR {snr_w[0]:g}–{snr_w[1]:g} dB",
              wide + ". " + (f"Adopted: {', '.join(_SHIFT_ROWS[n] for n in adopted)}." if adopted else
                             "None adopted. The rule: no bench or shift cell trails, and the shift cells' mean ratio is "
                             f"below {_module_literal(_SHIFT_PY, 'MAX_SHIFT_MEAN_RATIO'):g}×."), COL_WARN, 0.6),
-            ("⑤ DoAFormer's pair floor", f"At {_shift_label(hi).split(', ')[1]}: DoAFormer {dp[hi]['DoAFormer']['rms']:.2f}°, "
+            ("⑤ DoAFormer's pair floor, before 7 Dec", f"At {_shift_label(hi).split(', ')[1]}: DoAFormer {dp[hi]['DoAFormer']['rms']:.2f}°, "
              f"Lite {dp[hi]['Lite']['rms']:.2f}°. It regresses angles with no grid; its own refine skips close pairs. "
              f"The count-aware ML refine reaches {dp[hi][_DFM_PAIR_ROW]['rms']:.2f}° there. On the bench it trails "
              f"in {len(worse)} of {len(bc)} pair cells ({lab_bc(ex)} {dp[ex]['DoAFormer']['rms']:.2f} → "
              f"{dp[ex][_DFM_PAIR_ROW]['rms']:.2f}°). Per SNR bin (3 Dec): it beats DoAFormer from "
-             f"{'/'.join(f'{v:g}' for v in xo)} dB up, and ties or trails below.", COL_WARN, 0.75),
-            ("⑥ Decision", "The deployed networks stay. D8 (3 Dec): DoAFormer unchanged. Lite, the chosen one, "
+             f"{'/'.join(f'{v:g}' for v in xo)} dB up, and ties or trails below.{now}", COL_WARN, 0.85),
+            ("⑥ Decision", "The deployed networks stay. D8 (3 Dec): DoAFormer unchanged; on 7 Dec it took Lite's "
+             "MAP readout (Task 62). Lite, the chosen one, "
              + ("beats or ties that refine in every SNR bin." if "trails" not in lw else
                 f"trails that refine in {lw.count('trails')} of {len(lw)} SNR bins."), COL_OK, 0.45),
         ])
@@ -7394,7 +7586,7 @@ def add_lite_slide():
         return sl
     P = nc["params"]
     sl = add_blank(f"DoAFormer-Lite — a {P[_LITE] / 1e3:.0f}k-parameter DoAFormer with an ML readout", theme="SubspaceNet",
-                   subtitle="Trained on the same 5000 scenes per domain as SubspaceNet; DoAFormer now trains on 20000. "
+                   subtitle="Trained on 20,000 scenes per domain, as SubspaceNet and DoAFormer (all three since 7 Dec). "
                             "GOSPA° on the bench, lower is better; colour = paired bootstrap against both.")
     S = THEMES["SubspaceNet"][1]
     # ---- size and run time ----
@@ -7482,8 +7674,8 @@ def add_lite_journey_slide():
     v1, tn = meta["v1"], meta["tune"]["synth"]
     fin, sh = tn["final"], tn["pair_shared"]
     sl = add_blank("DoAFormer-Lite — building the readout, step by step", theme="SubspaceNet",
-                   subtitle=f"One trained network, four readouts. RMS-GOSPA° on a dev set: the bench's recipe, other seeds, "
-                            f"{meta['n_per_cell']} scenes per cell.")
+                   subtitle=f"29 Oct design round: one trained network, four readouts; the reference rows are that day's nets. "
+                            f"RMS-GOSPA° on a dev set, {meta['n_per_cell']} scenes per cell.")
     cols = list(dict.fromkeys(k.split("|")[1] for k in C))
     pairs = [s for s in dict.fromkeys(k.split("|")[0] for k in C) if s != "single"]
     mean = lambda row, c: float(_np_mean([C[f"{s}|{c}"][row]["rms"] for s in pairs]))
@@ -7492,7 +7684,9 @@ def add_lite_journey_slide():
         "mu": "The network alone: DoAFormer shrunk, one σ per source (Gaussian NLL on the detached error).",
         "map_v1": f"MAP of N(μ, σ²) and the ML likelihood, ±{v1['win_deg']:g}° around each estimate, β = {v1['beta']:g}.",
         "map_v2": f"One source: the whole cone, β = {fin['map_beta_single']:g} (ML). Pairs: within {sh['kappa']:g}σ, β = {sh['beta']:g}.",
-        "final": f"Coherent pairs ill-condition the pair fit: β slides {fin['map_beta_pair_inc']:g} → {fin['map_beta_pair_coh']:g} with |ρ̂|.",
+        "final": (lambda d: f"Coherent pairs ill-condition the pair fit: β slides with |ρ̂| (DataSim net "
+                           f"{d['map_beta_pair_inc']:g} → {d['map_beta_pair_coh']:g}; synthetic net "
+                           f"{fin['map_beta_pair_inc']:g} → {fin['map_beta_pair_coh']:g}).")(meta["tune"]["datasim"]["final"]),
     }
     label = {"mu": "1 · network alone", "map_v1": "2 · + MAP readout", "map_v2": "3 · + cone, κσ window", "final": "4 · + coherence-aware β"}
     rows = [[label[k], step_txt[k], f"{single(k):.2f}"] + [f"{mean(k, c):.2f}" for c in cols] for k in meta["steps"]]
@@ -7505,8 +7699,9 @@ def add_lite_journey_slide():
                     head_fill=THEMES["SubspaceNet"][1], fills=fills, size=8.6, row_h=0.42)
     d = lambda a, b, c: mean(b, c) - mean(a, c)
     txt = [f"Step 2 cuts the {cols[0]} pairs by {-d('mu', 'map_v1', cols[0]):.2f}°, but one-source outliers stay beyond its ±{v1['win_deg']:g}° window.",
-           f"Step 3 takes one source to ML ({single('map_v2'):.2f}°). Step 4 helps where the likelihood is mis-specified: "
-           f"{cols[1]} pairs {mean('map_v2', cols[1]):.2f} → {mean('final', cols[1]):.2f}°.",
+           (lambda c4: f"Step 3 takes one source to ML ({single('map_v2'):.2f}°). Step 4 helps where the likelihood is "
+                       f"mis-specified: {c4} pairs {mean('map_v2', c4):.2f} → {mean('final', c4):.2f}°.")(
+               max(cols, key=lambda c: mean('map_v2', c) - mean('final', c))),
            f"No network weight changes between steps. Step 2's β = {v1['beta']:g} and the ±{v1['win_deg']:g}° pair window are hand-set.",
            "Steps 3 and 4 tune four values on validation.",
            "But the readout's form came from a probe on 200 bench scenes per cell.",
@@ -9123,11 +9318,14 @@ def main():
         ("DU's gate re-tuned on four scene sets, and DU retrained against it", add_du_gate2_slide),
         ("DU's gate becomes a MAP choice: the fit gain must pay for the move", add_du_gate3_slide),
         ("DU's refinement with a prior: a MAP search near its own angles", add_du_prior_slide),
+        ("Why DU-MFOCUSS ends in a prior refine, not the plain ML refine", add_du_prior_why_slide),
         ("The ML refinement's cone-edge angles — dropped as a miss", add_refine_edge_slide),
         ("DU's prior refine vs DU's own output — an echo signal", add_du_echo_slide),
         ("The scene generator — a random path phase, echoes with their power", add_gen_fix_slide),
         ("DU retrained against its deployed row; its cone-edge angles", add_dec02_du_slide),
         ("Generator-shift cells — and networks trained on wider ranges", add_shift_cells_slide),
+        ("SubspaceNet — why it dropped, and its fix", add_t62_ssn_slide),
+        ("DoAFormer vs DoAFormer-Lite — the readout, not the network", add_t62_former_slide),
         ("Training order — single and pair batches, interleaved", add_batch_order_slide),
         ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
         ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -9339,11 +9537,14 @@ def main():
         ("DU's gate re-tuned on four scene sets, and DU retrained against it", add_du_gate2_slide),
         ("DU's gate becomes a MAP choice: the fit gain must pay for the move", add_du_gate3_slide),
         ("DU's refinement with a prior: a MAP search near its own angles", add_du_prior_slide),
+        ("Why DU-MFOCUSS ends in a prior refine, not the plain ML refine", add_du_prior_why_slide),
         ("The ML refinement's cone-edge angles — dropped as a miss", add_refine_edge_slide),
         ("DU's prior refine vs DU's own output — an echo signal", add_du_echo_slide),
         ("The scene generator — a random path phase, echoes with their power", add_gen_fix_slide),
         ("DU retrained against its deployed row; its cone-edge angles", add_dec02_du_slide),
         ("Generator-shift cells — and networks trained on wider ranges", add_shift_cells_slide),
+        ("SubspaceNet — why it dropped, and its fix", add_t62_ssn_slide),
+        ("DoAFormer vs DoAFormer-Lite — the readout, not the network", add_t62_former_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -9465,11 +9666,14 @@ def main():
         ("DU's gate re-tuned on four scene sets, and DU retrained against it", add_du_gate2_slide),
         ("DU's gate becomes a MAP choice: the fit gain must pay for the move", add_du_gate3_slide),
         ("DU's refinement with a prior: a MAP search near its own angles", add_du_prior_slide),
+        ("Why DU-MFOCUSS ends in a prior refine, not the plain ML refine", add_du_prior_why_slide),
         ("The ML refinement's cone-edge angles — dropped as a miss", add_refine_edge_slide),
         ("DU's prior refine vs DU's own output — an echo signal", add_du_echo_slide),
         ("The scene generator — a random path phase, echoes with their power", add_gen_fix_slide),
         ("DU retrained against its deployed row; its cone-edge angles", add_dec02_du_slide),
         ("Generator-shift cells — and networks trained on wider ranges", add_shift_cells_slide),
+        ("SubspaceNet — why it dropped, and its fix", add_t62_ssn_slide),
+        ("DoAFormer vs DoAFormer-Lite — the readout, not the network", add_t62_former_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),

@@ -4,8 +4,9 @@ All previous checkpoints were trained with the steering manifold silently sliced
 (343 MHz), a 2.3x larger electrical aperture, so they must be retrained. Scenes come from
 deck/doa_scenes.py (partial coherence rho=0.9, calibrated -20..-10 dB multipath, explicit RNG).
 
-Usage:  python deck/retrain_150.py <music|doaformer|doaformerlite> [--datasim] [--smoke]
-        doaformerlite also takes --ntrain N, --epochs E and --suffix S (appended to the checkpoint name).
+Usage:  python deck/retrain_150.py <music|doaformer|doaformerlite|doaformermap> [--datasim] [--smoke]
+        all take --ntrain N, --epochs E and --suffix S (appended to the checkpoint name).
+        doaformermap = DoAFormer's size with Lite's sigma head and MAP readout (2026-12-07).
 
 DU-MFOCUSS is no longer trained here: the bench's DU is Hof's MFOCUSS_Core unrolled, trained by
 deck/train_du_hof.py. "du" below still builds the old Python-MFOCUSS unfolding and is refused.
@@ -67,13 +68,14 @@ CELL = float(sys.argv[sys.argv.index("--cell") + 1]) if "--cell" in sys.argv els
 # 55 -> 85%, while single-source improved only because the channel calibration helped it.
 # Cost of VAL_EVERY: the best-checkpoint can only be taken on a validated epoch, so the
 # saved model may miss a better one in between.
-EPOCHS = 3 if SMOKE else {"du": 80, "music": 60, "doaformer": 100, "doaformerlite": 100}[WHICH]
+EPOCHS = 3 if SMOKE else {"du": 80, "music": 60, "doaformer": 100, "doaformerlite": 100, "doaformermap": 100}[WHICH]
 if "--epochs" in sys.argv:
     EPOCHS = int(sys.argv[sys.argv.index("--epochs") + 1])
 VAL_EVERY = 1 if SMOKE else 5          # run the validation pass on 1 epoch in VAL_EVERY
 # DoAFormer regresses angles directly (no model-based readout), so it gets 4x the scenes: at 5000 its
 # own single-source RMS floored at ~1.2-1.5 deg on dev scenes, at 20000 it read 0.95 (2026-10-29).
-N_TR_DEFAULT = {"doaformer": 20000}.get(WHICH, 5000)
+# Since 2026-12-07 every network trains on 20000 (the user's call): Lite and SubspaceNet had been held to 5000.
+N_TR_DEFAULT = 20000
 N_TR, N_VA = (400, 200) if SMOKE else ((HEAD_N_TR if COUNT_HEAD else N_TR_DEFAULT), 1000)
 if "--ntrain" in sys.argv:                  # the other networks were trained on 5000 scenes
     N_TR = int(sys.argv[sys.argv.index("--ntrain") + 1])
@@ -89,6 +91,8 @@ SUFFIX = (sys.argv[sys.argv.index("--suffix") + 1] if "--suffix" in sys.argv els
 BATCH = 128
 MAP_BETAS = (0.0, 0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 1e3)  # DoAFormer-Lite: likelihood weights tried on validation
 MAP_KAPPAS = (1.0, 1.5, 2.0, 3.0, float("inf"))      # DoAFormer-Lite: pair windows (in sigma) tried on validation
+MAP_BOOT, MAP_BOOT_SEED, MAP_BOOT_CI = 2000, 0, (2.5, 97.5)   # the deck's paired bootstrap (build_deck._pair_word)
+DFMAP_DROPOUT = float(sys.argv[sys.argv.index("--dropout") + 1]) if "--dropout" in sys.argv else 0.0   # doaformermap
 RETUNE = "--retune" in sys.argv     # doaformerlite: re-tune the MAP readout of the saved checkpoint, no training
 SINGLE_FRAC, COH_FRAC = 0.34, 0.33          # 34% single / 33% independent pair / 33% coherent pair
 TAG = "real" if REAL else ("datasim" if DATASIM else "synth")
@@ -198,13 +202,22 @@ SPEC = {
                                     fine_cols_per_180deg=int(round(900 * 180 / 140)),
                                     eval_chunk=32,   # fine-grid validation pass is memory-bound; 256 OOMs here
                                     p_init_decay=0.2, peak_lim_deg=70.0, angle_dependent_reg=True)),
-    "music":     ("SubspaceNet", dict(tau=7, diff_method="music_1D")),
+    # residual_weight_init 0 (2026-12-07): the untrained network is MUSIC on the sample covariance, and the epoch-0
+    # validation below keeps that start if training never beats it.
+    "music":     ("SubspaceNet", dict(tau=7, diff_method="music_1D", residual_weight_init=0.0)),
     # refine_deg=0: validation (eval mode) must score the RAW output the bench reports. With the
     # class default (12) every single-source validation estimate was snapped to the ML peak, so the
     # checkpoint was chosen blind to the network's own single-source error (bench: +1.1 deg outward).
     "doaformer": ("DoAFormer", dict(d_model=96, nhead=4, num_encoder_layers=3, num_decoder_layers=2,
                                     dim_feedforward=192, input_mode="both", refine_deg=0)),
     "doaformerlite": ("DoAFormerLite", dict()),        # its constructor defaults are the design
+    # DoAFormer at its own size (d_model 96, 3 + 2 layers, FFN 192) with Lite's sigma head and MAP readout
+    # (2026-12-07): the two then differ only in size. Before, DoAFormer had no likelihood readout at all (its local
+    # refine skips sources < 60 deg apart), and that, not its network, is why it trailed Lite. Dropout is Lite's (0):
+    # with DoAFormer's 0.1 the 20k run under-fitted (final train NLL -0.38, Lite's -0.90, at 0: -2.37; synth;
+    # data/simulations/results/task62_train_record.json) and trailed Lite on dev.
+    "doaformermap": ("DoAFormerLite", dict(d_model=96, nhead=4, num_encoder_layers=3, num_decoder_layers=2,
+                                           dim_feedforward=192, dropout=DFMAP_DROPOUT)),
 }[WHICH]
 model = (ModelGenerator().set_model_type(SPEC[0]).set_system_model(SM)
          .set_model_params(SPEC[1]).set_model()).model.to(device)
@@ -303,6 +316,11 @@ if RETUNE:
     r = model.load_state_dict(torch.load(OUT, map_location=device), strict=False)   # older files lack newer readout buffers
     print(f"retune {OUT}: missing {r.missing_keys} unexpected {r.unexpected_keys}", flush=True)
     bsd, best = copy.deepcopy(model.state_dict()), float("nan")
+else:
+    # Epoch 0 is validated too (2026-12-07): a network built to start at its classical special case (SubspaceNet,
+    # residual_weight_init 0) then keeps that start if no trained epoch beats it on validation.
+    best = run(VA, False); bsd = copy.deepcopy(model.state_dict())
+    print(f"ep  0 (init) val={best:.4f}", flush=True)
 for ep in range(0 if RETUNE else EPOCHS):
     tl = run(TR, True); sch.step()
     if ep % VAL_EVERY == 0 or ep == EPOCHS - 1:          # always validate the FIRST and LAST epoch
@@ -311,24 +329,37 @@ for ep in range(0 if RETUNE else EPOCHS):
         print(f"ep{ep+1:3d} train={tl:.4f} val={vl:.4f} (best {best:.4f})", flush=True)
     else:
         print(f"ep{ep+1:3d} train={tl:.4f}", flush=True)
-if WHICH == "doaformerlite":
+if WHICH in ("doaformerlite", "doaformermap"):
     # The MAP readout is tuned on the VALIDATION set by the bench's own headline score (RMS of
     # per-scene GOSPA) and saved inside the checkpoint (persistent buffers): beta_single on the
     # one-source scenes, (beta_pair_inc, beta_pair_coh, kappa) on the pairs. Never on the bench.
     from deck.doa_scenes import gospa_sets
     model.load_state_dict(bsd); model.eval()
-    def val_gospa(M):
+    def val_gospa(M, per=False):
         g = []
         for x, sn, ang in batches([d for d in VA if d[1] == M], BATCH, False, brng):
             with torch.no_grad():
                 est = np.rad2deg(model(x, M)[0].cpu().numpy())
             g += [gospa_sets(e, t) for e, t in zip(est, np.rad2deg(ang.cpu().numpy()))]
-        return float(np.sqrt(np.mean(np.square(g))))
+        return np.asarray(g, float) if per else float(np.sqrt(np.mean(np.square(g))))
     model.use_map = False; mu1, mu2 = val_gospa(1), val_gospa(2); model.use_map = True
-    s1 = {}
+    s1, g1 = {}, {}
     for b in MAP_BETAS:
-        model.map_beta_single.fill_(b); s1[b] = val_gospa(1)
-    b1 = min(s1, key=s1.get); model.map_beta_single.fill_(b1)
+        model.map_beta_single.fill_(b); g1[b] = val_gospa(1, per=True)
+        s1[b] = float(np.sqrt(np.mean(np.square(g1[b]))))
+    b1 = min(s1, key=s1.get)
+    # One source: the largest weight is the ML peak, the classical special case. A smaller weight is taken only if it
+    # beats the ML peak on validation by the paired bootstrap (2026-12-07: the synth 20k Lite picked 4 over 1000 by
+    # 0.751 vs 0.767 on 374 scenes, and trailed the ML peak on dev, 0.900 vs 0.868).
+    b_ml = max(MAP_BETAS)
+    if b1 != b_ml:
+        idx = np.random.default_rng(MAP_BOOT_SEED).integers(0, len(g1[b1]), (MAP_BOOT, len(g1[b1])))
+        rms = lambda v: np.sqrt(np.mean(v ** 2, axis=-1))
+        hi = np.percentile(rms(g1[b1][idx]) - rms(g1[b_ml][idx]), MAP_BOOT_CI[1])
+        if hi >= 0:
+            print(f"beta_single {b1:g} does not beat the ML peak (beta {b_ml:g}) by the bootstrap: ML kept", flush=True)
+            b1 = b_ml
+    model.map_beta_single.fill_(b1)
     # Pairs, in two stages: one shared weight with the window kappa (logged for deck/lite_journey.py),
     # then the coherent / incoherent weights with kappa (the readout slides between them by the
     # pair's estimated coherence).

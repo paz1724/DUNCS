@@ -1142,6 +1142,48 @@ Status: Done (committed ae542f7)
 - `[x]` 2026-12-03: the generator-shift tables had been missed (impl shift slide, long decks' shift slide ②);
   they now show CRLB·√M too (shift cells are pairs: 0.29 → 0.41 at reuse ≥25, SNR 30–40 dB)
 
+## Task 62: Networks and classical rows at their optimum; DU prior-refine slide; algorithm block deck
+Date: 2026-12-07
+Request: why SubspaceNet got worse, fix it; why DoAFormer trails Lite, fix both; all others to their optimum;
+a slide on DU's prior refine; a new deck of every algorithm block by block. "Do what you recommend and implement";
+20,000 training scenes, but no larger networks (memory matters).
+Status: Done, not committed (2026-12-07); open: the user to confirm Lite as the implementation choice
+- Findings (read-only, scratchpad snet_swap.py / lite_vs_dfm.py, 400 bench scenes per cell, Synth→Synth):
+  - SubspaceNet old net: 3.92 on 0°-phase mp15, 5.88 on random phase; new net 5.68; new + ML refine 4.85
+    vs MUSIC + ML refine 4.68 → the 11-30 retrain trails its classical special case (bug)
+  - DoAFormer net beats Lite's net alone (reuse15 3.26 vs 3.61, mp15 3.42 vs 3.81); full Lite 2.87 / 2.85:
+    Lite's lead is its σ head + MAP readout, which DoAFormer lacks (its refine skips pairs < 60° apart)
+- `[x]` A: SubspaceNet: r = 0 init (= MUSIC at start), epoch-0 validation, 20k scenes (same 43k weights).
+  Plain refine trails MUSIC + ML refine (dev 0/13/2); DU's prior and a tuned prior trail too
+  (deck/ssn_prior_tune.py). ADOPTED: eval_150.two_start / ssn_refine — refine from the net's AND MUSIC's
+  angles, keep the smaller resid, then the edge drop: dev 4/11/0, held-out 6/9/0 vs MUSIC + ML refine.
+  Row label "SubspaceNet + ML refine"; hidden raw row "SubspaceNet-MUSIC (raw)".
+  After the bench (its 3 Sim→Sim pair cells: refine trails raw): per-domain last stage, decided on dev by
+  deck/ssn_domain_check.py (rule fixed first): the DataSim-trained net reports its own angles (dev vs refine 1/4/0,
+  vs MUSIC + ML refine 1/4/0; held-out 2/3/0 both); the synthetic net keeps the refine (raw trails it in 4 dev cells).
+  eval_150.SSN_REFINE_DOMS = ("synth",); bench row rescored with `--add SubspaceNet-MUSIC` (backup eval_150_pre_ssndom)
+- `[x]` B: DoAFormer = DoAFormerLite class at DoAFormer's size (d 96, 3 + 2 layers, FFN 192; 451,876 weights,
+  +97 for σ). Dropout 0.1 under-fit (train loss −0.38 vs Lite −0.90) → dropout 0 (−2.37): vs Lite dev
+  2/13/0, held-out 3/11/1. Lite on 20k: dev 6/9/0, held-out 4/11/0; one-source β kept at the ML peak unless
+  another β wins on validation by paired bootstrap. Hidden raw row "DoAFormer (raw)" (μ)
+- `[x]` C: classical: MFOCUSS pair λ 3e-4 kept on the new generator; edge drop kept; MUSIC + prior trails
+  (classical rows keep the plain refine)
+- `[x]` D: bench rerun + `--add SubspaceNet-MUSIC` (pair-cell mean GOSPA: SubspaceNet 5.20 → 4.22, vs MUSIC + ML
+  refine 9/6/0; DoAFormer 3.58 → 3.13, vs Lite 3/12/0, was 0/4/11; Lite 3.29 → 3.20, trails old Lite only in
+  mp25 Synth→Sim 3.14 → 3.35); held-out; hof_parity PASS; reference agent (Hof MATLAB, scenes 200–209 of all 15
+  cells): ports and bench traces exact, non-network rows bit-identical to pre_dec07; seed_verify PASS;
+  self-verify 13/13 confirmed (8 stale texts fixed). GUI check round 24 FAIL (false duplicate alarm on SubspaceNet's
+  deployed row) → fixed via eval_150 meta.ssn_refine (export + runChecks), round 24.1 PASS, no open rows
+- `[x]` E: DU prior-refine slide (what + why + example plot) in all decks; Task 62 journey slides
+  (add_t62_ssn_slide, add_t62_former_slide); rebuild all decks. Implementation deck: DoAFormer now ranks first
+  (102 won / 0 lost; Lite 99/3); Lite stays CHOSEN for memory (11× fewer weights, ties 12 of 15 cells),
+  the slides say where it trails (build_impl_deck FIRST / CHOSEN) — user to confirm
+- `[x]` F: new deck deck/build_algo_deck.py: every algorithm, block diagram → block slides (LaTeX, plot, legend,
+  why) → pseudocode; SubspaceNet block 6 "Two-start ML refine"; impl deck DoAFormer section follows the MAP model
+  (deck/doaformer_blocks.py). Design-presentation verifier: diagrams and pseudocode PASS; fixed MFOCUSS prune
+  threshold (was 1e-15 on the slide, code 10^(-150/20)), legend gaps, sentences > 17 words; 4 bullets per block
+  slide kept (does / in→out / why, as the request asked "why each block")
+
 ## In Progress
 
 

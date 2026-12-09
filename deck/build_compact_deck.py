@@ -41,7 +41,8 @@ DU = "DU-MFOCUSS"
 DEPLOYED = ["ML (beamscan)", "ML-2D (joint)", "MUSIC (classical)", "MFOCUSS", "IAA", "SubspaceNet-MUSIC", "DoAFormer",
             "DoAFormer-Lite", "DU-MFOCUSS"]
 RAW = {"MUSIC (classical)": "MUSIC (Hof raw)", "MFOCUSS": "MFOCUSS (Hof raw)", "IAA": "IAA (Hof raw)",
-       "DU-MFOCUSS": "DU-MFOCUSS (raw)"}
+       "DU-MFOCUSS": "DU-MFOCUSS (raw)", "SubspaceNet-MUSIC": "SubspaceNet-MUSIC (raw)",
+       "DoAFormer": "DoAFormer (raw)"}                  # the networks' raw rows since 2026-12-07
 shown = lambda m: LAB.get(m, m)
 g4 = lambda s, c, m, cells=CELLS: cells[f"{s}|{c}|{m}"][4]          # GOSPA [deg]
 
@@ -52,7 +53,8 @@ STYLE = {"ML (beamscan)": ("#0F6E5C", "o", True), "ML-2D (joint)": ("#B4531A", "
          "IAA": ("#7A5C15", "^", True), "IAA (Hof raw)": ("#6D4C9F", "^", False),
          "SubspaceNet-MUSIC": ("#CC8317", "v", True), "DoAFormer": ("#51A0AD", "<", True),
          "DoAFormer-Lite": ("#643E0F", "p", True), "DU-MFOCUSS": ("#8970CE", "h", True),
-         "DU-MFOCUSS (raw)": ("#4E328A", "h", False)}
+         "DU-MFOCUSS (raw)": ("#4E328A", "h", False),
+         "SubspaceNet-MUSIC (raw)": ("#9900DD", "v", False), "DoAFormer (raw)": ("#EE11FF", "<", False)}
 
 
 def mk(ax, x, y, m, **kw):
@@ -260,6 +262,15 @@ def single_vs_bound():
     return r(COLS[0], BASE), min(sim), max(sim)
 
 
+def best_pairs_txt():
+    """The deployed row with the lowest pair mean GOSPA, and Lite's when it is not Lite (the chosen, memory-light one)."""
+    pm = {m: np.mean([g4(s, c, m) for s in PAIRS for c in COLS]) for m in DEPLOYED}
+    best = min(pm, key=pm.get)
+    lite = "DoAFormer-Lite"
+    txt = f"Lowest pair mean GOSPA: {LAB.get(best, best)}, {pm[best]:.2f}°"
+    return txt if best == lite else txt + f"; Lite {pm[lite]:.2f}° with far fewer weights"
+
+
 def single_txt():
     a, lo, hi = single_vs_bound()
     return f"One source: the baseline at {a:.2f}× the bound on synthetic scenes; rows {lo:.1f}–{hi:.1f}× on DataSim"
@@ -299,7 +310,7 @@ def s_glance():
         f"Baseline: MFOCUSS + ML refine, Hof's code",
         f"DU-MFOCUSS never loses to it: beats {du_b}, ties {du_t}, trails {du_l} of 15 cells",
         f"Pairs, mean GOSPA: DU {mean(DU):.2f}° vs MFOCUSS {mean(BASE):.2f}°",
-        f"DoAFormer-Lite is best on pairs: {mean('DoAFormer-Lite'):.2f}°",
+        best_pairs_txt(),
         single_txt(),
         "Multipath (coherent pairs) is the hard case",
     ], size=15)
@@ -510,20 +521,41 @@ def lite_below():
     return sum(g4(s, c, "DoAFormer-Lite") < CELLS[f"{s}|{c}|CRLB"][0] * np.sqrt(2) for s in PAIRS for c in COLS)
 
 
+def s_du_why():
+    """2026-12-07, the user: "Explain in a dedicated slide the prior refine of the du mfocuss and why we need it, with an
+    example plot". The same slide as the long decks' (build_deck.add_du_prior_why_slide)."""
+    B.add_du_prior_why_slide()
+
+
+def s_t62_ssn():
+    """2026-12-07 (Task 62): why SubspaceNet dropped and its fix; the long decks' slide (build_deck.add_t62_ssn_slide)."""
+    B.add_t62_ssn_slide()
+
+
+def s_t62_former():
+    """2026-12-07 (Task 62): why DoAFormer trailed Lite and its fix; the long decks' slide (build_deck.add_t62_former_slide)."""
+    B.add_t62_former_slide()
+
+
 def s_learned():
-    sl = slide("The learned networks", "SubspaceNet", "Trained per domain on 5,000–20,000 scenes; all told M")
+    sl = slide("The learned networks", "SubspaceNet", "Trained per domain on 20,000 scenes; all told M")
     acc = C_ACC("SubspaceNet")
-    rows = [("SubspaceNet-MUSIC", ["snapshot\nautocorrelations", "CNN", "learned\ncovariance", "MUSIC\npeaks"]),
-            ("DoAFormer", ["covariance\ntokens", "transformer\nencoder", "M source\nqueries", "angles\n(gridless)"]),
+    rows = [("SubspaceNet + ML refine", ["autocorrelations\n→ CNN", "learned\ncovariance", "MUSIC\npeaks",
+                                         "two-start\nML refine"]),
+            ("DoAFormer", ["DoAFormer-Lite's\ndesign, d = 96", "angle + its\nuncertainty", "MAP with the\nML likelihood",
+                           "angles"]),
             ("DoAFormer-Lite", ["39k-parameter\nDoAFormer", "angle + its\nuncertainty", "MAP with the\nML likelihood", "angles"])]
     for k, (name, steps) in enumerate(rows):
         y = 1.35 + k * 1.75
         label(sl, 0.3, y + 0.2, 2.4, 0.8, name, size=14, color=acc, bold=True, align=PP_ALIGN.LEFT)
         flow(sl, 2.6, y, 7.0, 1.0, steps, acc, gap=0.3, size=11)
+    nets = ["SubspaceNet-MUSIC", "DoAFormer", "DoAFormer-Lite"]
+    pm = {m: np.mean([g4(s, c, m) for s in PAIRS for c in COLS]) for m in nets}
+    best = min(pm, key=pm.get)
     pts(sl, 9.9, 1.4, 3.2, 5.5, [
-        "DoAFormer is gridless; the others read a steering grid",
-        "Strong on coherent pairs",
-        "Lite: best pair GOSPA",
+        "SubspaceNet refines from its and MUSIC's angles; keeps the better fit",
+        "DoAFormer and Lite: one design, two sizes",
+        f"Lowest pair mean GOSPA: {LAB.get(best, best)}, {pm[best]:.2f}°",
         f"Lite below the bound (CRLB·√M) in {lite_below()} of {len(PAIRS) * len(COLS)} pair cells: biased, "
         "not a bound violation",
     ], size=13)
@@ -660,6 +692,24 @@ def s_journeys():
          f"{mean_multi(J('eval_150_pre_edge.json')['cells']):.2f}°"],
     ])
 
+    old = J("eval_150_pre_dec07.json")["cells"]        # the bench before Task 62 (2026-12-07)
+    pm = lambda m, cells=CELLS: np.mean([g4(sc, c, m, cells) for sc in PAIRS for c in COLS])
+    move = lambda m: f"Pairs {pm(m, old):.2f} → {pm(m):.2f}°"
+    dev = J("net_optimum_dev_dec07.json")["types"]                       # Task 62's dev compares (frozen)
+    w = lambda k, x: f"{dev[k]['all'][x]} of {sum(dev[k]['all'].values())} dev cells"
+    s_journey("Journey III: the networks at their optimum (Dec 7)", [
+        ["Dec 7", "SubspaceNet trailed MUSIC + ML refine", "Start at r = 0 (MUSIC); 20,000 scenes, was 5,000",
+         "Beats the old net in " + w("SubspaceNet new | SubspaceNet deployed", "beats")],
+        ["Dec 7", "Refining its own angles still trailed", "Refine from its and MUSIC's angles; keep the better fit",
+         move("SubspaceNet-MUSIC")],
+        ["Dec 7", "DoAFormer trailed the smaller Lite", "Lite's σ head and MAP readout, same size",
+         "Still trails Lite in " + w("DoAFormer + MAP | Lite new", "trails")],
+        ["Dec 7", "The refine hurt the DataSim net (echoes)", "That net keeps its own angles",
+         (lambda v: f"Trails in {sum(v[st][k]['trails'] for st in ('dev', 'held') for k in v[st] if k.startswith('SubspaceNet raw'))} "
+                    f"dev or held-out cells")(J("ssn_domain_check.json")["verdict"]["datasim"])],
+        ["Dec 7", "Dropout 0.1 under-fit it", "No dropout", "With the MAP readout: " + move("DoAFormer")],
+        ["Dec 7", "Lite trained on 5,000 scenes", "20,000 scenes, same 39k weights", move("DoAFormer-Lite")],
+    ])
 
 def s_earlier():
     sl = slide("Earlier studies (older evaluation; details in the long deck)", "Results", "Each in one line")
@@ -683,7 +733,7 @@ def s_conclusions():
         "Classical baseline = Hof's own code, MATLAB-exact",
         f"DU-MFOCUSS: {J('du_params.json')['synth']['learned_params']} learned numbers, never trails MFOCUSS ({b} wins, {l} losses)",
         f"Pairs: DU {mean(DU):.2f}° vs MFOCUSS {mean(BASE):.2f}° mean GOSPA",
-        f"DoAFormer-Lite: best on pairs, {mean('DoAFormer-Lite'):.2f}°",
+        best_pairs_txt(),
         single_txt(),
         "Bench numbers re-derived by a separate verifier",
     ], size=17)
@@ -714,7 +764,7 @@ def main():
     B.prs = Presentation()
     B.prs.slide_width, B.prs.slide_height = Inches(B.SLIDE_W), Inches(B.SLIDE_H)
     for f in (s_title, s_glance, s_agenda, s_problem, s_scenes, s_metric, s_method_map, s_hof, s_refine,
-              s_mfocuss_du, s_gate, s_learned, s_results_matrix, s_du_vs_mf, s_distributions, s_real, s_verify, s_gui,
+              s_mfocuss_du, s_gate, s_du_why, s_t62_ssn, s_t62_former, s_learned, s_results_matrix, s_du_vs_mf, s_distributions, s_real, s_verify, s_gui,
               s_journeys, s_earlier, s_conclusions, s_appendix):
         f()
     n = len(B.prs.slides)

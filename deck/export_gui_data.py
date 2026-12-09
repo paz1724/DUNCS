@@ -27,8 +27,8 @@ COL_TABLE = {"Synth-to-Synth": "Synth\u2192Synth", "Synth-to-Sim": "Synth\u2192S
 # Each "(Hof raw)" / "(raw)" row sits under the row that ends in the count-aware ML refinement of it. Rows are
 # keyed by their results-file names here; the GUI gets each under the name it is shown by (the run's meta.labels).
 METHODS = ["ML (beamscan)", "ML-2D (joint)", "ML-AP (alt. proj.)", "MUSIC (classical)", "MUSIC (Hof raw)",
-           "MFOCUSS", "MFOCUSS (Hof raw)", "IAA", "IAA (Hof raw)", "SubspaceNet-MUSIC", "DoAFormer",
-           "DoAFormer-Lite", "DU-MFOCUSS", "DU-MFOCUSS (raw)",
+           "MFOCUSS", "MFOCUSS (Hof raw)", "IAA", "IAA (Hof raw)", "SubspaceNet-MUSIC", "SubspaceNet-MUSIC (raw)",
+           "DoAFormer", "DoAFormer (raw)", "DoAFormer-Lite", "DU-MFOCUSS", "DU-MFOCUSS (raw)",
            "DU-MFOCUSS-guarded"]   # a row the run lacks is skipped
 
 
@@ -88,6 +88,10 @@ def main():
                    "du_row": lab.get("DU-MFOCUSS", "DU-MFOCUSS"), "du_deploy": table["meta"].get("du_deploy"),
                    # a pair angle the refinement leaves on the cone edge is not reported (2026-11-23)
                    "refine_drop_edge": table["meta"].get("refine_drop_edge"),
+                   # SubspaceNet's deployed row climbs only in these columns, else it is its raw row (2026-12-07)
+                   "ssn_refine": (lambda s: s and {"row": lab.get(s["row"], s["row"]), "raw": lab.get(s["raw"], s["raw"]),
+                                                   "columns": [c for c in COLS if COL_TABLE[c] in s["columns"]]}
+                                  )(table["meta"].get("ssn_refine")),
                    "note": table["meta"].get("note", "")}
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")

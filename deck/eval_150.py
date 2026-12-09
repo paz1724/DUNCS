@@ -180,6 +180,32 @@ def climb(p, j):
         j = k
 
 
+def two_start(x, raw, mu, M):
+    """The count-aware refinement (every angle kept) from a network's angles and from MUSIC's; the climb whose angles
+    leave the least snapshot power unexplained (resid) is kept, the network's on a tie. SubspaceNet's last stage
+    (2026-12-07): its r = 0 path is MUSIC, so MUSIC's refined pair, its classical special case, is always a candidate.
+    On dev (deck/net_optimum.py, seeds + 500000) the plain refine from the net's angles alone trailed MUSIC + ML
+    refine in 2 reuse cells; this one trails in none and beats it in 4 of 15 (held-out: 6 of 15)."""
+    a, b = (ml_refine_count(x, np.atleast_1d(np.asarray(s, float)), M, drop_edge=False) for s in (raw, mu))
+    return b if resid(x, b) < resid(x, a) else a
+
+
+# The SubspaceNet nets whose row ends in the two-start refine (deck/ssn_domain_check.py, 2026-12-07). The DataSim-
+# trained net reports its own angles: on dev its raw output trails neither the refine nor MUSIC + ML refine in any
+# Sim->Sim cell and beats both on multipath >= 25 deg (held-out: no trails, two beats each), where the echoes break
+# the ML model the refine fits. The synthetic-trained net's raw output trails the refine in 4 of 10 dev cells.
+SSN_REFINE_DOMS = ("synth",)
+
+
+def ssn_refine(x, raw, mu, M, dom):
+    """SubspaceNet's deployed estimate for the net trained on `dom`: two_start, then the cone-edge drop every plain
+    refined row has, for a domain in SSN_REFINE_DOMS; the net's own angles otherwise."""
+    if dom not in SSN_REFINE_DOMS:
+        return raw
+    est = two_start(x, raw, mu, M)
+    return drop_cone_edge(est, M) if REFINE_DROP_EDGE else est
+
+
 def ml_ap_doa(x, M, seeds=None, local=False, interior=False, monotone=False, order=False, log=None):
     """ALTERNATING-PROJECTION ML (Ziskind & Wax, IEEE T-ASSP 36(10):1553-1560, 1988).
 
@@ -456,21 +482,20 @@ def fit_pairs(B1, B2, R):
     return num / np.maximum(g1[:, None] * g2[None, :] - np.abs(G12) ** 2, 1e-12)
 
 
-def du_deploy(x, raw, refined, M):
-    """(DU-MFOCUSS's deployed estimate, its evidence): the refinement with a prior on DU's own angles (see
-    DU_PRIOR_WIN_DEG). One source, or DU returning fewer than M angles: the ML refinement, as before. Evidence:
-    source ("own", "refined", "near": a grid pair near DU's angles, or "one source" / "short"), the move from DU's own
-    angles and the refinement's, the log-likelihood gain of each over DU's own pair, w and both coherences."""
-    raw = np.sort(np.atleast_1d(np.asarray(raw, float)))
-    ref = np.sort(np.atleast_1d(np.asarray(refined, float)))
-    c_raw, c_ref = coherence(x, raw), coherence(x, ref)
-    ev = dict(coh_raw=c_raw, coh_refined=c_ref, win=DU_PRIOR_WIN_DEG)
-    if M < 2 or len(raw) != M or len(ref) != M:
-        return refined, dict(ev, source="one source" if M < 2 else "short", kept_raw=False)
-    w = float(np.exp((1 - c_ref) * np.log(DU_PRIOR_W_INC) + c_ref * np.log(DU_PRIOR_W_COH)))
-    gap = echo_gap(x, M)
-    if DU_ECHO_RULE and gap > DU_ECHO_GAP:             # echoes: a stronger prior on DU's own angles (off since 11-30)
-        w *= DU_ECHO_W
+def prior_w(c_ref, w_inc=DU_PRIOR_W_INC, w_coh=DU_PRIOR_W_COH):
+    """The prior search's weight on the fit: w_inc at coherence 0, w_coh at 1, geometric in between."""
+    return float(np.exp((1 - c_ref) * np.log(w_inc) + c_ref * np.log(w_coh)))
+
+
+def prior_pick(w, Lc, Dc):
+    """The index of the candidate with the lowest w * L + move^2; on a tie, the smaller move."""
+    return np.lexsort((Dc, w * Lc + Dc))[0]
+
+
+def prior_candidates(x, raw, ref):
+    """The prior search's candidates for a sorted pair raw and its sorted refinement ref: every grid pair within
+    DU_PRIOR_WIN_DEG of raw, then raw, then ref. Returns (angles [K, 2], their L = N T ln tr[P_perp R], their
+    squared move from raw)."""
     R = (x @ x.conj().T) / x.shape[1]
     t = float(np.real(np.trace(R)))
     L = lambda fit: x.size * np.log(np.maximum(t - fit, DU_PRIOR_POWER_FLOOR * t))
@@ -484,7 +509,27 @@ def du_deploy(x, raw, refined, M):
                           raw[None], ref[None]])
     Lc = np.concatenate([Lg[ok], [pair_L(raw), pair_L(ref)]])
     Dc = np.sum((ang - raw) ** 2, axis=1)
-    j = np.lexsort((Dc, w * Lc + Dc))[0]               # the lowest cost; on a tie, the smaller move
+    return ang, Lc, Dc
+
+
+def du_deploy(x, raw, refined, M, w_inc=DU_PRIOR_W_INC, w_coh=DU_PRIOR_W_COH):
+    """(DU-MFOCUSS's deployed estimate, its evidence): the refinement with a prior on DU's own angles (see
+    DU_PRIOR_WIN_DEG). One source, or DU returning fewer than M angles: the ML refinement, as before. Evidence:
+    source ("own", "refined", "near": a grid pair near DU's angles, or "one source" / "short"), the move from DU's own
+    angles and the refinement's, the log-likelihood gain of each over DU's own pair, w and both coherences.
+    w_inc, w_coh: the weights (DU's by default; another method's last stage may pass its own)."""
+    raw = np.sort(np.atleast_1d(np.asarray(raw, float)))
+    ref = np.sort(np.atleast_1d(np.asarray(refined, float)))
+    c_raw, c_ref = coherence(x, raw), coherence(x, ref)
+    ev = dict(coh_raw=c_raw, coh_refined=c_ref, win=DU_PRIOR_WIN_DEG)
+    if M < 2 or len(raw) != M or len(ref) != M:
+        return refined, dict(ev, source="one source" if M < 2 else "short", kept_raw=False)
+    w = prior_w(c_ref, w_inc, w_coh)
+    gap = echo_gap(x, M)
+    if DU_ECHO_RULE and gap > DU_ECHO_GAP:             # echoes: a stronger prior on DU's own angles (off since 11-30)
+        w *= DU_ECHO_W
+    ang, Lc, Dc = prior_candidates(x, raw, ref)
+    j = prior_pick(w, Lc, Dc)                          # the lowest cost; on a tie, the smaller move
     est = ang[j]
     same = lambda a, b: bool(np.max(np.abs(a - b)) <= DU_SAME_TOL_DEG)
     source = "own" if same(est, raw) else "refined" if same(est, ref) else "near"
@@ -573,12 +618,16 @@ def build(mt, pr, wf=None):
     return m
 
 # DU-MFOCUSS is the MFOCUSS row unrolled, with learned per-layer factors on that row's own (lambda, p), trained
-# by deck/train_du_hof.py; zero coefficients make it the MFOCUSS row exactly. SubspaceNet and
-# DoAFormer are the networks deck/retrain_150.py trains. DoAFormer reports its OWN output
-# (refine_deg=0): its local-ML polish made it equal the ML row on every single-source scene.
+# by deck/train_du_hof.py; zero coefficients make it the MFOCUSS row exactly. SubspaceNet, DoAFormer and
+# DoAFormer-Lite are the networks deck/retrain_150.py trains.
+# DoAFormer (since 2026-12-07): the DoAFormerLite class at DoAFormer's size (retrain_150 "doaformermap"): Lite's
+# sigma head and MAP readout on DoAFormer's d_model 96, 3 + 2 layers, FFN 192, so the two differ only in size. Its
+# network's own mu is the hidden "DoAFormer (raw)" row. Before, DoAFormer was a plain regression (DFP below, kept
+# for the history scripts), with no likelihood readout: that, not its network, is why it trailed Lite.
 MUP = dict(tau=7, diff_method="music_1D")
 DFP = dict(d_model=96, nhead=4, num_encoder_layers=3, num_decoder_layers=2, dim_feedforward=192, input_mode="both",
            refine_deg=0)
+DFMAP = dict(d_model=96, nhead=4, num_encoder_layers=3, num_decoder_layers=2, dim_feedforward=192, dropout=0.0)
 LEARNED = {}
 for dom in ("synth", "datasim"):
     wf = f"data/weights/du_hof_150MHz_{dom}.json"
@@ -586,17 +635,18 @@ for dom in ("synth", "datasim"):
         raise FileNotFoundError(wf)                         # never silently score an untrained DU
     LEARNED[dom] = dict(du=DUHofMFOCUSS(mfocuss_hof()).load(wf),
                         mus=build("SubspaceNet", MUP, f"music_150MHz_{dom}.pt"),
-                        dfm=build("DoAFormer", DFP, f"doaformer_150MHz_{dom}.pt"),
+                        dfm=build("DoAFormerLite", DFMAP, f"doaformermap_150MHz_{dom}.pt"),
                         lite=build("DoAFormerLite", {}, f"doaformerlite_150MHz_{dom}.pt"))
 print(f"carrier={CARRIER} MHz | all checkpoints loaded strictly | N={N}", flush=True)
 
 # ---- The local-ML refinement, as a row BESIDE each method that once ended in it ----
 # local_ml_refine replaces an estimate by the normalized-beamscan peak within +/-refine_deg of it,
-# only where no other estimate lies within refine_min_sep_deg. It runs on DoAFormer's own refine grid
-# with DoAFormer's own defaults, so "DoAFormer + ML refine" is DoAFormer(refine_deg=REFINE_DEG) exactly.
+# only where no other estimate lies within refine_min_sep_deg. It runs on the old DoAFormer's own refine grid
+# with its own defaults. Until 2026-12-07 "DoAFormer + ML refine" was that DoAFormer(refine_deg=REFINE_DEG) exactly;
+# since then it is the same polish on the new DoAFormer's network output ("DoAFormer (raw)").
 _DFA = {k: p.default for k, p in inspect.signature(DoAFormer.__init__).parameters.items()}
 REFINE_DEG, REFINE_MIN_SEP_DEG = float(_DFA["refine_deg"]), float(_DFA["refine_min_sep_deg"])
-REFINED = {"DoAFormer + ML refine": "DoAFormer"}     # row -> the method it refines
+REFINED = {"DoAFormer + ML refine": "DoAFormer (raw)"}     # row -> the method it refines (its network's own mu)
 # The classical spectral rows END in the count-aware ML refinement (ml_refine_count, since 2026-11-01);
 # Hof's own output is kept beside each as a "(Hof raw)" reference row. DU-MFOCUSS ends in the same stage,
 # so it still holds the (refined) MFOCUSS as its special case; its own output is "DU-MFOCUSS (raw)".
@@ -608,8 +658,9 @@ COUNT_REFINED = {"MUSIC (classical)": "MUSIC (Hof raw)", "MFOCUSS": "MFOCUSS (Ho
 # a seed in a side lobe climbs that lobe instead: IAA on 2 of 400 recordings). The keys stay the rows' names
 # in the results files, where older runs and before/after slides use them too.
 ROW_LABEL = {"MUSIC (classical)": "MUSIC + ML refine", "MFOCUSS": "MFOCUSS + ML refine",
-             "IAA": "IAA + ML refine", "DU-MFOCUSS": "DU-MFOCUSS + prior refine"}   # DU: du_deploy, since 2026-11-23
-                                                                                     # (+ gated refine, du_gate, before)
+             "IAA": "IAA + ML refine", "DU-MFOCUSS": "DU-MFOCUSS + prior refine",   # DU: du_deploy, since 2026-11-23
+             "SubspaceNet-MUSIC": "SubspaceNet + ML refine"}                        # (+ gated refine, du_gate, before)
+                                                                                     # SubspaceNet: ssn_refine, 2026-12-07
 _RG = np.deg2rad(np.linspace(*map(float, SM.params.doa_range), int(_DFA["refine_grid"])))
 _RG_T = torch.as_tensor(_RG, dtype=torch.float64, device=device)
 _RA = torch.as_tensor(np.asarray(SM.steering_vec(_RG)), dtype=torch.complex128, device=device)
@@ -645,6 +696,15 @@ def ml_refine_many(xs, doas, deg=REFINE_DEG):
 
 def md_(m, x, M):
     return np.rad2deg(m(torch.tensor(x, dtype=torch.complex128, device=device)[None], M)[0].cpu().numpy()).ravel()
+
+
+def md_raw(m, x, M):
+    """A DoAFormerLite-class network's own mu, its MAP readout off (use_map False)."""
+    m.use_map = False
+    try:
+        return md_(m, x, M)
+    finally:
+        m.use_map = True
 def resid(x, ang):
     if not len(np.atleast_1d(ang)):
         return 1.0                                       # no estimate explains none of x
@@ -653,19 +713,21 @@ def resid(x, ang):
     return float(np.linalg.norm(x - At @ S) / (np.linalg.norm(x) + 1e-12))
 
 METHODS = ["ML (beamscan)", "ML-2D (joint)", "ML-AP (alt. proj.)", "MUSIC (classical)", "MFOCUSS", "IAA",
-           "SubspaceNet-MUSIC", "DoAFormer", "DoAFormer + ML refine", "DoAFormer-Lite", "DU-MFOCUSS",
-           "DU-MFOCUSS-guarded", *COUNT_REFINED.values()]
+           "SubspaceNet-MUSIC", "SubspaceNet-MUSIC (raw)", "DoAFormer", "DoAFormer (raw)", "DoAFormer + ML refine",
+           "DoAFormer-Lite", "DU-MFOCUSS", "DU-MFOCUSS-guarded", *COUNT_REFINED.values()]
 def estimate(x, M, dom, refine_deg=REFINE_DEG):
     L = LEARNED[dom]
     o = {"ML (beamscan)": ml_doa(x, M), "ML-2D (joint)": ml2d_doa(x, M),
          "ML-AP (alt. proj.)": ml_ap_doa(x, M),
          "MUSIC (Hof raw)": classic_music(x, M),
          "MFOCUSS (Hof raw)": HOF["mfocuss"].mfocuss(x, M), "IAA (Hof raw)": HOF["iaa"].iaa(x, M),
-         "SubspaceNet-MUSIC": md_(L["mus"], x, M), "DoAFormer": md_(L["dfm"], x, M),
+         "SubspaceNet-MUSIC (raw)": md_(L["mus"], x, M), "DoAFormer": md_(L["dfm"], x, M),
+         "DoAFormer (raw)": md_raw(L["dfm"], x, M),
          "DoAFormer-Lite": md_(L["lite"], x, M),
          "DU-MFOCUSS (raw)": L["du"](x, M)}
     for row, base in COUNT_REFINED.items():
         o[row] = ml_refine_count(x, o[base], M, drop_edge=False if row in REFINE_KEEP_EDGE else None)
+    o["SubspaceNet-MUSIC"] = ssn_refine(x, o["SubspaceNet-MUSIC (raw)"], o["MUSIC (Hof raw)"], M, dom)  # 2026-12-07
     du_ref = o[DU_REFINED_KEY] = o["DU-MFOCUSS"]          # the guard picks between the two REFINED rows, as before
     o["DU-MFOCUSS-guarded"] = du_ref if resid(x, du_ref) <= resid(x, o["MFOCUSS"]) else o["MFOCUSS"]
     o["DU-MFOCUSS"], o[DU_GATE_KEY] = du_deploy(x, o["DU-MFOCUSS (raw)"], du_ref, M)
@@ -677,7 +739,10 @@ def estimate(x, M, dom, refine_deg=REFINE_DEG):
 ADDABLE = {"DoAFormer-Lite": lambda x, M, dom: md_(LEARNED[dom]["lite"], x, M),
            "ML-2D (joint)": lambda x, M, dom: ml2d_doa(x, M), "ML-AP (alt. proj.)": lambda x, M, dom: ml_ap_doa(x, M),
            "MFOCUSS (Hof raw)": lambda x, M, dom: HOF["mfocuss"].mfocuss(x, M),
-           "DU-MFOCUSS (raw)": lambda x, M, dom: LEARNED[dom]["du"](x, M)}
+           "DU-MFOCUSS (raw)": lambda x, M, dom: LEARNED[dom]["du"](x, M),
+           # SubspaceNet's deployed row from the scenes, as estimate() runs it (2026-12-07: per-domain last stage)
+           "SubspaceNet-MUSIC": lambda x, M, dom: ssn_refine(x, md_(LEARNED[dom]["mus"], x, M), classic_music(x, M), M,
+                                                             dom)}
 
 # scenario -> (n_src, gap, rho, power-imbalance)
 SCEN = {"single":      (1, None, 0.0, False),
@@ -727,7 +792,13 @@ RUN_NOTE = ("150 MHz; ML/MUSIC/MFOCUSS/IAA = Hof cArray ports (true M, +/-70 con
             f"prior was re-tuned on dev scenes (w_inc {DU_PRIOR_W_INC:.0f}, w_coh {DU_PRIOR_W_COH:.0f} deg^2) and its echo "
             "rule turned off. On 2026-12-02 DU-MFOCUSS was retrained against its deployed row: the DataSim weights "
             "changed (Sim->Sim column), the Synth ones were kept; the prior's re-tune picked the same w; its angles on the "
-            "cone edge stay reported (deck/du_edge_check.py, dev scenes).")
+            "cone edge stay reported (deck/du_edge_check.py, dev scenes). "
+            "On 2026-12-07 (deck/net_optimum.py, dev then held-out scenes) all three networks were retrained on 20,000 "
+            "scenes at their sizes: SubspaceNet with its residual starting at 0 (= MUSIC), and its row ends in the "
+            "count-aware refinement from its own AND MUSIC's angles, the better fit kept (ssn_refine), its own output the "
+            "'(raw)' row, for the synthetic-trained net only: the DataSim-trained net reports its own angles (deck/ssn_domain_check.py, SSN_REFINE_DOMS); DoAFormer is the DoAFormer-Lite class at DoAFormer's size (sigma head + MAP readout, dropout 0), "
+            "its network's own output the '(raw)' row; DoAFormer-Lite's one-source readout keeps the ML peak unless "
+            "another weight beats it on validation (paired bootstrap).")
 
 
 def cell_scenes(scen, cname, n=N, parts=None, rho=None, snr_range=None):
@@ -800,13 +871,17 @@ def main():
                                   "w_inc": DU_PRIOR_W_INC, "w_coh": DU_PRIOR_W_COH, "win_deg": DU_PRIOR_WIN_DEG,
                                   "echo_rule": DU_ECHO_RULE, "echo_gap": DU_ECHO_GAP, "echo_w": DU_ECHO_W},
                        refine_drop_edge={"on": REFINE_DROP_EDGE, "cone_edge_deg": CONE_EDGE_DEG,
-                                         "keep_all_m": list(REFINE_KEEP_EDGE)})
+                                         "keep_all_m": list(REFINE_KEEP_EDGE)},
+                       # SubspaceNet's deployed row climbs (ssn_refine) only in these columns; elsewhere it is its
+                       # net's own angles, i.e. its raw row (2026-12-07)
+                       ssn_refine={"row": "SubspaceNet-MUSIC", "raw": "SubspaceNet-MUSIC (raw)",
+                                   "columns": [c for c, dom, _ in COLUMNS if dom in SSN_REFINE_DOMS]})
     if ADD_COUNT:                                  # the rows it rescores describe themselves
         out["meta"].pop("ap_refine_win_deg", None)   # the window the hill-climb replaced
         out["meta"].pop("du_gate_coherence", None)   # the |rho| threshold the MAP gate replaced (2026-11-23)
         out["meta"].pop("du_gate", None)             # the MAP gate the prior refinement replaced (2026-11-23 evening)
         out["meta"].update(note=RUN_NOTE, count_refined=COUNT_REFINED, beam_half_width_deg=BEAM_HALF_WIDTH_DEG)
-    if ADD in ("ML-2D (joint)", "ML-AP (alt. proj.)"):     # their grid and spacing rule are in the note
+    if ADD in ("ML-2D (joint)", "ML-AP (alt. proj.)", "SubspaceNet-MUSIC"):   # their rules are in the note
         out["meta"].update(note=RUN_NOTE)
     if ADD in ("MFOCUSS (Hof raw)", "DU-MFOCUSS (raw)"):   # MFOCUSS's lambda policy, which DU-MFOCUSS scales
         out["meta"].update(note=RUN_NOTE, mfocuss_pair_lambda=PAIR_LAMBDA)

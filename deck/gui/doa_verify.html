@@ -394,11 +394,15 @@ const PALETTE = ["#0F6E5C","#B4531A","#3D5A98","#8A2E5D","#4E7A29","#9E2B2B",
 // vision, and >= 3:1 contrast on the light surface. A method not listed takes PALETTE by its position.
 // 2026-11-21: DoAFormer (was #356B4A, 2.0 from ML) and SubspaceNet-MUSIC (was #A8452E, 0.4 from MUSIC (Hof raw)
 // under colour-blind vision) re-picked by the same rule: now at least 10.1 and 8.6 from every other colour.
+// 2026-12-07: the new raw rows, SubspaceNet-MUSIC (raw) #9900DD and DoAFormer (raw) #EE11FF, by the same rule
+// (8.4 and 8.2; none within the palette's own chroma reaches 7.2). The deployed SubspaceNet row is now shown as
+// "SubspaceNet + ML refine" (eval_150.ROW_LABEL) and keeps its colour.
 const METHOD_COLOR = {
   "ML (beamscan)": "#0F6E5C", "ML-2D (joint)": "#B4531A", "ML-AP (alt. proj.)": "#3D5A98",
   "MUSIC + ML refine": "#8A2E5D", "MUSIC (Hof raw)": "#4E7A29", "MFOCUSS + ML refine": "#9E2B2B",
   "MFOCUSS (Hof raw)": "#2E7D8C", "IAA + ML refine": "#7A5C15", "IAA (Hof raw)": "#6D4C9F",
-  "SubspaceNet-MUSIC": "#CC8317", "DoAFormer": "#51A0AD", "DoAFormer-Lite": "#643E0F",
+  "SubspaceNet-MUSIC": "#CC8317", "SubspaceNet + ML refine": "#CC8317", "SubspaceNet-MUSIC (raw)": "#9900DD",
+  "DoAFormer": "#51A0AD", "DoAFormer (raw)": "#EE11FF", "DoAFormer-Lite": "#643E0F",
   "DU-MFOCUSS + prior refine": "#8970CE", "DU-MFOCUSS (raw)": "#4E328A", "DU-MFOCUSS-guarded": "#A27964"};
 // Each method's MARKER, as in MATLAB's plots, so identity never rests on colour alone (with 15 rows no palette
 // keeps every pair apart for colour-blind readers). One shape per method family: filled for the row the bench
@@ -409,7 +413,8 @@ const METHOD_MARKER = {
   "MUSIC + ML refine": ["s", true], "MUSIC (Hof raw)": ["s", false],
   "MFOCUSS + ML refine": ["d", true], "MFOCUSS (Hof raw)": ["d", false],
   "IAA + ML refine": ["^", true], "IAA (Hof raw)": ["^", false],
-  "SubspaceNet-MUSIC": ["v", true], "DoAFormer": ["<", true], "DoAFormer-Lite": ["p", true],
+  "SubspaceNet-MUSIC": ["v", true], "SubspaceNet + ML refine": ["v", true], "SubspaceNet-MUSIC (raw)": ["v", false],
+  "DoAFormer": ["<", true], "DoAFormer (raw)": ["<", false], "DoAFormer-Lite": ["p", true],
   "DU-MFOCUSS + prior refine": ["h", true], "DU-MFOCUSS (raw)": ["h", false], "DU-MFOCUSS-guarded": [">", true]};
 const MARKER_CYCLE = [["o", true], ["s", true], ["d", true], ["^", true], ["v", true], ["<", true], [">", true],
                       ["p", true], ["h", true], ["x", false], ["+", false], ["*", false]];
@@ -429,7 +434,7 @@ const ESTIMATE_STACK_GAP_PX = 2;   // spectrum estimates at one spot (methods ag
                             // Nesting them (0.62x smaller inside each other) hid up to 6 of 7 (GUI check round 6, C1)
 const DUPLICATE_ROWS = ["ML-AP (alt. proj.)", "DU-MFOCUSS-guarded"];   // off on load: duplicates of a row above
 const RAW_ROWS = ["MUSIC (Hof raw)", "MFOCUSS (Hof raw)", "IAA (Hof raw)",   // each method's own output, before the
-                  "DU-MFOCUSS (raw)"];   // count-aware ML refinement its + ML refine row ends in: on on load, beside it
+                  "DU-MFOCUSS (raw)", "SubspaceNet-MUSIC (raw)", "DoAFormer (raw)"];   // count-aware ML refinement its + ML refine row ends in: on on load, beside it
 const DEPLOYED_OUT = [...DUPLICATE_ROWS, ...RAW_ROWS];   // the Deployed button: the rows the bench deploys
 const JOINT_ML = ["ML-2D (joint)", "ML-AP (alt. proj.)",   // the joint-ML searches a count-refined row climbs,
                   "DU-MFOCUSS-guarded"];                    // and the guard that picks between two refined rows
@@ -632,17 +637,23 @@ function runChecks(ctx) {
   // Count-refined rows climb the joint-ML criterion from their Hof row's peaks, so two of them, or one
   // and a joint-ML search, land on the same optimum whenever their seeds share its basin; and a refined
   // row keeps its Hof row's estimate where that already sits on the optimum.
-  const CR = DATA.meta.count_refined || {};
+  // SubspaceNet's deployed row ends in the ML refine only in the columns of a net that refines (eval_150.ssn_refine):
+  // there it is a count-refined row of its raw output; in the others it IS its raw output (2026-12-07, GUI check 24).
+  const SR = DATA.meta.ssn_refine, srClimb = !!SR && SR.columns.includes(col), srOwn = !!SR && !srClimb;
+  const CR = Object.assign({}, DATA.meta.count_refined || {}, srClimb ? {[SR.row]: SR.raw} : {});
+  const ownRaw = (a, b) => srOwn && [a, b].includes(SR.row) && [a, b].includes(SR.raw);
   const isClimb = (a, b) => (a in CR || JOINT_ML.includes(a)) && (b in CR || JOINT_ML.includes(b))
                             || CR[a] === b || CR[b] === a;
-  const climbs = [];
+  const climbs = [], owns = [];
   // With one source a count-refined row climbs to the beamscan maximum (on Hof's 0.1-deg ML grid), so it
   // joins the ML family there, as the guard that picks between two refined rows does.
   const inFamily = m => ML_FAMILY.includes(m) || m in CR || m === "DU-MFOCUSS-guarded";
   for (let i = 0; i < names.length; i++)
     for (let j = i + 1; j < names.length; j++) {
       const f = identical(cell[names[i]], cell[names[j]], cell[names[i]].length);
-      if (oneSource && inFamily(names[i]) && inFamily(names[j])) {
+      if (ownRaw(names[i], names[j])) {
+        if (f >= DUP_NEAR) owns.push([names[i], names[j], f]);
+      } else if (oneSource && inFamily(names[i]) && inFamily(names[j])) {
         if (f >= DUP_NEAR) expected.push([names[i], names[j], f]);
       } else if (isClimb(names[i], names[j])) {
         if (f >= DUP_NEAR) climbs.push([names[i], names[j], f]);
@@ -653,7 +664,8 @@ function runChecks(ctx) {
   const fmt = l => l.slice(0, 4).map(d => `<code>${d[0]} = ${d[1]} (${(d[2] * 100).toFixed(0)}%)</code>`).join(", ")
                  + (l.length > 4 ? `, +${l.length - 4} more` : "");
   const expNote = (expected.length ? ` Expected, not counted: ${fmt(expected)}. With one source, the joint and alternating ML searches reduce to the beamscan, and classical MUSIC maximizes |u₁ᴴa|², the beamscan of the dominant eigenvector. The rows that end in the count-aware ML refinement (the + ML refine rows) climb to the top of their beamscan lobe on ML's own 0.1° grid: the maximum, unless a notch in the steering splits that top.` : "")
-    + (climbs.length ? ` Also expected: ${fmt(climbs)}. The + ML refine rows end in the count-aware ML refinement: from seeds in the same lobe it reaches the same joint-ML optimum (with one source, the top of the beamscan lobe), and it keeps a Hof estimate already on it. ML-2D and ML-AP search that same joint-ML criterion, so they agree wherever ML-AP converges. DU-MFOCUSS + prior refine is a MAP search near DU's own angles: the pair within ±6° of them, DU's own pair or its ML refinement, whichever minimises w(|rho|)·N·T·ln tr[P⊥R] + move². DU-MFOCUSS-guarded picks one of two refined rows.` : "");
+    + (climbs.length ? ` Also expected: ${fmt(climbs)}. The + ML refine rows end in the count-aware ML refinement: from seeds in the same lobe it reaches the same joint-ML optimum (with one source, the top of the beamscan lobe), and it keeps a Hof estimate already on it. ML-2D and ML-AP search that same joint-ML criterion, so they agree wherever ML-AP converges. DU-MFOCUSS + prior refine is a MAP search near DU's own angles: the pair within ±6° of them, DU's own pair or its ML refinement, whichever minimises w(|rho|)·N·T·ln tr[P⊥R] + move². DU-MFOCUSS-guarded picks one of two refined rows.` : "")
+    + (owns.length ? ` Also expected: ${fmt(owns)}. In this column SubspaceNet's DataSim-trained net reports its own angles (on dev scenes the ML refine never beat them), so its deployed row is its raw row.` : "");
   const pct = v => `${(v * 100).toFixed(0)}%`;
   out.push(dup.length ? {
     lvl: "bad", name: "Duplicate estimators",
@@ -661,7 +673,7 @@ function runChecks(ctx) {
   } : near.length ? {
     lvl: "warn", name: "Duplicate estimators",
     body: `${near.length} pair${near.length > 1 ? "s return" : " returns"} the same error on ${pct(DUP_NEAR)}–${pct(DUP_FAIL)} of source-realizations — partly, not wholly, the same estimator: ` + fmt(near) + "." + expNote
-  } : { lvl: "ok", name: "Duplicate estimators", body: `No ${expected.length || climbs.length ? "other " : ""}two selected algorithms return the same error on ≥${pct(DUP_NEAR)} of source-realizations — each cell reflects its own estimates.` + expNote });
+  } : { lvl: "ok", name: "Duplicate estimators", body: `No ${expected.length || climbs.length || owns.length ? "other " : ""}two selected algorithms return the same error on ≥${pct(DUP_NEAR)} of source-realizations — each cell reflects its own estimates.` + expNote });
 
   // 2. crowd tracking, over DISTINCT deployed rows: copies of one estimator (the ML family on one source)
   // would otherwise vote as several and make any crowd look common-mode

@@ -23,7 +23,7 @@ BATCH, BATCH_CALLS = 64, 10
 SCENES = [("single", 1), ("reuse15", 2)]
 COL = "Synth→Synth"
 CPU_THREADS = 1
-CKPT = {"SubspaceNet-MUSIC": "music_150MHz_synth.pt", "DoAFormer": "doaformer_150MHz_synth.pt",
+CKPT = {"SubspaceNet-MUSIC": "music_150MHz_synth.pt", "DoAFormer": "doaformermap_150MHz_synth.pt",
         "DoAFormer-Lite": "doaformerlite_150MHz_synth.pt"}
 
 

@@ -37,7 +37,7 @@ SHIFT_SNR_DB = (30.0, 40.0)                  # the SNR range of the SNR cell: fr
 SHIFT_SNR_SCEN = "reuse25"                   # as the 11-29 shift test (ML-2D 1.05 vs DoAFormer 2.84 deg there)
 SHIFT = {**{f"{s}|rho {r:g}": (s, r, None) for s in ("multipath15", "multipath25") for r in SHIFT_RHOS},
          f"{SHIFT_SNR_SCEN}|SNR {SHIFT_SNR_DB[0]:g}-{SHIFT_SNR_DB[1]:g} dB": (SHIFT_SNR_SCEN, None, SHIFT_SNR_DB)}
-NETS = {"DoAFormer": ("dfm", "DoAFormer", E.DFP, "doaformer"),
+NETS = {"DoAFormer": ("dfm", "DoAFormerLite", E.DFMAP, "doaformermap"),        # since 2026-12-07
         "DoAFormer-Lite": ("lite", "DoAFormerLite", {}, "doaformerlite"),
         "SubspaceNet-MUSIC": ("mus", "SubspaceNet", E.MUP, "music")}
 REFS = ("ML-2D (joint)", "ML (beamscan)")    # the classical references each network is compared with

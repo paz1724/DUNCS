@@ -73,6 +73,10 @@ COUNT_REFINE_NONE_NOTE = ("ML-refined from no start: {base} returned no angle, s
                           "show —")                     # GUI check round 22, row 12
 LITE_NOTE = ("MAP of the network's own estimate (the prior) and the ML likelihood; the curve is that likelihood, "
              "so |est − peak| is how far the prior holds the estimate off the likelihood's peak, not a move")
+SSN_TWO_NOTE = ("two starts: the ML refinement climbed from the network's angles and from MUSIC's, and {kept} climb was "
+                "kept (it leaves less of the snapshot power unexplained)")   # eval_150.two_start, 2026-12-07
+SSN_OWN_NOTE = ("the DataSim-trained net's own angles: on dev scenes the ML refine never beat them, "
+                "so this net's row is not refined")   # eval_150.SSN_REFINE_DOMS, deck/ssn_domain_check.py
 PRIOR_TAIL = ("|rho| {f} at the refined angles, w = {w} deg²{echo}; cost w·N·T·ln tr[P⊥R] + move² over the pairs within "
               "±{win}° of DU's angles, DU's own pair and its ML refinement")
 ECHO_ON = " (echo gap {g} > {t:g}: w × {k:.3g}, a stronger prior on DU's angles)"    # eval_150.du_deploy, 2026-11-24
@@ -268,7 +272,19 @@ def joint_profile(x, B, grid):
     return grid, 1.0 / np.maximum(total - best, RESID_FLOOR * total)
 
 
-def spectra(x, M, dom, est, refine_deg):
+def ssn_start(x, M, est, dom):
+    """The row SubspaceNet's deployed climb started from (eval_150.two_start): its network's own angles, or MUSIC's
+    where that climb leaves less of the snapshot power unexplained. A tie is the network's, as in two_start. A net
+    outside eval_150.SSN_REFINE_DOMS does not climb: its row is its own angles."""
+    raw = "SubspaceNet-MUSIC (raw)"
+    if dom not in E.SSN_REFINE_DOMS:
+        return raw
+    a = E.ml_refine_count(x, np.atleast_1d(np.asarray(est[raw], float)), M, drop_edge=False)
+    two = E.two_start(x, est[raw], est["MUSIC (Hof raw)"], M)
+    return raw if np.array_equal(np.sort(np.atleast_1d(two)), np.sort(np.atleast_1d(a))) else "MUSIC (Hof raw)"
+
+
+def spectra(x, M, dom, est, refine_deg, ssn_from):
     """Each method's readout spectrum as (grid_deg, linear power), or None for a gridless method.
 
     Read AFTER eval_150.estimate() ran on this scene: every method keeps the spectrum it picked its
@@ -286,18 +302,21 @@ def spectra(x, M, dom, est, refine_deg):
            "MUSIC (Hof raw)": hof(E.HOF["music"]),
            "MFOCUSS (Hof raw)": hof(E.HOF["mfocuss"]),
            "IAA (Hof raw)": hof(E.HOF["iaa"]),
-           "SubspaceNet-MUSIC": (np.rad2deg(_np(L["mus"].diff_method.angels)).ravel(),
-                                 _np(L["mus"].diff_method.music_spectrum).reshape(-1) ** 2),
-           "DoAFormer": None,
+           "SubspaceNet-MUSIC (raw)": (np.rad2deg(_np(L["mus"].diff_method.angels)).ravel(),
+                                       _np(L["mus"].diff_method.music_spectrum).reshape(-1) ** 2),
+           "DoAFormer (raw)": None,
            # DoAFormer-Lite reads its angles off the ML likelihood (with its own estimate as the prior),
            # so its curve is that likelihood: the beamscan for one source, the joint-ML profile for a pair.
+           # DoAFormer does the same since 2026-12-07 (the Lite class at DoAFormer's size).
            "DoAFormer-Lite": ml if M == 1 else joint_profile(x, E.A, E.MG),      # Hof's ML grid, as ML-2D (was 1 deg)
            "DU-MFOCUSS (raw)": hof(L["du"])}
+    out["DoAFormer"] = out["DoAFormer-Lite"]
     # A count-refined row draws its own method's spectrum (MFOCUSS's sparse atoms, MUSIC's pseudo-spectrum):
     # the peaks ml_refine_count started from. Its markers are the refined estimates, off those peaks by
     # what the refinement moved. (Drawing the ML criterion it climbed made MFOCUSS look like a beamscan.)
     for row, base in E.COUNT_REFINED.items():
         out[row] = out[base]
+    out["SubspaceNet-MUSIC"] = out[ssn_from]                    # the spectrum the kept climb started from
     took_du = np.array_equal(est["DU-MFOCUSS-guarded"], est[E.DU_REFINED_KEY])   # the guard picks refined rows
     out["DU-MFOCUSS-guarded"] = out["DU-MFOCUSS"] if took_du else out["MFOCUSS"]
     for row, base in E.REFINED.items():
@@ -404,7 +423,8 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
     refine_deg is the window of the "+ ML refine" rows; the evaluation stores them at E.REFINE_DEG."""
     M = len(gt)
     est = E.estimate(x, M, dom, refine_deg)
-    spec, took_du = spectra(x, M, dom, est, refine_deg)
+    ssn_from = ssn_start(x, M, est, dom)
+    spec, took_du = spectra(x, M, dom, est, refine_deg, ssn_from)
     skip_at = hof_skip_atom(x)
     skip_rows = {"ML (beamscan)", *E.COUNT_REFINED.values()}
     methods = {}
@@ -419,9 +439,9 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
             kept = "DU-MFOCUSS, always refined" if took_du else E.ROW_LABEL.get("MFOCUSS", "MFOCUSS")   # not the gated row
             notes.append(f"kept {kept} (smaller LS residual), whose curve this is")
         base = E.REFINED.get(m)
-        if m == "DoAFormer" or (base == "DoAFormer" and not refine_deg):
+        if m == "DoAFormer (raw)" or (base == "DoAFormer (raw)" and not refine_deg):
             notes.append("gridless set predictor, no spectrum")
-        if m == "DoAFormer-Lite":
+        if m in ("DoAFormer-Lite", "DoAFormer"):
             notes.append(LITE_NOTE)
         if base:
             b = np.sort(np.atleast_1d(est[base]).astype(float))
@@ -436,6 +456,11 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
             if edge:
                 notes.append(REFINE_EDGE_NOTE.format(k=f"{edge} of them" if len(e) > 1 else "it", deg=refine_deg))
         cbase = E.COUNT_REFINED.get(m)
+        if m == "SubspaceNet-MUSIC" and dom not in E.SSN_REFINE_DOMS:
+            notes.append(SSN_OWN_NOTE)
+        elif m == "SubspaceNet-MUSIC":                    # a count-refined row of the start its kept climb came from
+            cbase = ssn_from
+            notes.append(SSN_TWO_NOTE.format(kept="MUSIC's" if cbase == "MUSIC (Hof raw)" else "the network's"))
         gate = est.get(E.DU_GATE_KEY) if m == "DU-MFOCUSS" else None
         if gate:                                          # the refinement's move, each angle against its own start
             sm = start_move(x, est["DU-MFOCUSS (raw)"], M)    # (as Nearest peak pairs them), not on sorted angles
@@ -495,8 +520,9 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
             # off a peak of its own spectrum: the picker's fallback (or AP's stop). A refined row's
             # kept estimates sit on its BASE method's spectrum, not on the beamscan drawn for it. A
             # count-refined row (and the guard keeping one) is off its method's peaks by the refinement.
-            # DoAFormer-Lite's MAP estimate is off the likelihood's peak by design: LITE_NOTE already says so
-            if (not (base and refine_deg) and not cbase and m not in ("DU-MFOCUSS-guarded", "DoAFormer-Lite") and len(e)
+            # DoAFormer(-Lite)'s MAP estimate is off the likelihood's peak by design: LITE_NOTE already says so
+            if (not (base and refine_deg) and not cbase and m not in ("DU-MFOCUSS-guarded", "DoAFormer-Lite", "DoAFormer")
+                    and len(e)
                     and max(abs(a - v) for (a, _), v in zip(pk, e) if a is not None) > FALLBACK_STEPS * step):
                 notes.append(AP_NOTE if m == "ML-AP (alt. proj.)" else
                              ML2D_NOTE.format(sep=E.ML_MIN_PEAK_SEP_DEG) if m == "ML-2D (joint)" else FALLBACK_NOTE)

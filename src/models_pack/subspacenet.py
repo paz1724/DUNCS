@@ -43,7 +43,8 @@ class SubspaceNet(ParentModel):
 
     def __init__(self, tau: int, diff_method: str = "root_music",
                  system_model: SystemModel = None, field_type: str = "Far", eigen_regularization_weight=0,
-                 ideal_ula_cov_weight=0.0, criterion="rmspe", count_hidden: int = 64):
+                 ideal_ula_cov_weight=0.0, criterion="rmspe", count_hidden: int = 64,
+                 residual_weight_init: float = 0.1):
         """Initializes the SubspaceNet model.
 
         Args:
@@ -51,6 +52,9 @@ class SubspaceNet(ParentModel):
             tau (int): Number of auto-correlation lags.
             M (int): Number of sources.
             count_hidden (int): Hidden width of the source-count head.
+            residual_weight_init (float): Starting weight of the CNN term on the raw covariance. At 0 the
+                untrained network IS MUSIC on the sample covariance, so training starts from its classical
+                special case (2026-12-07: from 0.1 the 11-30 retrain ended below MUSIC on multipath).
 
         """
         super(SubspaceNet, self).__init__(system_model, criterion)
@@ -73,7 +77,7 @@ class SubspaceNet(ParentModel):
         # Residual/skip: blend the raw sample covariance into the learned one so a degenerate
         # CNN output (gram_diagonal_overload -> ~identity) cannot destroy an already-informative
         # covariance. Starts raw-dominated; the CNN learns a correction on top.
-        self.residual_weight = nn.Parameter(torch.tensor(0.1))
+        self.residual_weight = nn.Parameter(torch.tensor(float(residual_weight_init)))
         # Ideal-ULA covariance supervision (for the ESPRIT readout): when > 0, the learned covariance
         # is trained to match the IDEAL lambda/2-ULA covariance a_ideal(theta) a_ideal(theta)^H so that
         # ESPRIT's theta = -arcsin(phase/pi) readout (which assumes an ideal ULA) reads it correctly,

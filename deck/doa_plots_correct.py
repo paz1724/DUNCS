@@ -1,7 +1,7 @@
 """DOA power-spectrum sanity plots for the performance tables.
 
 Spectra: ML (beamscan) + classical MUSIC + MFOCUSS + IAA (Hof's cArray, ported exactly) +
-SubspaceNet-MUSIC + DU-MFOCUSS, plus DoAFormer angle markers (gridless, so no spectrum). Every one is
+SubspaceNet-MUSIC + DU-MFOCUSS, plus DoAFormer angle markers (its MAP readout draws no spectrum). Every one is
 deck/eval_150's OWN estimator (synth-trained networks), so the figures show the same estimators on the
 same scenarios that the tables score; each curve is the spectrum the estimate was read from. Each
 scene's DF error is scored by doa_scenes.score_scene -- the tables' one-to-one matching -- as the mean
@@ -69,14 +69,17 @@ def specs(x, M):
            "MFOCUSS": ref(E.HOF["mfocuss"], E.HOF["mfocuss"].mfocuss(x, M)),
            "IAA": ref(E.HOF["iaa"], E.HOF["iaa"].iaa(x, M))}
     mus_doa = deg(mus(xt, M)[0])                 # its spectrum is 1/||E_n^H a||: squared to power
-    out["SubspaceNet_MUSIC"] = (to_grid(mus.diff_method.music_spectrum.cpu().numpy().ravel() ** 2, mg_deg), mus_doa)
+    mus_psd = to_grid(mus.diff_method.music_spectrum.cpu().numpy().ravel() ** 2, mg_deg)
+    # its row since 2026-12-07: the ML refine from its own angles and from MUSIC's, the better fit kept
+    out["SubspaceNet_MUSIC"] = (mus_psd, np.sort(E.ssn_refine(x, mus_doa, E.classic_music(x, M), M, "synth")))
     raw = du(x, M)                               # DU's deployed row: the prior search near its own angles, with
     out["DU_MFOCUSS"] = hof(du, E.du_deploy(x, raw, E.ml_refine_count(x, raw, M, drop_edge=False), M)[0])   # all M refined
-    out["DoAFormer"] = (np.full_like(GRID, np.nan), deg(dfm(xt, M)[0]))   # gridless: angle-only
+    out["DoAFormer"] = (np.full_like(GRID, np.nan), deg(dfm(xt, M)[0]))   # its MAP readout (eval): angle-only
     return out
 
 # the .mat fields whose markers are a count-refined row's estimates -> that row's results-file name
-REFINED_FIELD = {"MUSIC_classical": "MUSIC (classical)", "MFOCUSS": "MFOCUSS", "IAA": "IAA", "DU_MFOCUSS": "DU-MFOCUSS"}
+REFINED_FIELD = {"MUSIC_classical": "MUSIC (classical)", "MFOCUSS": "MFOCUSS", "IAA": "IAA", "DU_MFOCUSS": "DU-MFOCUSS",
+                 "SubspaceNet_MUSIC": "SubspaceNet-MUSIC"}
 SCENES = [("single", [12.0], False, None, 1724), ("single", [-28.0], False, None, 2025),
           ("reuse15", [-20.0, -5.0], False, [0.7, 1.0], 1724), ("reuse15", [8.0, 25.0], False, [0.6, 1.0], 2025),
           ("multipath15", [-15.0, 3.0], True, None, 1724), ("multipath15", [18.0, 34.0], True, None, 2025)]
