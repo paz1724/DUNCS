@@ -1213,7 +1213,7 @@ Status: In progress
 ## Task 64: Explorer slides in the decks; DU block-1 figure; the Run form's time estimate
 Date: 2026-12-10
 Request: "design the explorer slides and fix the DU figure"; design approved ("yes implement").
-Status: Done (not committed)
+Status: Done (committed d865836)
 - `[x]` 1: DU block-1 figure (du_1): legend above the axes, y titles, schedule lines labelled at their ends, whole
   decades; figure values unchanged; the explorer's figure cache is keyed on the figure code's mtime
 - `[x]` 2: Explorer slides, numbers from JSON (deck/explorer/deck_data.py) and page shots (deck/explorer/shots.py):
