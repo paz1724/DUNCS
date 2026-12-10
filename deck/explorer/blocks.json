@@ -1,6 +1,6 @@
 {
  "source": "deck\\build_algo_deck.py",
- "source_hash": "799f90108b11",
+ "source_hash": "5d41efe668ac",
  "order": [
   "ml",
   "ml2d",
@@ -964,7 +964,7 @@
     ],
     [
      "DU-MFOCUSS",
-     "unrolls exactly these layers (the DU-MFOCUSS + prior refine tab)."
+     "unrolls exactly these layers (the DU-MFOCUSS tab)."
     ]
    ],
    "diag_syms": [
@@ -1462,7 +1462,7 @@
      "fig": "du_1",
      "scene": "pair",
      "eqs": [
-      "$\\displaystyle \\gamma^{(0)}_g=\\frac{s(\\theta_g)}{\\lVert s\\rVert_2},\\qquad(\\lambda^0_k,p^0_k)=\\text{MFOCUSS's schedule (the MFOCUSS + ML refine tab, block 2)}$"
+      "$\\displaystyle \\gamma^{(0)}_g=\\frac{s(\\theta_g)}{\\lVert s\\rVert_2},\\qquad(\\lambda^0_k,p^0_k)=\\text{MFOCUSS's schedule (the MFOCUSS tab, block 2)}$"
      ],
      "does": "runs MFOCUSS's own start: beamscan weights and its λ, p schedule.",
      "io": "the snapshots in; starting weights and the schedule out.",
@@ -1514,7 +1514,7 @@
      "scene": "pair",
      "eqs": [
       "$\\displaystyle \\omega_i=\\frac{\\sqrt{\\varsigma_i}}{\\varsigma_i+\\sqrt{\\lambda_k}},\\quad\\gamma_g\\leftarrow\\Big(\\tfrac1T\\sum_t|B_{gt}|^2\\Big)^{1-p_k/2}$",
-      "the MFOCUSS layer of the MFOCUSS + ML refine tab, with DU's $(\\lambda_k,p_k)$"
+      "the MFOCUSS layer of the MFOCUSS tab, with DU's $(\\lambda_k,p_k)$"
      ],
      "does": "runs Hof's MFOCUSS layers with DU's schedule.",
      "io": "the weights and DU's schedule in; the source estimate out.",
@@ -2857,7 +2857,7 @@
   },
   "pick": {
    "tex": "\\operatorname{pick}",
-   "meaning": "ML-AP's pick rule (the ML-AP tab, block 2)",
+   "meaning": "ML-AP's pick rule (the ML-AP (alt. proj.) tab, block 2)",
    "units": "--"
   },
   "climb": {
@@ -2867,7 +2867,7 @@
   },
   "MLAP": {
    "tex": "\\operatorname{ML\\text{-}AP}",
-   "meaning": "alternating-projection ML (the ML-AP tab)",
+   "meaning": "alternating-projection ML (the ML-AP (alt. proj.) tab)",
    "units": "--"
   },
   "mlrc": {

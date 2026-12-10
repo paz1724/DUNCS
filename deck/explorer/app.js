@@ -76,10 +76,10 @@ App.isDeployed = s => App.diff({ ...s, snr: null, rho: null }).length === 0;
 
 // ---------------------------------------------------------------- runs
 App.startRun = async function (setup, { activate = true, baselines = true, hidden = false } = {}) {
-  const st = await App.api("run", { setup: JSON.stringify(setup) });
+  const { setup: full, ...st } = await App.api("run", { setup: JSON.stringify(setup) });
   const known = !!(App.runs[st.id] && (App.runs[st.id].setup || App.runs[st.id].state));
   App.runs[st.id] = Object.assign(App.runs[st.id] || {}, { state: st });
-  if (!App.runs[st.id].setup) App.runs[st.id].setup = { ...setup, cells: setup.cells, first: setup.first, n: setup.n };
+  if (!App.runs[st.id].setup) App.runs[st.id].setup = full;     // the runner's setup: every parameter filled in
   if (hidden && !activate && !known) App.hide(st.id, false);
   if (activate) { App.unhide(st.id); App.st.run = st.id; App.saveHash(); }
   App.poll(st.id);
@@ -122,12 +122,14 @@ App.poll = async function (id) {
   r._polling = true;
   try {
     while (true) {
-      const st = await App.api("status", { id });
-      r.state = st;
-      App.status();
-      if (st.status === "done") { r.result = await App.api("result", { id }); r.setup = r.result.setup; break; }
-      if (st.status === "error" || st.status === "stopped") { if (st.error) App.toast(st.error); break; }
-      App.emit("progress");
+      try {
+        const st = await App.api("status", { id });
+        r.state = st;
+        App.status();
+        if (st.status === "done") { r.result = await App.api("result", { id }); r.setup = r.result.setup; break; }
+        if (st.status === "error" || st.status === "stopped") { if (st.error) App.toast(st.error); break; }
+        App.emit("progress");
+      } catch (e) { console.warn(`status of ${id}: ${e.message}; asking again`); }   // one dropped request
       await new Promise(res => setTimeout(res, App.POLL_MS));
     }
   } finally { r._polling = false; App.emit(); }

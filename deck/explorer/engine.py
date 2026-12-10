@@ -45,6 +45,7 @@ SEP_BIN_DEG = 5.0                                  # "vs separation" bins for pa
 PROGRESS_EVERY = 1                                 # scenes between status updates
 
 LOCK = threading.Lock()                            # replaced by the seed runner's RUN_LOCK in init()
+SCENE = threading.Lock()                           # runs take turns scene by scene (Job.run)
 HELPERS = {}                                       # the seed runner's display helpers (joint_profile), from init()
 
 
@@ -503,15 +504,26 @@ class Job:
                 M = E.SCEN[cell.split("|")[0]][0]
                 dom = COLS[cell.split("|")[1]][1]
                 recs = self.records.setdefault(cell, [])
-                for i, (gt, x, snr_db) in scenes(cell, st["first"], st["n"], st["snr"], st["rho"]):
+                it = scenes(cell, st["first"], st["n"], st["snr"], st["rho"])
+                while True:
                     if self.stop:
                         self.status = "stopped"
                         return
-                    with LOCK:
-                        raw, est, dt = estimate(st, x, M, dom)
-                    r = score(est, gt, x, M)
-                    r.update(i=i, gt=[round(float(v), DECIMALS) for v in np.sort(gt)], snr=round(float(snr_db), DECIMALS),
-                             raw=[round(float(v), DECIMALS) for v in raw], t=round(dt, 4))
+                    # runs take turns for a whole scene: started together, they take the sum of their own times,
+                    # instead of contending for the GIL between one run's estimator and another's scoring. The
+                    # runner's lock is held for the estimator only, so other requests get it between scenes
+                    with SCENE:
+                        tw = time.time()           # a scene's full time: drawing it, estimating, scoring
+                        nxt = next(it, None)
+                        if nxt is None:
+                            break
+                        i, (gt, x, snr_db) = nxt
+                        with LOCK:
+                            raw, est, dt = estimate(st, x, M, dom)
+                        r = score(est, gt, x, M)
+                        r.update(i=i, gt=[round(float(v), DECIMALS) for v in np.sort(gt)],
+                                 snr=round(float(snr_db), DECIMALS), raw=[round(float(v), DECIMALS) for v in raw],
+                                 t=round(dt, 4), wall=round(time.time() - tw, 4))
                     recs.append(r)
                     self.done += 1
             self.status = "done"
@@ -704,6 +716,7 @@ def registry():
         scenarios={s: dict(M=v[0], gap=v[1], rho=v[2], imbalance=v[3]) for s, v in E.SCEN.items()},
         columns=[dict(name=c[0], dom=c[1], datasim=c[2]) for c in E.COLUMNS], cells=CELLS,
         scene=dict(snr_db=list(D.SNR_DB_RANGE), T=E.T, N=int(E.HOF_PHASOR.shape[0]), cone_deg=E.FRONT[1],
+                   gen_s=timing.get("scene_gen"),        # seconds to draw one scene (parity.py), pair / single
                    rho_partial=D.RHO_PARTIAL, power_imbalance=list(D.POWER_IMBALANCE), sep_max_deg=D.SEP_MAX_DEG,
                    datasim_nrefl=list(D.DATASIM_NREFL), datasim_spread_deg=D.DATASIM_SPREAD_DEG,
                    datasim_power_budget=D.DATASIM_POWER_BUDGET, phase_noise_deg=D.PHASE_NOISE_DEG,

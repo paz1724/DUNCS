@@ -1208,7 +1208,25 @@ Status: In progress
     rounds 2-5 re-checked the fixes (KaTeX in block values, deck section refs, colours per run, compare table,
     Scene-tab runs hidden, hashchange, horizontal per-cell plot, signed zeros incl. the Scene truth note, Score/Flow wording)
   - open, needs the user: DU block-1 deck figure (legend over the curve, no y titles) is the algorithm deck's own
-    figure; Explorer slides in the decks
+    figure; Explorer slides in the decks (both done in Task 64)
+
+## Task 64: Explorer slides in the decks; DU block-1 figure; the Run form's time estimate
+Date: 2026-12-10
+Request: "design the explorer slides and fix the DU figure"; design approved ("yes implement").
+Status: Done (not committed)
+- `[x]` 1: DU block-1 figure (du_1): legend above the axes, y titles, schedule lines labelled at their ends, whole
+  decades; figure values unchanged; the explorer's figure cache is keyed on the figure code's mtime
+- `[x]` 2: Explorer slides, numbers from JSON (deck/explorer/deck_data.py) and page shots (deck/explorer/shots.py):
+  long decks +6 after Task 62 (overview, run, Monte Carlo, debug, blocks, checks); compact deck's GUI slide and
+  verify box; implementation deck +1; algorithm deck +1 after the title; old GUI-check slide in the past tense
+- `[x]` 3: Run form's time estimate (gui-check J7 FAIL on it): full-scene timing and scene skipping in parity.py;
+  the combined time of the run and its deployed comparisons; runs take turns per scene (GIL contention made a
+  batch 1.24-1.32x their sum, now 1.0x); progress ticks no longer redraw plots; the run route returns the full
+  setup (a console TypeError while comparisons ran); the poll loop asks again after a dropped request
+- `[x]` 4: checks: MATLAB reference MATCH (20 new scene runs, max |diff| 0), parity PASS, self-test 9/9,
+  gui-check J7b PASS
+  - open: the estimate reads about 0.7x of a batch under browser load (J7b row 3, low)
+  - not done: DOAI_Status.pptx refresh (a user-edited copy, 77 slide titles not in its source deck)
 
 ## In Progress
 

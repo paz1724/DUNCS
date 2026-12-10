@@ -18,6 +18,7 @@ E, D = X.E, X.D
 DB_FLOOR = -40.0                       # spectra are shown in dB re. their maximum, clipped here
 SPEC_DECIMALS = 3
 FIGS = X.OUT / "figs"
+FIG_CODE = X.ROOT / "deck/algo_deck_figures.py"   # a change to the figure code redraws every cached block figure
 DECK_VALS = X.ROOT / "data/simulations/results/algo_deck_figures.json"   # the deck's figures' legend values
 FIG_FUNCS = {                          # algorithm -> (figure function name, the scenes it takes)
     "ml": ("figs_ml", "SP"), "ml2d": ("figs_ml2d", "P"), "mlap": ("figs_mlap", "P"), "ref": ("figs_refine", "P"),
@@ -178,7 +179,8 @@ def block_figs(alg, cell=None, i=None, jid=None):
     else:
         S, P = item_scene, AF.scene("multipath15", i_p)
         used = dict(single=f"{cell} scene {i}", pair=f"{ex_cell_p} scene {i_p + 1} (the deck's example)")
-    key = hashlib.sha1(json.dumps([alg, cell, i, X.run_id(st) if jid else "deployed"]).encode()).hexdigest()[:12]
+    key = hashlib.sha1(json.dumps([alg, cell, i, X.run_id(st) if jid else "deployed",
+                                 FIG_CODE.stat().st_mtime_ns]).encode()).hexdigest()[:12]
     folder = FIGS / key
     fn, takes = FIG_FUNCS[alg]
     names = [b["fig"] for b in json.loads((X.ROOT / "deck/explorer/blocks.json").read_text(encoding="utf-8"))

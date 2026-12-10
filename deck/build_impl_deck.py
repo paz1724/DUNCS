@@ -2663,7 +2663,8 @@ SLIDES = [s_title, s_task, s_bench, s_gen_fix,
           s_ss_ml2d, s_ss_coherence, s_ss_coherence_after, s_ss_shift,
           s_ss_dfm_floor, *[lambda n=n: s_ss_dfm_ex(n) for n in range(len(DFF["examples"]))], s_ss_crlb,
           s_rank, s_top3, s_choice, s_final, s_final_rms_md, s_why, s_advantages,
-          s_tasks_title, *[lambda k=k: s_tasks(k) for k in range(-(-len(TASK_ROWS) // TASKS_PER_SLIDE))]]
+          s_tasks_title, *[lambda k=k: s_tasks(k) for k in range(-(-len(TASK_ROWS) // TASKS_PER_SLIDE))],
+          B.add_explorer_slide]                       # check any algorithm yourself: the DoA Explorer (12-10)
 
 
 def main():

@@ -25,6 +25,7 @@ SENS_ONLY = os.environ.get("EXPLORER_PARITY_SENS_ONLY") == "1"
 MATCH_TOL_DEG = 2e-3                      # as seed_server --verify: float noise passes, a one-step move does not
 SENS_CELL = "multipath15|Synth→Synth"
 SENS_N = 20
+GEN_N = 40                                # scenes drawn per cell to time the generator (part 3)
 SENSITIVITY = [                           # (alg, params, refine, refine_params): each must move some estimate,
                                           # against the same refinement at default parameters (none given: deployed)
     ("ml", {"power_ratio_min_max_th": 0.8}, None, None),
@@ -71,7 +72,7 @@ def main():
     for alg, a in ({} if SENS_ONLY else X.ALGOS).items():
         t0 = time.time()
         j = run(dict(alg=alg, cells=X.CELLS, first=1, n=K))
-        worst, n_bad, ts = 0.0, 0, {"pair": [], "single": []}
+        worst, n_bad, ts, tw = 0.0, 0, {"pair": [], "single": []}, {"pair": [], "single": []}
         for cell, recs in j.records.items():
             stored = tr[X._npz(cell, f"est__{a['row']}")]
             for r in recs:
@@ -83,7 +84,11 @@ def main():
                     n_bad += 1
                     print(f"  MISMATCH {alg} {cell} scene {r['i']}: run {e.tolist()} stored {s.tolist()}", flush=True)
                 ts["single" if cell.startswith("single|") else "pair"].append(r["t"])
+                tw["single" if cell.startswith("single|") else "pair"].append(r["wall"])
+        # the estimator's own time per scene (the candidates' cost column), and a scene's full time in a run
+        # (drawing it, estimating, scoring: the run-time estimate before Run)
         timing[alg] = {k: round(float(np.mean(v)), 4) for k, v in ts.items()}
+        timing[alg]["wall"] = {k: round(float(np.mean(v)), 4) for k, v in tw.items()}
         report["algorithms"][alg] = dict(max_diff_deg=worst, mismatches=n_bad, scenes=sum(map(len, j.records.values())),
                                          wall_s=round(time.time() - t0, 1), s_per_scene=timing[alg])
         bad += n_bad
@@ -110,6 +115,17 @@ def main():
               f"deployed rerun identical {same} -> {'ok' if ok else 'FAIL'}", flush=True)
     report["sensitivity"] = sens
     report["pass"] = bad == 0
+    # 3. drawing one scene: a run from scene `first` draws the first - 1 scenes before it too (the cell's generator is
+    # sequential), so the page's run-time estimate adds (first - 1) x this, per cell and per run it computes
+    gen = {"pair": [], "single": []}
+    for cell in X.CELLS:
+        t0 = time.time()
+        for _ in X.scenes(cell, 1, GEN_N):
+            pass
+        gen["single" if cell.startswith("single|") else "pair"].append((time.time() - t0) / GEN_N)
+    timing["scene_gen"] = {k: round(float(np.mean(v)), 5) for k, v in gen.items()}
+    print(f"drawing a scene: pair {timing['scene_gen']['pair']:.4f} s, single {timing['scene_gen']['single']:.4f} s",
+          flush=True)
     X.OUT.mkdir(parents=True, exist_ok=True)
     X.TIMING.write_text(json.dumps(timing, indent=1), encoding="utf-8")
     (X.OUT / "parity.json").write_text(json.dumps(X.clean(report), indent=1), encoding="utf-8")

@@ -132,7 +132,14 @@ Pages.estimator = {
     this.setup();
     Mc.build($("#mc", sec));
     Dbg.build($("#dbg", sec));
-    App.on(() => { this.runsList(); Mc.render(); Dbg.render(); });
+    // a progress tick changes only the runs list and a running run's counter: plots redraw when a run's status
+    // changes (App.poll emits then), so a batch's ticks do not redraw them while the runner still works
+    App.on(what => {
+      this.runsList();
+      const shown = App.runs[App.st.run];
+      if (what !== "progress" || (shown && shown.state && shown.state.status !== "done")) Mc.render();
+      if (what !== "progress") Dbg.render();
+    });
   },
   shown() { this.runsList(); Mc.render(); Dbg.render(); },
   pick(k) { this.form.alg = k; this.form.params = {}; this.form.refine = null; this.form.refine_params = {}; this.setup(); },
@@ -257,9 +264,20 @@ Pages.estimator = {
     if (dep && !f.snr && f.rho === null && f.first + f.n - 1 <= R.scene.bench_n) {
       el.textContent = "the deployed setting on the bench's own scenes: opens at once from the stored bench"; return;
     }
-    const sec = f.cells.reduce((s, c) => s + f.n * (t ? (App.isPair(c) ? t.pair : t.single) : 0.05), 0);
-    el.textContent = `${f.cells.length * f.n} scenes; about ${sec < 90 ? Math.ceil(sec) + " s" : Math.ceil(sec / 60) + " min"}` +
-      (t ? "" : " (not timed yet)") + "; Run also starts the chosen algorithm's deployed run on the same scenes, for the paired comparison";
+    // a scene's full time in a run (drawing it, estimating, scoring), per algorithm
+    const per = k => { const x = R.algorithms[k].s_per_scene; return x && (x.wall || x); };
+    // a run from scene `first` also draws the first - 1 scenes before it (the cell's generator is sequential)
+    const gen = R.scene.gen_s, skip = (c) => gen ? (f.first - 1) * (App.isPair(c) ? gen.pair : gen.single) : 0;
+    const secOf = k => f.cells.reduce((s, c) => s + skip(c) + f.n * (per(k) ? (App.isPair(c) ? per(k).pair : per(k).single) : 0.05), 0);
+    const fmtS = s => s < 90 ? Math.ceil(s) + " s" : Math.ceil(s / 60) + " min";
+    // the deployed runs it is compared with (App.baselines): read from the stored bench on its own scenes, else computed
+    const stored = !f.snr && f.rho === null && f.first + f.n - 1 <= R.scene.bench_n;
+    const base = stored ? 0 : [R.chosen, f.alg].filter((k, j, a) => a.indexOf(k) === j && !(dep && k === f.alg))
+      .reduce((s, k) => s + secOf(k), 0);
+    // the runs share one runner and take turns for each scene, so together they take their combined time
+    el.textContent = `${f.cells.length * f.n} scenes; about ${fmtS(secOf(f.alg) + base)}` + (t ? "" : " (not timed yet)") +
+      (base ? ", together with the deployed runs it is compared with (these scenes are not in the stored bench)"
+            : "; Run also starts the chosen algorithm's deployed run on the same scenes, for the paired comparison");
   },
   full(where) {
     const f = this.form, a = App.reg.algorithms[f.alg];

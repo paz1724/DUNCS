@@ -616,10 +616,11 @@ def s_real():
 def s_verify():
     sl = slide("How the numbers are verified", "Final", "Every reported number passes independent checks")
     acc = C_ACC("Final")
-    sv, gc = J("seed_verify.json"), J("gui_check.json")
+    sv, xc = J("seed_verify.json"), J("explorer_check.json")
+    xr = xc["gui_check"]["rounds"]
     steps = [("MATLAB reference", "Hof's own code on the\nbench's scenes: ports exact"),
              ("Seed replay", f"{sv['estimates_compared']:,} stored estimates\nrerun: {sv['mismatches']} mismatches"),
-             ("GUI check", f"3 agents, {gc['rounds'][-1]['round']} judged rounds\nfinal: {gc['rounds'][-1]['verdict']}"),
+             ("GUI check", f"Explorer: 3 agents,\n{len(xr)} judged rounds\nlast: {xr[-1]['verdict']}"),
              ("Self-verify", "a separate agent re-derives\nevery claim before a commit")]
     for k, (h, d) in enumerate(steps):
         box(sl, 0.5 + k * 3.15, 1.5, 2.9, 1.5, f"{h}\n{d}", acc, size=12)
@@ -627,30 +628,15 @@ def s_verify():
             arrow(sl, 0.5 + k * 3.15 - 0.22, 2.25, 0.5 + k * 3.15 - 0.03, 2.25, acc)
     pts(sl, 0.5, 3.4, 12.3, 3.6, [
         "A mismatch with Hof's code is treated as our bug: found, fixed, re-run",
-        "Seed inspector: rerun any scene, see every method's spectrum",
+        "DoA Explorer: run any algorithm in any setup, see every step",
         "GUI check: E derives the expected values, R uses the GUI, J judges",
         "Bad-looking numbers are hunted as bugs before they are reported",
     ], size=18)
 
 
 def s_gui():
-    gc = J("gui_check.json")
-    sl = slide("The verification GUI and its check", "Final", "Seed inspector, statistics and checks, all recomputed from raw per-seed results")
-    acc = C_ACC("Final")
-    for k, (n, d) in enumerate((("E", "expected values\nfrom the bench"), ("R", "uses the GUI\nlike a user"), ("J", "compares,\nfinds each cause"))):
-        box(sl, 0.6 + k * 2.4, 1.5, 2.1, 1.3, f"{n}\n{d}", acc, size=12, bold=(k == 2))
-    arrow(sl, 2.72, 2.15, 2.98, 2.15, acc); arrow(sl, 5.12, 2.15, 5.38, 2.15, acc)
-    rows = [["Round", "Verdict", "Matched", "Mismatched"]] + [
-        [str(r["round"]), r["verdict"], f"{r['matched']:,}", str(r["mismatched"])] for r in gc["rounds"]]
-    table(sl, 0.6, 3.2, 6.9, rows, [1.2, 1.5, 2.1, 2.1], size=12)
-    pts(sl, 7.9, 1.5, 5.2, 5.5, [
-        "Round 1: 34 rows (bugs, contract gaps, cosmetics)",
-        "All fixed or explained with a reason",
-        "Markers + colour: readable for colour-blind readers",
-        "Runner fixed: an idle browser connection hung it",
-    ], size=14)
-    pic(sl, str(FIG / "gui_spectrum.png"), 7.7, 4.1, w=5.3)
-    label(sl, 7.7, 6.75, 5.3, 0.35, "seed inspector: each method's spectrum, its marker, the truths", size=10)
+    """The DoA Explorer (Task 63), which replaced the verification page: build_deck's own overview slide."""
+    B.add_explorer_slide()
 
 
 def s_journey(title, rows):
@@ -754,7 +740,7 @@ def s_appendix():
         ["Hof ports", "src/methods_pack/hof_doa.py (checked by deck/hof_parity.py)"],
         ["DU-MFOCUSS", "src/models_pack/du_hof_mfocuss.py, trained by deck/train_du_hof.py"],
         ["DU's prior refinement", "eval_150.du_deploy, tuned by deck/du_prior_refine.py (+ du_echo_rule.py, 11-24)"],
-        ["Verification GUI", "python deck/gui/open_gui.py  → http://localhost:8790/"],
+        ["DoA Explorer (GUI)", "python deck/gui/open_gui.py  → http://localhost:8790/"],
         ["This deck", "python deck/build_compact_deck.py"],
         ["Long decks", "python deck/build_deck.py (derivations, journeys, every figure)"],
     ], [3.6, 8.9], size=14, head_fill=B.THEMES["Code"][0])

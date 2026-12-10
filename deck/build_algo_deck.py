@@ -1472,7 +1472,9 @@ def main():
     build_algs()
     B.prs = Presentation()
     B.prs.slide_width, B.prs.slide_height = Inches(B.SLIDE_W), Inches(B.SLIDE_H)
-    title_slide(); map_slide(); scene_slide()
+    title_slide()
+    B.add_explorer_alg_slide()                    # every block below is live in the DoA Explorer (12-10)
+    map_slide(); scene_slide()
     for no, k in enumerate(SECTIONS, 1):
         if k not in keys:
             continue

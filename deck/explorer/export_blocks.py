@@ -17,6 +17,7 @@ import build_algo_deck as BA
 
 OUT = Path(__file__).resolve().parent / "blocks.json"
 SRC = ROOT / "deck/build_algo_deck.py"
+ENGINE = Path(__file__).resolve().parent / "engine.py"   # its ALGOS names are the labels of the algorithm tabs
 
 
 def source_hash():
@@ -51,7 +52,11 @@ def main():
                        blocks=[block(b) for b in a["blocks"]],
                        pseudo=[dict(step=s[0], purpose=s[1], block=s[2], code=s[3]) for s in a["pseudo"]],
                        pseudo_syms=a["pseudo_syms"])
-    names = [re.sub(r"\s*\([^)]*\)$", "", BA.ALGS[k]["name"]) for k in BA.SECTIONS]   # no nested parentheses
+    # the deck's "section N" becomes the tab the page opens for it, by that tab's own label. engine.py is read as
+    # text: importing it needs the .venv, and this script needs python-pptx. A section without an algorithm tab
+    # (the shared refinement stage) keeps the deck's name, less a trailing parenthetical (none are nested).
+    tabs = dict(re.findall(r'^\s*"(\w+)": dict\(name="([^"]+)"', ENGINE.read_text(encoding="utf-8"), re.M))
+    names = [tabs.get(k) or re.sub(r"\s*\([^)]*\)$", "", BA.ALGS[k]["name"]) for k in BA.SECTIONS]
     algs = tab_refs(algs, names)
     sym = tab_refs({k: dict(tex=v[0], meaning=v[1], units=v[2]) for k, v in BA.SYM.items()}, names)
     used = {s for a in algs.values() for s in a["diag_syms"] + a["pseudo_syms"]} | \

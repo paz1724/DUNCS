@@ -6398,7 +6398,8 @@ def add_gui_check_slide():
                      f"{r['mismatched']:,} mismatched, {r['one_sided']:,} one-sided; {r['rows']} table rows.")
     return _journey_slide(
         title, "Results",
-        "The verification GUI recomputes every statistic from the per-seed results. Three agents checked it before the commit: "
+        "The verification page (replaced on 12-09 by the DoA Explorer) recomputed every statistic from the per-seed results. "
+        "Three agents checked it before its commit: "
         "E derived what it should show, R used it as a user does, and J compared the two, row by row.",
         [
             ("① Method — three independent agents",
@@ -9149,6 +9150,238 @@ def add_aperture_slide():
     return sl
 
 
+# ===================================================================== DoA Explorer (2026-12-10)
+# The GUI that replaced the verification page (Task 63). Screenshots: deck/explorer/shots.py, which also stores where
+# each marked element sits (explorer_shots.json), so a marker lands on its element. Numbers: deck/explorer/deck_data.py
+# (explorer_example.json, the example run; explorer_check.json, the checks). Shared by the long, compact, implementation
+# and algorithm decks.
+_X_SHOTS = _E150.with_name("explorer_shots.json")
+_X_EX = _E150.with_name("explorer_example.json")
+_X_CHK = _E150.with_name("explorer_check.json")
+_X_FIGS = _E150.with_name("algo_deck_figures.json")
+_X_DIR = FIG_DIR / "explorer"
+_X_BLOCKS = Path(__file__).resolve().parent / "explorer" / "blocks.json"
+_X_URL = "python deck/gui/open_gui.py  →  http://localhost:8790/"
+_X_THEME = "Results"
+_X_MARK_D = 0.3                 # a marker's circle [in]
+_X_MARK_PT = 11                 # its digit [pt]
+_X_LINE_PT = 1.5                # the outline around a marked element [pt]
+_X_RADIUS = 0.06                # the outline's corner rounding (fraction of its shorter side)
+
+
+def _x_missing():
+    return [p.name for p in (_X_SHOTS, _X_EX, _X_CHK, _X_FIGS) if not p.exists()]
+
+
+def _x_json(p):
+    return _json.loads(p.read_text(encoding="utf-8"))
+
+
+def _x_cell(c):
+    s, col = c.split("|")
+    return f"{_SCEN_LAB.get(s, s)} · {col}"
+
+
+def _x_sf(v, d=2):
+    """Signed, and a value that rounds to 0 prints without a sign."""
+    t = f"{v:+.{d}f}"
+    return f"{0:.{d}f}" if float(t) == 0 else t
+
+
+def _x_shot(sl, view, x, y, w=None, h=None, marks=(), first=1):
+    """A screenshot fitted to w and/or h, each marked element outlined and numbered from `first`."""
+    meta = _x_json(_X_SHOTS)[view]
+    a = meta["h"] / meta["w"]
+    if w is None or (h is not None and w * a > h):
+        w = h / a
+    h = w * a
+    sl.shapes.add_picture(str(_X_DIR / f"{view}.png"), Inches(x), Inches(y), Inches(w), Inches(h))
+    col = THEMES[_X_THEME][0]
+    for k, sel in enumerate(marks):
+        fx, fy, fw, fh = meta["marks"][sel]
+        r = sl.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(x + fx * w), Inches(y + fy * h),
+                                Inches(fw * w), Inches(fh * h))
+        r.adjustments[0] = _X_RADIUS
+        r.fill.background(); r.line.color.rgb = col; r.line.width = Pt(_X_LINE_PT); r.shadow.inherit = False
+        c = sl.shapes.add_shape(MSO_SHAPE.OVAL, Inches(x + fx * w - _X_MARK_D / 2), Inches(y + fy * h - _X_MARK_D / 2),
+                                Inches(_X_MARK_D), Inches(_X_MARK_D))
+        c.fill.solid(); c.fill.fore_color.rgb = col; c.line.fill.background(); c.shadow.inherit = False
+        tf = c.text_frame
+        tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+        p = tf.paragraphs[0]; p.alignment = PP_ALIGN.CENTER
+        run = p.add_run(); run.text = str(first + k)
+        run.font.size = Pt(_X_MARK_PT); run.font.bold = True; run.font.color.rgb = COL_TITLE_FG
+    return w, h
+
+
+def _x_stub(title):
+    return _journey_slide(title, _X_THEME, f"[run deck/explorer/deck_data.py and shots.py: {', '.join(_x_missing())}]", [])
+
+
+def add_explorer_slide():
+    """The explorer at a glance: its tabs and the processing chain it opens from."""
+    title = "DoA Explorer — understand, run and compare every algorithm"
+    if _x_missing():
+        return _x_stub(title)
+    chk = _x_json(_X_CHK)
+    sl = add_blank(title, theme=_X_THEME,
+                   subtitle="It replaced the verification page. Every number is recomputed through the bench's own code")
+    w, h = _x_shot(sl, "flow", 0.4, 1.2, w=12.5,
+                   marks=["#tabs", ".fbox[data-go=estimator]", ".fbox[data-go=refine]", ".fbox[data-go=score]"])
+    y = 1.2 + h + 0.3
+    bullets(sl, 0.4, y, 6.4, 7.2 - y, [
+        "① Tabs: Flow, Scene, Estimator, Refinement and Score, plus one per algorithm.",
+        f"② Estimator: run any of the {chk['parity']['algorithms']} algorithms in any parameter setup.",
+        "③ Refinement: each algorithm's last stage, update by update.",
+        "④ Score: GOSPA, misses and the CRLB, with their equations.",
+    ], size=14)
+    bullets(sl, 7.0, y, 5.9, 7.2 - y, [
+        "Click a stage box to open its tab.",
+        "Purpose: see each option's performance yourself, and why the best one wins.",
+        f"Open it: {_X_URL}",
+    ], size=14)
+    return sl
+
+
+def add_explorer_run_slide():
+    """Running an algorithm with a changed parameter: the Run form, filled for the example run."""
+    title = "Explorer — run any algorithm in any setup"
+    if _x_missing():
+        return _x_stub(title)
+    ex = _x_json(_X_EX)
+    v, n = ex["verdicts"], len(ex["cells"])
+    sl = add_blank(title, theme=_X_THEME,
+                   subtitle=f"Example: {ex['name']} at pair λ = {ex['changed']:g}, against its deployed λ = {ex['deployed']:g}")
+    _x_shot(sl, "run", 0.4, 1.2, w=7.7, marks=["#s-alg", f"#p-{ex['param']}", ".cells", "#s-run"])
+    bullets(sl, 8.4, 1.2, 4.5, 5.9, [
+        "① Pick an algorithm. Its parameters and defaults come from the code.",
+        f"② Change one: here pair λ from {ex['deployed']:g} to {ex['changed']:g}.",
+        "③ Pick the scenario cells and the scenes.",
+        "④ Run. Every other stage stays at its deployed setting.",
+        "The deployed setting runs on the same scenes, for a paired comparison.",
+        f"Here: {ex['n_per_cell']} scenes in each of {n} pair cells; the form quotes the run time first.",
+        f"λ = {ex['changed']:g} vs deployed: beats {v['beats']}, ties {v['ties']}, trails {v['trails']} of {n} cells.",
+    ], size=14)
+    return sl
+
+
+def add_explorer_mc_slide():
+    """The example run's Monte Carlo panel: the per-cell table with paired differences, and the first plots."""
+    title = "Explorer — Monte Carlo per cell, paired against the deployed setting"
+    if _x_missing():
+        return _x_stub(title)
+    ex = _x_json(_X_EX)
+    cells = ex["cells"]
+    big = max(cells, key=lambda c: abs(cells[c]["diff"]["diff"]))
+    d = cells[big]["diff"]
+    sl = add_blank(title, theme=_X_THEME,
+                   subtitle=f"{ex['name']}, pair λ {ex['changed']:g} vs {ex['deployed']:g}: {ex['n_per_cell']} scenes per pair cell")
+    w1, h1 = _x_shot(sl, "mc_table", 0.4, 1.2, w=8.3, marks=["#mc-table th:last-child"])
+    y2 = 1.2 + h1 + 0.2
+    _x_shot(sl, "mc_plots", 0.4, y2, w=8.3, h=7.25 - y2, marks=[".plotbox:has(#mc-cells)", ".plotbox:has(#mc-snr)"],
+            first=2)
+    bullets(sl, 9.0, 1.2, 3.9, 5.9, [
+        "① Each cell: GOSPA with its 95% CI, and the paired difference.",
+        "Beats or trails only when the whole 95% interval clears 0.",
+        f"Largest gap: {_x_cell(big)}, {_x_sf(d['diff'])}° [{_x_sf(d['lo'])}, {_x_sf(d['hi'])}], {d['verdict']}.",
+        "② GOSPA per cell: both runs and the CRLB.",
+        "③ GOSPA vs SNR: where each run loses accuracy.",
+        "Below them: error CDF, misses vs separation, estimate vs truth, per-scene GOSPA.",
+    ], size=14)
+    return sl
+
+
+def add_explorer_debug_slide():
+    """One scene of the example run in the debug stepper, on the step that shows the algorithm's output."""
+    title = "Explorer — one scene, step by step"
+    if _x_missing():
+        return _x_stub(title)
+    fm = _x_json(_X_FIGS)["meta"]["pair"]
+    sl = add_blank(title, theme=_X_THEME,
+                   subtitle=f"{_x_cell(fm['cell'])}, scene {fm['seed']}: the algorithm deck's example scene, in the example run")
+    _x_shot(sl, "debug", 0.4, 1.2, w=8.5, marks=["#d-pills", "#d-i", "#d-plot", "#d-chain"])
+    bullets(sl, 9.2, 1.2, 3.7, 5.9, [
+        "① Six steps: scene, covariance, output, readout, refinement, score.",
+        "② Any scene of the run, or its worst, median or best.",
+        "③ One plot redraws per step; the page never scrolls.",
+        "④ The running values: scene, eigenvalue gap, raw and refined angles, GOSPA.",
+        "The arrow keys step through it.",
+        "“What makes it hard?” redraws each ingredient of the scene 100 times.",
+    ], size=14)
+    return sl
+
+
+def add_explorer_alg_slide():
+    """An algorithm tab: the clickable block diagram and one block's demo."""
+    title = "Explorer — every algorithm as clickable blocks"
+    if _x_missing():
+        return _x_stub(title)
+    algs = _x_json(_X_BLOCKS)["algorithms"]
+    nb = sum(len(a["blocks"]) for a in algs.values())
+    du = algs["du"]
+    sl = add_blank(title, theme=_X_THEME, subtitle="A button on each candidate row opens the algorithm's own tab")
+    w, h = _x_shot(sl, "alg", 0.4, 1.2, h=6.0, marks=[".diagram", ".demo"])
+    x = 0.4 + w + 0.4
+    bullets(sl, x, 1.2, SLIDE_W - 0.4 - x, 5.9, [
+        f"{len(algs)} block diagrams, {nb} blocks: the algorithm deck's own.",
+        "① The block diagram: click any block.",
+        "② Its demo: equations, a symbol legend with this scene's values, and the block's figure.",
+        "Figures are drawn live on the chosen scene, by the deck's own figure code.",
+        "Back and Next walk the blocks; the last step is the pseudocode.",
+        f"Shown: {du['name']}, block 1, {du['blocks'][0]['title']}.",
+    ], size=14)
+    return sl
+
+
+def add_explorer_check_slide():
+    """The Explorer's four checks, from explorer_check.json."""
+    title = "Explorer — how it was checked"
+    if _x_missing():
+        return _x_stub(title)
+    c = _x_json(_X_CHK)
+    st, pa, rf, gc = c["selftest"], c["parity"], c["reference"], c["gui_check"]
+    r1, later = gc["rounds"][0], gc["rounds"][1:]
+    sci = lambda v: "0" if v == 0 else (lambda m, e: f"{m}e{int(e)}")(*f"{v:.1e}".split("e"))   # 4.99e-07 -> 5.0e-7
+    sl = add_blank(title, theme=_X_THEME, subtitle="Four independent checks before a commit. A mismatch is treated as our bug")
+    acc = THEMES[_X_THEME][1]
+    steps = [("Self-test", f"{st['passed']} of {st['checks']} checks: {st['verdict']}\n{st['latex_strings']:,} equations, "
+                           f"{st['katex_errors']} errors"),
+             ("Parity", f"{pa['algorithms']} algorithms, {pa['scenes']:,} scenes\nrecomputed = stored bench\n"
+                        f"max |diff| {sci(pa['max_diff_deg'])}°"),
+             ("MATLAB reference", f"Hof's own code,\n{rf['scene_runs']} scene runs: {rf['verdict']}\n"
+                                  f"max |diff| {sci(rf['max_diff_deg'])}°"),
+             ("gui-check", f"3 agents; round 1:\n{r1['matched']} of {r1['comparable']} records match\n"
+                           f"last round: {gc['rounds'][-1]['verdict']}")]
+    for k, (hd, d) in enumerate(steps):
+        _box(sl, 0.5 + k * 3.15, 1.4, 2.9, 1.6, f"{hd}\n{d}", acc, size=12)
+        if k:
+            _arrow(sl, 0.5 + k * 3.15 - 0.22, 2.2, 0.5 + k * 3.15 - 0.03, 2.2, acc)
+    bullets(sl, 0.5, 3.35, 12.3, 3.8, [
+        "Self-test: the page itself, headless; every equation must render.",
+        f"Parity: every algorithm recomputed must equal the stored bench (within {pa['tol_deg']:g}°).",
+        f"Parity also changes a parameter in {pa['sensitivity_cases']} cases: estimates must move, then the state is restored.",
+        f"MATLAB: {rf['checks']} checks, {rf['scene_runs']} scene runs in {rf['cells']} cells, through Hof's own code.",
+        "A scene run is one scene under one setting, compared angle by angle.",
+        "gui-check: E derives the expected values, R uses the GUI, J judges.",
+        f"Round 1: {r1['findings']} findings, each fixed or kept with a reason.",
+        f"{len(later)} later rounds: " + ", ".join(str(r["findings"]) for r in later) + " findings; verdicts "
+        + ", ".join(r["verdict"] for r in later) + ".",
+        "Each finding was fixed and checked again, or kept open with a reason.",
+    ], size=14)
+    return sl
+
+
+EXPLORER_SLIDES = [
+    ("DoA Explorer — understand, run and compare every algorithm", add_explorer_slide),
+    ("Explorer — run any algorithm in any setup", add_explorer_run_slide),
+    ("Explorer — Monte Carlo per cell, paired against the deployed setting", add_explorer_mc_slide),
+    ("Explorer — one scene, step by step", add_explorer_debug_slide),
+    ("Explorer — every algorithm as clickable blocks", add_explorer_alg_slide),
+    ("Explorer — how it was checked", add_explorer_check_slide),
+]
+
+
 def add_appendix_slide():
     sl = add_blank("Appendix · Repository map & how to run", theme="Final",
                    subtitle="Where the pieces live.")
@@ -9326,6 +9559,7 @@ def main():
         ("Generator-shift cells — and networks trained on wider ranges", add_shift_cells_slide),
         ("SubspaceNet — why it dropped, and its fix", add_t62_ssn_slide),
         ("DoAFormer vs DoAFormer-Lite — the readout, not the network", add_t62_former_slide),
+        *EXPLORER_SLIDES,
         ("Training order — single and pair batches, interleaved", add_batch_order_slide),
         ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
         ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -9463,6 +9697,7 @@ def main():
             "DoAFormer-Lite — a small DoAFormer with an ML readout",   # the Conclusions name it
             "MATLAB reference check — the bench now draws Hof's scenes",
             "Training order — single and pair batches, interleaved",
+            EXPLORER_SLIDES[0][0],                                    # the Explorer's overview (Task 64)
             "Three major improvements", "Conclusions", "Appendix · Repo map",
         }
         builders = [b for b in builders if b[0] in keep]
@@ -9545,6 +9780,7 @@ def main():
         ("Generator-shift cells — and networks trained on wider ranges", add_shift_cells_slide),
         ("SubspaceNet — why it dropped, and its fix", add_t62_ssn_slide),
         ("DoAFormer vs DoAFormer-Lite — the readout, not the network", add_t62_former_slide),
+        *EXPLORER_SLIDES,
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -9674,6 +9910,7 @@ def main():
         ("Generator-shift cells — and networks trained on wider ranges", add_shift_cells_slide),
         ("SubspaceNet — why it dropped, and its fix", add_t62_ssn_slide),
         ("DoAFormer vs DoAFormer-Lite — the readout, not the network", add_t62_former_slide),
+        *EXPLORER_SLIDES,
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),

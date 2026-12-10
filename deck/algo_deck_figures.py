@@ -48,10 +48,21 @@ DOM = E.COLUMNS[0][1]                              # its trained weights
 SNR_SINGLE, SNR_PAIR, SNR_PAIR_TARGET = (12.0, 20.0), (15.0, 25.0), 20.0
 HIT_DEG, SINGLE_HIT_DEG = 3.0, 1.0
 VALS = {}                                          # figure name -> legend values (symbol -> text)
+# A legend above the axes stays clear of any scene's peaks and truth lines (the explorer draws on any scene)
+LEG_ABOVE = dict(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2, frameon=False)
+END_LABEL_PAD = 1.25                               # a line-end label sits this factor above/below its line (log)
+END_LABEL_X = 0.98                                 # ... and this far along the layer axis
+LOG_HEADROOM = 3.0                                 # y spans whole decades at least this factor past the values
 
 
 def tex_deg(v):
     return rf"{v:.1f}^\circ"
+
+
+def tex_sci(v):
+    """v in TeX scientific notation at 1 significant digit: 3\times10^{-4}."""
+    m, e = f"{v:.0e}".split("e")
+    return rf"{m}\times10^{{{int(e)}}}"
 
 
 def save(fig, name, vals):
@@ -589,10 +600,23 @@ def figs_du(P):
     s = bf_spectrum(x, H.Af)
     fig, axs = plt.subplots(1, 2, figsize=(FIG_W, FIG_H))
     cone(axs[0]); axs[0].plot(H.az, s / np.sqrt(np.sum(s ** 2)), color=PAL[0], lw=1.6, label=r"$\gamma^{(0)}$")
-    truth_lines(axs[0], gt); axs[0].set_xlim(-85, 85); axs[0].set_xlabel(r"$\theta_g$ [deg]"); axs[0].legend(loc="upper left")
-    axs[1].semilogy(np.arange(1, len(lam0) + 1), lam0, "-o", ms=4, markevery=5, color=PAL[0], label=r"$\lambda^0_k$")
-    axs[1].semilogy(np.arange(1, len(p0) + 1), p0, "-s", ms=4, markevery=5, color=PAL[1], label=r"$p^0_k$")
-    axs[1].set_xlabel(r"layer $k$"); axs[1].legend(); axs[1].set_title(r"MFOCUSS's own schedule (pair)")
+    truth_lines(axs[0], gt); axs[0].set_xlim(-85, 85); axs[0].set_xlabel(r"$\theta_g$ [deg]")
+    axs[0].set_ylabel(r"$\gamma^{(0)}_g$ (unit norm)"); axs[0].legend(**LEG_ABOVE)
+    # the schedule: each line named at its end with its value, on whole decades (no legend to cover a line)
+    K = len(lam0)
+    lines = [(lam0, "-o", PAL[0], r"\lambda^0_k"), (p0, "-s", PAL[1], r"p^0_k")]
+    for v, sty, col, sym in lines:
+        axs[1].semilogy(np.arange(1, K + 1), v, sty, ms=4, markevery=5, color=col)
+    hi = max(lines, key=lambda l: l[0][-1])[3]
+    for v, sty, col, sym in lines:
+        up = sym == hi
+        axs[1].text(END_LABEL_X * K, v[-1] * (END_LABEL_PAD if up else 1 / END_LABEL_PAD),
+                    rf"${sym} = {tex_sci(v[-1])}$", color=INK, ha="right", va="bottom" if up else "top")
+    allv = np.concatenate([lam0, p0])
+    dec = lambda v: np.round(np.log10(v), 9)       # 3e-4 / 3 must land on 1e-4, not just under it
+    axs[1].set_ylim(10.0 ** np.floor(dec(allv.min() / LOG_HEADROOM)), 10.0 ** np.ceil(dec(allv.max() * LOG_HEADROOM)))
+    axs[1].set_xlabel(r"layer $k$"); axs[1].set_ylabel(r"$\lambda^0_k,\ p^0_k$ (log)")
+    axs[1].set_title(r"MFOCUSS's own schedule (pair)")
     save(fig, "du_1", {r"\lambda^0": f"{lam0[0]:g}", r"p^0": f"{p0[0]:g}", "SNR": f"{snr:.1f} dB"})
     fig, axs = plt.subplots(1, 2, figsize=(FIG_W, FIG_H), sharex=True)
     for j, M in enumerate((2, 1)):

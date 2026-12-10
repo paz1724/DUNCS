@@ -69,8 +69,9 @@ def get(path, q):
     name = path[len("/api/x/"):]
     if name == "registry":
         return _ok(X.registry())
-    if name == "run":
-        return _ok(X.start(json.loads(q["setup"])))
+    if name == "run":                           # with the runner's full setup: the page labels a run before it ends
+        st = X.start(json.loads(q["setup"]))
+        return _ok(dict(st, setup=X.load(st["id"]).setup))
     if name == "status":
         return _ok(X.load(q["id"]).state())
     if name == "result":
