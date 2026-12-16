@@ -100,8 +100,7 @@ Pages.scene = {
     $("#sc-note").textContent = "loading …";
     Plotly.purge($("#sc-scene")); Plotly.purge($("#sc-eig"));         // no stale scene under the new label
     try {
-      const id = await App.startRun({ alg: App.reg.chosen, cells: [cell], first: 1, n: App.reg.scene.bench_n },
-                                    { activate: false, baselines: false, hidden: true });
+      const id = await App.startRun({ alg: App.reg.chosen, cells: [cell], first: 1, n: App.reg.scene.bench_n });
       const it = await App.api("item", { id, cell, i });
       Dbg.plotScene($("#sc-scene"), it);
       Dbg.plotEig($("#sc-eig"), it);
@@ -121,27 +120,88 @@ Pages.estimator = {
       <div class="sub">One source: every deployed chain ends with the ML fit, an ML refine or an ML-weighted MAP, so that column
         nearly agrees by design. Pairs separate the algorithms.</div>
       <table class="t" id="cand"></table></div>
-    <div class="card"><h2>Run</h2><div class="sub">Change one algorithm's parameters and last stage; every other stage stays deployed.</div>
-      <div id="setup"></div></div>
-    <div class="card"><h2>Runs</h2><div class="sub">Show one; tick up to 4 to compare on the same plots.</div><div id="runs" class="runs"></div></div>
+    <div class="card"><h2>Compare</h2>
+      <div class="sub">Pick a scenario, then tick any algorithms. A deployed row opens at once from the stored bench
+        (${App.reg.scene.bench_n} scenes).</div>
+      <div class="bar" style="margin-top:0"><label class="f">scenario<select id="c-scen">${Object.keys(App.reg.scenarios).map(s =>
+          `<option value="${s}">${App.SCEN_LABEL[s] || s}</option>`).join("")}</select></label>
+        <label class="f">train → test<select id="c-col">${App.reg.columns.map(c => `<option>${c.name}</option>`).join("")}</select></label>
+        <span class="small muted" id="c-note"></span></div>
+      <div class="bar"><b class="small">Algorithms</b>
+        <button class="btn small" id="c-all">All</button><button class="btn small" id="c-none">None</button>
+        <button class="btn small" id="c-chosen">Chosen only</button>
+        <span class="small muted">Filled marker: deployed. Hollow: your variant, made with "Run a variant" below.</span></div>
+      <div id="alglist" class="alglist"></div></div>
     <div class="card"><h2>Monte Carlo</h2><div id="mc"></div></div>
+    <div class="card"><h2>Run a variant</h2><div class="sub">Change one algorithm's parameters, its last stage or its scenes;
+      every other stage stays deployed. The run joins the list above, ticked.</div>
+      <div id="setup"></div></div>
     <div class="card"><h2>One scene, step by step</h2><div id="dbg"></div></div>`;
     this.cand();
-    this.form = { alg: App.reg.chosen, params: {}, refine: null, refine_params: {}, cells: ["multipath15|Synth→Synth"],
+    this.form = { alg: App.reg.chosen, params: {}, refine: null, refine_params: {}, cells: [App.st.cell],
                   first: 1, n: App.reg.defaults.n, snr: null, rho: null };
     this.setup();
+    const cellSel = () => this.setCell(`${$("#c-scen", sec).value}|${$("#c-col", sec).value}`);
+    $("#c-scen", sec).addEventListener("change", cellSel);
+    $("#c-col", sec).addEventListener("change", cellSel);
+    $("#c-all", sec).addEventListener("click", () => this.tick([...Object.keys(App.reg.algorithms), ...App.st.sel.filter(App.isVar)]));
+    $("#c-none", sec).addEventListener("click", () => this.tick([]));
+    $("#c-chosen", sec).addEventListener("click", () => this.tick([App.reg.chosen]));
     Mc.build($("#mc", sec));
     Dbg.build($("#dbg", sec));
-    // a progress tick changes only the runs list and a running run's counter: plots redraw when a run's status
-    // changes (App.poll emits then), so a batch's ticks do not redraw them while the runner still works
+    // a progress tick changes only the algorithm list: plots redraw when a run's status changes (App.poll emits
+    // then), so a batch's ticks do not redraw them while the runner still works
     App.on(what => {
-      this.runsList();
-      const shown = App.runs[App.st.run];
-      if (what !== "progress" || (shown && shown.state && shown.state.status !== "done")) Mc.render();
-      if (what !== "progress") Dbg.render();
+      this.algList();
+      if (what !== "progress") { Mc.render(); Dbg.render(); }
     });
   },
-  shown() { this.runsList(); Mc.render(); Dbg.render(); },
+  shown() { this.algList(); Mc.render(); Dbg.render(); },
+  setCell(cell) {
+    App.st.cell = cell; App.st.i = null;
+    if (this.form.cells.length === 1) { this.form.cells = [cell]; this.setup(); }   // the form follows a one-cell choice
+    App.saveHash(); App.emit(); App.load();
+  },
+  tick(sel) { App.st.sel = [...new Set(sel)]; App.saveHash(); App.emit(); App.load(); },
+  // the algorithms in the candidates table's order (best pair GOSPA first), each with its variants beneath it
+  algList() {
+    const host = $("#alglist");
+    if (!host) return;
+    const C = App.reg.candidates, cell = App.st.cell;
+    $("#c-scen").value = cell.split("|")[0]; $("#c-col").value = cell.split("|")[1];
+    const order = Object.keys(App.reg.algorithms).sort((a, b) => (C[a] ? C[a].pair[0] : 1e9) - (C[b] ? C[b].pair[0] : 1e9));
+    const entry = key => {
+      const s = App.ser(key), on = App.st.sel.includes(key), id = App.serRun(key, cell), st = id && App.runs[id].state;
+      const live = st && ["queued", "running"].includes(st.status);
+      let status = "";
+      if (live) status = `<span class="progress"><div style="width:${Math.round(100 * st.done / Math.max(st.total, 1))}%"></div></span>
+        <button class="btn small" data-stop="${id}">Stop</button>`;
+      else if (st && st.status === "error") status = `<span class="tag trails" title="${Tex.esc(st.error || "")}">error</span>`;
+      else if (s.variant && !id) status = `<button class="btn small" data-here="${key}">run on this cell</button>`;
+      else if (on && !id) status = `<span class="small muted">loading …</span>`;
+      const lab = s.variant ? `${App.glyph(s.alg, false)}${Tex.esc(App.varText(s.setup))}`
+        : `${App.glyph(key)}<b>${App.name(key)}</b>${key === App.reg.chosen ? ' <span class="tag chosen">chosen</span>' : ""}`;
+      return `<div class="ent ${s.variant ? "var" : ""} ${s.variant && !id ? "off" : ""}"><label><input type="checkbox" data-sel="${key}"
+        ${on ? "checked" : ""}>${lab}</label>${status}${s.variant ? `<button class="btn small x" data-drop="${key}"
+        title="take this variant off the list (its runs stay cached)">×</button>` : ""}</div>`;
+    };
+    host.innerHTML = order.map(k => `<div class="algent">${entry(k)}${App.vars.filter(v => App.runs[v] && App.runs[v].setup && App.runs[v].setup.alg === k).map(entry).join("")}</div>`).join("");
+    $("#c-note").textContent = `${App.cellLabel(cell)}: ${App.st.sel.length} ticked`;
+    for (const c of host.querySelectorAll("[data-sel]")) c.addEventListener("change", () =>
+      this.tick(c.checked ? [...App.st.sel, c.dataset.sel] : App.st.sel.filter(k => k !== c.dataset.sel)));
+    for (const b of host.querySelectorAll("[data-here]")) b.addEventListener("click", () => this.runHere(b.dataset.here));
+    for (const b of host.querySelectorAll("[data-stop]")) b.addEventListener("click", () => App.api("stop", { id: b.dataset.stop }).catch(e => App.toast(e.message)));
+    for (const b of host.querySelectorAll("[data-drop]")) b.addEventListener("click", () => App.dropVar(b.dataset.drop));
+  },
+  async runHere(key) {              // a listed variant on the shown cell: its setup, this cell only
+    const s = App.runs[key].setup, setup = { ...s, cells: [App.st.cell] };
+    try {
+      await App.startRun(setup);
+      App.baselines(setup);
+      if (!App.st.sel.includes(key)) App.st.sel.push(key);
+      App.saveHash(); App.emit(); App.load();
+    } catch (e) { App.toast(e.message); }
+  },
   pick(k) { this.form.alg = k; this.form.params = {}; this.form.refine = null; this.form.refine_params = {}; this.setup(); },
   cand() {
     const R = App.reg, C = R.candidates, n = Object.keys(C).length;
@@ -277,7 +337,7 @@ Pages.estimator = {
     // the runs share one runner and take turns for each scene, so together they take their combined time
     el.textContent = `${f.cells.length * f.n} scenes; about ${fmtS(secOf(f.alg) + base)}` + (t ? "" : " (not timed yet)") +
       (base ? ", together with the deployed runs it is compared with (these scenes are not in the stored bench)"
-            : "; Run also starts the chosen algorithm's deployed run on the same scenes, for the paired comparison");
+            : "; paired with the stored bench on the same scenes");
   },
   full(where) {
     const f = this.form, a = App.reg.algorithms[f.alg];
@@ -288,51 +348,17 @@ Pages.estimator = {
     const f = this.form;
     if (!f.cells.length) return App.toast("pick at least one cell");
     try {
-      await App.startRun({ alg: f.alg, params: this.full("params"), refine: f.refine, refine_params: this.full("refine_params"),
-                           cells: f.cells, first: f.first, n: f.n, snr: f.snr, rho: f.rho });
-      App.st.cell = null; App.st.i = null; App.saveHash();
+      const id = await App.startRun({ alg: f.alg, params: this.full("params"), refine: f.refine, refine_params: this.full("refine_params"),
+                                      cells: f.cells, first: f.first, n: f.n, snr: f.snr, rho: f.rho });
+      const s = App.runs[id].setup;
+      // the deployed setting on the bench's own scenes is (part of) that algorithm's row; anything else is a variant
+      const key = App.isDeployed(s) && App.benchScenes(s) ? s.alg : App.addVar(id);
+      App.baselines(s);
+      if (!App.st.sel.includes(key)) App.st.sel.push(key);
+      if (!s.cells.includes(App.st.cell)) App.st.cell = s.cells[0];          // show a cell the run covers
+      App.st.dbg = key; App.st.i = null;
+      App.saveHash(); App.emit(); App.load();
     } catch (e) { App.toast(e.message); }
-  },
-  cellsText(cells) {                 // the cells of a run, briefly
-    const all = App.reg.cells, pairs = all.filter(App.isPair);
-    if (cells.length === all.length) return `all ${all.length} cells`;
-    if (cells.length === pairs.length && cells.every(App.isPair)) return `all ${pairs.length} pair cells`;
-    return cells.length <= 3 ? cells.map(App.cellLabel).join("; ") : `${cells.length} cells (hover for the list)`;
-  },
-  runsList() {
-    const host = $("#runs");
-    if (!host) return;
-    const ids = Object.keys(App.runs).filter(id => (App.runs[id].setup || App.runs[id].state) &&
-                                                   (!App.hidden.has(id) || id === App.st.run || App.st.cmp.includes(id)));
-    const col = App.runColors();
-    if (!ids.length) { host.innerHTML = `<p class="small muted">No runs yet. Set one up above and press Run.</p>`; return; }
-    const lab = id => App.runs[id].setup ? App.runLabel(App.runs[id]) : id;
-    ids.sort((a, b) => (b === App.st.run) - (a === App.st.run) || App.st.cmp.includes(b) - App.st.cmp.includes(a) || lab(a).localeCompare(lab(b)));
-    const pairMean = id => { const s = App.runs[id].result ? App.runs[id].result.cells : App.runs[id].summary;
-      if (!s) return "—"; const v = Object.entries(s).filter(([c]) => App.isPair(c)).map(([, x]) => x.gospa);
-      return v.length ? App.fmt(v.reduce((p, q) => p + q, 0) / v.length) : "—"; };
-    host.innerHTML = `<table class="t"><tr><th>show</th><th>compare</th><th>run</th><th class="num">cells × scenes</th><th>status</th>
-      <th class="num">pair mean GOSPA</th><th></th></tr>${ids.map(id => { const r = App.runs[id], st = r.state || {}, s = r.setup;
-        const pct = st.total ? Math.round(100 * st.done / st.total) : 0;
-        return `<tr><td><input type="radio" name="showrun" data-show="${id}" ${id === App.st.run ? "checked" : ""}>${id === App.st.run && App.st.cmp.length ? App.cdot(col[id]) : ""}</td>
-          <td><input type="checkbox" data-cmp="${id}" ${App.st.cmp.includes(id) ? "checked" : ""}>
-            ${App.st.cmp.includes(id) ? App.cdot(col[id] || App.slot(id)) : ""}</td>
-          <td>${s ? App.dot(s.alg) : ""}${Tex.esc(lab(id))}${s ? `<div class="small muted" title="${Tex.esc(s.cells.map(App.cellLabel).join("; "))}">${Tex.esc(Pages.estimator.cellsText(s.cells))}</div>` : ""}</td>
-          <td class="num">${s ? `${s.cells.length} × ${s.n}${s.first > 1 ? ` from #${s.first}` : ""}` : ""}</td>
-          <td>${st.status === "running" || st.status === "queued" ? `<div class="progress"><div style="width:${pct}%"></div></div>
-             <button class="btn small" data-stop="${id}">Stop</button>` : Tex.esc(st.status || "")}</td>
-          <td class="num">${pairMean(id)}</td>
-          <td><button class="btn small x" data-hide="${id}" title="remove from this list (the run stays cached)">×</button></td></tr>`; }).join("")}</table>`;
-    for (const r of host.querySelectorAll("[data-show]")) r.addEventListener("change", async () => {
-      App.st.run = r.dataset.show; App.st.cell = null; App.st.i = null; App.saveHash(); await App.result(App.st.run); App.emit(); });
-    for (const c of host.querySelectorAll("[data-cmp]")) c.addEventListener("change", async () => {
-      const id = c.dataset.cmp;
-      if (c.checked) { if (App.st.cmp.length >= 4) { c.checked = false; return App.toast("compare at most 4 runs"); }
-                       App.st.cmp.push(id); App.slot(id); await App.result(id); }
-      else { App.st.cmp = App.st.cmp.filter(x => x !== id); delete App.slotOf[id]; }
-      App.saveHash(); App.emit(); });
-    for (const b of host.querySelectorAll("[data-stop]")) b.addEventListener("click", () => App.api("stop", { id: b.dataset.stop }).catch(e => App.toast(e.message)));
-    for (const b of host.querySelectorAll("[data-hide]")) b.addEventListener("click", () => App.hide(b.dataset.hide));
   },
 };
 
@@ -375,7 +401,7 @@ Pages.refine = {
     $("#rf-note").textContent = "running …";
     try {
       const ids = {};
-      for (const rf of a.refines) ids[rf] = await App.startRun({ alg, refine: rf, cells: [cell], first: 1, n }, { activate: false, baselines: false });
+      for (const rf of a.refines) ids[rf] = await App.startRun({ alg, refine: rf, cells: [cell], first: 1, n });
       const wait = async id => { while (!(App.runs[id].state && ["done", "error", "stopped"].includes(App.runs[id].state.status)))
                                    await new Promise(r => setTimeout(r, App.POLL_MS)); return App.result(id); };
       const res = {};
@@ -393,8 +419,9 @@ Pages.refine = {
       $("#rf-table").innerHTML = `<table class="t"><tr><th>refinement</th><th class="num">GOSPA [95% CI]</th><th class="num">MD %</th>
         <th class="num">vs deployed, paired</th></tr>${rows.join("")}</table>
         <p class="small muted">${App.cellLabel(cell)}, scenes 1–${n}. "beats": its whole 95% interval of the difference is below 0.</p>`;
-      Mc.snrPlot($("#rf-plot"), Object.entries(ids).map(([rf, id], j) => ({ id, res: res[rf], color: App.SLOT[j % 4], name: App.reg.refines[rf].label,
-                                                                              alg, deployed: rf === a.refine })), [cell]);
+      Mc.snrPlot($("#rf-plot"), Object.entries(ids).filter(([rf]) => res[rf] && res[rf].records[cell]).map(([rf], j) => ({
+        key: rf, recs: res[rf].records[cell], color: App.SLOT[j % App.SLOT.length], name: App.reg.refines[rf].label, alg,
+        variant: rf !== a.refine, symbol: App.symbol(alg, rf === a.refine), dash: rf === a.refine ? "solid" : "dot" })), cell);
       $("#rf-note").textContent = "";
     } catch (e) { App.toast(e.message); $("#rf-note").textContent = ""; }
   },
@@ -421,7 +448,7 @@ Pages.score = {
           <li>A source left without an estimate is a miss; its error is recorded as 180°.</li>
           <li><b>RMS:</b> over the detected sources only; read it with MD.</li>
           <li><b>MD %:</b> share of the true sources not detected.</li>
-          <li><b>Errors in the CDF:</b> every source, a miss clipped at 90°.</li></ul></div>
+          <li><b>Per seed and CDF:</b> each scene's GOSPA, the number the table's RMS is taken over.</li></ul></div>
     </div>
     <div class="card"><h2>The Cramér–Rao bound</h2>
       ${eq("\\mathbf F=\\frac{2T}{\\sigma^2}\\,\\mathrm{Re}\\big[(\\mathbf D^H\\mathbf P_{\\mathbf A}^{\\perp}\\mathbf D)\\odot\\hat{\\mathbf P}_s^{T}\\big],\\qquad \\mathrm{CRB}(\\theta_m)=\\tfrac{180}{\\pi}\\sqrt{[\\mathbf F^{-1}]_{mm}}\\ [^\\circ]")}

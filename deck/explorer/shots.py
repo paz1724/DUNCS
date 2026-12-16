@@ -1,7 +1,7 @@
 """Screenshots of the DoA Explorer for the decks, with the position of every element a slide marks (2026-12-10).
 
     python deck/explorer/shots.py        any Python with websocket-client; the runner must be up (open_gui.py),
-                                         and deck_data.py example must have run (the Estimator views show its runs)
+                                         and deck_data.py example must have run (the Estimator views show its variant)
 
 Headless Edge, its own profile, a debug port checked free; only the Edge this script starts is closed.
 -> data/simulations/Plots/explorer/<view>.png, and data/simulations/results/explorer_shots.json:
@@ -27,8 +27,11 @@ STEP_S = 1.0                                     # seconds after each scripted c
 def views():
     ex = json.loads((RES / "explorer_example.json").read_text(encoding="utf-8"))
     figs = json.loads((RES / "algo_deck_figures.json").read_text(encoding="utf-8"))["meta"]["pair"]
-    run, cmp = ex["ids"]["changed"], ex["ids"]["deployed"]
+    run = ex["ids"]["changed"]
+    big = max(ex["cells"], key=lambda c: abs(ex["cells"][c]["diff"]["diff"]))   # the example's largest gap (its slide's cell)
     q = lambda **k: "#" + urllib.parse.urlencode(k, safe=",:|")
+    # the Estimator tab on that cell: the chosen algorithm, the example's algorithm as deployed, and its variant
+    est = lambda **k: q(tab="estimator", cell=big, sel=f"{ex['chosen']},{ex['alg']},{run}", dbg=run, **k)
     # the Run form as the user fills it for the example: algorithm, the changed parameter, the pair cells
     fill = [f"(() => {{ const s = document.querySelector('#s-alg'); s.value = {json.dumps(ex['alg'])};"
             f" s.dispatchEvent(new Event('change')); }})()",
@@ -42,12 +45,13 @@ def views():
     return [
         ("flow", q(tab="flow"), [], ["header", "card:The processing chain"],
          ["#tabs", ".flow", ".fbox[data-go=estimator]", ".fbox[data-go=refine]", ".fbox[data-go=score]"]),
-        ("run", q(tab="estimator", run=run, cmp=cmp), fill, ["card:Run"], ["#s-alg", f"#p-{ex['param']}", ".cells", "#s-run"]),
-        ("mc_table", q(tab="estimator", run=run, cmp=cmp), [], ["#mc-head", "#mc-table"], ["#mc-table th:last-child"]),
-        ("mc_plots", q(tab="estimator", run=run, cmp=cmp), [], [".plotbox:has(#mc-cells)", ".plotbox:has(#mc-snr)"],
-         [".plotbox:has(#mc-cells)", ".plotbox:has(#mc-snr)"]),
-        ("debug", q(tab="estimator", run=run, cell=figs["cell"], i=figs["seed"]), [step], ["card:One scene, step by step"],
-         ["#d-pills", "#d-chain", "#d-plot", "#d-i"]),
+        ("run", est(), fill, ["card:Run a variant"], ["#s-alg", f"#p-{ex['param']}", ".cells", "#s-run"]),
+        ("compare", est(), [], ["card:Compare"], ["#c-scen", "#c-col", ".ent.var"]),
+        ("mc_table", est(), [], ["#mc-table"], ["#mc-table th:nth-last-child(2)", "#mc-table th:last-child"]),
+        ("mc_seed", est(), [], [".plotbox.wide"], [".seg", "#mc-main"]),
+        ("mc_cdf", est(mode="cdf"), [], [".plotbox.wide"], [".seg", "#mc-main"]),
+        ("debug", q(tab="estimator", cell=figs["cell"], sel=f"{ex['chosen']},{run}", dbg=run, i=figs["seed"]), [step],
+         ["card:One scene, step by step"], ["#d-ser", "#d-pills", "#d-chain", "#d-plot", "#d-i"]),
         ("alg", q(tab="alg:du", open="du", blk="du:1"), [], ["#main"], [".diagram", ".demo"]),
     ]
 

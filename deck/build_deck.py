@@ -9232,7 +9232,7 @@ def add_explorer_slide():
     y = 1.2 + h + 0.3
     bullets(sl, 0.4, y, 6.4, 7.2 - y, [
         "① Tabs: Flow, Scene, Estimator, Refinement and Score, plus one per algorithm.",
-        f"② Estimator: run any of the {chk['parity']['algorithms']} algorithms in any parameter setup.",
+        f"② Estimator: compare the {chk['parity']['algorithms']} algorithms on any cell; run any setup.",
         "③ Refinement: each algorithm's last stage, update by update.",
         "④ Score: GOSPA, misses and the CRLB, with their equations.",
     ], size=14)
@@ -9259,7 +9259,8 @@ def add_explorer_run_slide():
         f"② Change one: here pair λ from {ex['deployed']:g} to {ex['changed']:g}.",
         "③ Pick the scenario cells and the scenes.",
         "④ Run. Every other stage stays at its deployed setting.",
-        "The deployed setting runs on the same scenes, for a paired comparison.",
+        "The run joins the Compare list, ticked, under its algorithm.",
+        "On the bench's scenes it is paired with the stored bench.",
         f"Here: {ex['n_per_cell']} scenes in each of {n} pair cells; the form quotes the run time first.",
         f"λ = {ex['changed']:g} vs deployed: beats {v['beats']}, ties {v['ties']}, trails {v['trails']} of {n} cells.",
     ], size=14)
@@ -9267,8 +9268,8 @@ def add_explorer_run_slide():
 
 
 def add_explorer_mc_slide():
-    """The example run's Monte Carlo panel: the per-cell table with paired differences, and the first plots."""
-    title = "Explorer — Monte Carlo per cell, paired against the deployed setting"
+    """The Compare card (a cell, any algorithms, the example's variant) and its Monte Carlo table, paired."""
+    title = "Explorer — compare any algorithms on any cell"
     if _x_missing():
         return _x_stub(title)
     ex = _x_json(_X_EX)
@@ -9276,18 +9277,42 @@ def add_explorer_mc_slide():
     big = max(cells, key=lambda c: abs(cells[c]["diff"]["diff"]))
     d = cells[big]["diff"]
     sl = add_blank(title, theme=_X_THEME,
-                   subtitle=f"{ex['name']}, pair λ {ex['changed']:g} vs {ex['deployed']:g}: {ex['n_per_cell']} scenes per pair cell")
-    w1, h1 = _x_shot(sl, "mc_table", 0.4, 1.2, w=8.3, marks=["#mc-table th:last-child"])
+                   subtitle=f"{_x_cell(big)}: the chosen algorithm, {ex['name']} as deployed, and its pair λ {ex['changed']:g} variant")
+    w1, h1 = _x_shot(sl, "compare", 0.4, 1.2, w=8.3, marks=["#c-scen", "#c-col", ".ent.var"])
     y2 = 1.2 + h1 + 0.2
-    _x_shot(sl, "mc_plots", 0.4, y2, w=8.3, h=7.25 - y2, marks=[".plotbox:has(#mc-cells)", ".plotbox:has(#mc-snr)"],
-            first=2)
+    _x_shot(sl, "mc_table", 0.4, y2, w=8.3, h=7.25 - y2, marks=["#mc-table th:nth-last-child(2)", "#mc-table th:last-child"],
+            first=4)
     bullets(sl, 9.0, 1.2, 3.9, 5.9, [
-        "① Each cell: GOSPA with its 95% CI, and the paired difference.",
-        "Beats or trails only when the whole 95% interval clears 0.",
-        f"Largest gap: {_x_cell(big)}, {_x_sf(d['diff'])}° [{_x_sf(d['lo'])}, {_x_sf(d['hi'])}], {d['verdict']}.",
-        "② GOSPA per cell: both runs and the CRLB.",
-        "③ GOSPA vs SNR: where each run loses accuracy.",
-        "Below them: error CDF, misses vs separation, estimate vs truth, per-scene GOSPA.",
+        "①② Pick a scenario and a train → test column: any of the 15 cells.",
+        "Tick any algorithms. Each deployed row opens at once from the stored bench.",
+        "③ A variant sits under its algorithm, with a hollow marker.",
+        "④ Each row, paired against the chosen algorithm.",
+        "⑤ A variant, paired against its own deployed setting.",
+        f"Here ⑤ reads {_x_sf(d['diff'])}° [{_x_sf(d['lo'])}, {_x_sf(d['hi'])}], {d['verdict']}: "
+        f"the largest gap of the {len(cells)} pair cells.",
+    ], size=14)
+    return sl
+
+
+def add_explorer_seed_slide():
+    """The Monte Carlo main chart in its two modes, as on the old verification page: per seed, and the CDF."""
+    title = "Explorer — per seed or CDF, on the same scenes"
+    if _x_missing():
+        return _x_stub(title)
+    ex = _x_json(_X_EX)
+    cells = ex["cells"]
+    big = max(cells, key=lambda c: abs(cells[c]["diff"]["diff"]))
+    sl = add_blank(title, theme=_X_THEME, subtitle=f"{_x_cell(big)}: GOSPA per scene of every ticked algorithm")
+    w1, h1 = _x_shot(sl, "mc_seed", 0.4, 1.2, w=8.3, marks=[".seg"])
+    y2 = 1.2 + h1 + 0.15
+    _x_shot(sl, "mc_cdf", 0.4, y2, w=8.3, h=7.25 - y2, marks=["#mc-main"], first=2)
+    bullets(sl, 9.0, 1.2, 3.9, 5.9, [
+        "① Switch: per seed or CDF, the old page's two views.",
+        "Per seed: one point per scene, x its index.",
+        "The y axis stops at the 99th percentile; the caption counts the rest.",
+        "② CDF: the share of scenes at or below each GOSPA.",
+        "Further left is better at every percentile.",
+        "Click any point: that scene opens in the stepper.",
     ], size=14)
     return sl
 
@@ -9299,13 +9324,14 @@ def add_explorer_debug_slide():
         return _x_stub(title)
     fm = _x_json(_X_FIGS)["meta"]["pair"]
     sl = add_blank(title, theme=_X_THEME,
-                   subtitle=f"{_x_cell(fm['cell'])}, scene {fm['seed']}: the algorithm deck's example scene, in the example run")
-    _x_shot(sl, "debug", 0.4, 1.2, w=8.5, marks=["#d-pills", "#d-i", "#d-plot", "#d-chain"])
+                   subtitle=f"{_x_cell(fm['cell'])}, scene {fm['seed']}: the algorithm deck's example scene, in the example variant")
+    _x_shot(sl, "debug", 0.4, 1.2, w=8.5, marks=["#d-ser", "#d-pills", "#d-i", "#d-plot", "#d-chain"])
     bullets(sl, 9.2, 1.2, 3.7, 5.9, [
-        "① Six steps: scene, covariance, output, readout, refinement, score.",
-        "② Any scene of the run, or its worst, median or best.",
-        "③ One plot redraws per step; the page never scrolls.",
-        "④ The running values: scene, eigenvalue gap, raw and refined angles, GOSPA.",
+        "① Any ticked algorithm or variant, on the shown cell.",
+        "② Six steps: scene, covariance, output, readout, refinement, score.",
+        "③ Any scene, or its worst, median or best.",
+        "④ One plot redraws per step; the page never scrolls.",
+        "⑤ The running values: scene, eigenvalue gap, raw and refined angles, GOSPA.",
         "The arrow keys step through it.",
         "“What makes it hard?” redraws each ingredient of the scene 100 times.",
     ], size=14)
@@ -9342,6 +9368,7 @@ def add_explorer_check_slide():
     c = _x_json(_X_CHK)
     st, pa, rf, gc = c["selftest"], c["parity"], c["reference"], c["gui_check"]
     r1, later = gc["rounds"][0], gc["rounds"][1:]
+    rb = max((r for r in gc["rounds"] if "comparable" in r), key=lambda r: r["comparable"])   # the most records joined
     sci = lambda v: "0" if v == 0 else (lambda m, e: f"{m}e{int(e)}")(*f"{v:.1e}".split("e"))   # 4.99e-07 -> 5.0e-7
     sl = add_blank(title, theme=_X_THEME, subtitle="Four independent checks before a commit. A mismatch is treated as our bug")
     acc = THEMES[_X_THEME][1]
@@ -9351,7 +9378,7 @@ def add_explorer_check_slide():
                         f"max |diff| {sci(pa['max_diff_deg'])}°"),
              ("MATLAB reference", f"Hof's own code,\n{rf['scene_runs']} scene runs: {rf['verdict']}\n"
                                   f"max |diff| {sci(rf['max_diff_deg'])}°"),
-             ("gui-check", f"3 agents; round 1:\n{r1['matched']} of {r1['comparable']} records match\n"
+             ("gui-check", f"3 agents; largest round:\n{rb['matched']} of {rb['comparable']} records match\n"
                            f"last round: {gc['rounds'][-1]['verdict']}")]
     for k, (hd, d) in enumerate(steps):
         _box(sl, 0.5 + k * 3.15, 1.4, 2.9, 1.6, f"{hd}\n{d}", acc, size=12)
@@ -9375,7 +9402,8 @@ def add_explorer_check_slide():
 EXPLORER_SLIDES = [
     ("DoA Explorer — understand, run and compare every algorithm", add_explorer_slide),
     ("Explorer — run any algorithm in any setup", add_explorer_run_slide),
-    ("Explorer — Monte Carlo per cell, paired against the deployed setting", add_explorer_mc_slide),
+    ("Explorer — compare any algorithms on any cell", add_explorer_mc_slide),
+    ("Explorer — per seed or CDF, on the same scenes", add_explorer_seed_slide),
     ("Explorer — one scene, step by step", add_explorer_debug_slide),
     ("Explorer — every algorithm as clickable blocks", add_explorer_alg_slide),
     ("Explorer — how it was checked", add_explorer_check_slide),

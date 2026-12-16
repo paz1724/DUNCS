@@ -869,15 +869,20 @@ def run_ingredients(scen, col, i, draws=INGR_DRAWS[0], music_draws=INGR_MUSIC_DR
         err, two = [], []
         for k in range(draws):
             xv = make(noises[k], waves[k])
-            err.append(ingr_rms(ingr_scored(E.ml2d_doa(xv, M), gt)))
+            with RUN_LOCK:            # per draw, not per study: other requests take their turn between draws
+                est = E.ml2d_doa(xv, M)
+                mus = E.classic_music(xv, M) if two_src else None
+            err.append(ingr_rms(ingr_scored(est, gt)))
             if two_src:
-                two.append(float(len(np.atleast_1d(E.classic_music(xv, M))) == M))
+                two.append(float(len(np.atleast_1d(mus)) == M))
         o = {"group": grp, "pair_rms": [round(v, INGR_DECIMALS) for v in err],
              "pct": {str(q): float(np.percentile(err, q)) for q in INGR_PCT}}
         if two_src:
             o.update(two=two, music_two=float(np.mean(two)), two_ci=ingr_wilson(int(sum(two)), len(two)))
         if grp == "noise":            # the seed's own noise draw under this row's signal
-            o["seed_rms"] = ingr_rms(ingr_scored(E.ml2d_doa(make(p["noise"], None), M), gt))
+            with RUN_LOCK:
+                est = E.ml2d_doa(make(p["noise"], None), M)
+            o["seed_rms"] = ingr_rms(ingr_scored(est, gt))
             o["below_seed"] = float(np.mean(np.asarray(err) < o["seed_rms"]))
         raw_err[name], raw_two[name] = err, two
         if grp not in first:
@@ -893,12 +898,15 @@ def run_ingredients(scen, col, i, draws=INGR_DRAWS[0], music_draws=INGR_MUSIC_DR
         out[name] = o
     if waves_ok:                      # MUSIC alone on the seed's noise: its two-angle share over many waveforms
         for r in (rho_c, 0.0):
-            two = [len(np.atleast_1d(E.classic_music(sig(mixed(w, r)) + p["noise"], M))) == M for w in waves[:music_draws]]
+            two = []
+            for w in waves[:music_draws]:
+                xw = sig(mixed(w, r)) + p["noise"]
+                with RUN_LOCK:
+                    two.append(len(np.atleast_1d(E.classic_music(xw, M))) == M)
             out[SEED_NOISE_ROW.format(r=r)].update(music_two_many=float(np.mean(two)), n_many=len(two),
                                                    two_ci_many=ingr_wilson(int(sum(two)), len(two)))
     seed_draw = {}
     if two_src:                       # MUSIC on the seed's own noise draw, as drawn and with one ingredient changed
-        hof = E.HOF["music"]
         variants = [(NOISE_ROW, x)]
         if waves_ok:
             variants.append((REPLAY_WAVE, sig(mixed(w_seed, 0.0)) + p["noise"]))
@@ -906,8 +914,10 @@ def run_ingredients(scen, col, i, draws=INGR_DRAWS[0], music_draws=INGR_MUSIC_DR
             variants.append((NO_ECHO_ROW, sig(with_echo=False) + p["noise"]))
         variants += [(SNR_ROW.format(d=d), sig(db=d) + p["noise"]) for d in INGR_SNR_STEPS_DB]
         for name, xs in variants:
-            mu = np.sort(np.atleast_1d(E.classic_music(xs, M)).astype(float))
-            g, s = np.asarray(hof.last_grid, float), np.asarray(hof.last_spectrum, float)
+            with RUN_LOCK:            # a run swaps E.HOF's MUSIC while it holds the lock: read its spectrum in the same turn
+                hof = E.HOF["music"]
+                mu = np.sort(np.atleast_1d(E.classic_music(xs, M)).astype(float))
+                g, s = np.asarray(hof.last_grid, float), np.asarray(hof.last_spectrum, float)
             o = np.argsort(g)
             seed_draw[name] = {"music": [float(v) for v in mu], "grid": [round(float(v), 3) for v in g[o]],
                                "db": [round(float(v - s.max()), INGR_DECIMALS) for v in s[o]]}
@@ -1006,8 +1016,7 @@ class Handler(BaseHTTPRequestHandler):
                 draws = int(q.get("draws", INGR_DRAWS[0]))
                 if draws not in INGR_DRAWS:
                     raise ValueError(f"draws must be one of {INGR_DRAWS}")
-                with RUN_LOCK:
-                    res = run_ingredients(q["scen"], q["col"], int(q["i"]), draws)
+                res = run_ingredients(q["scen"], q["col"], int(q["i"]), draws)   # takes RUN_LOCK per draw itself
                 self._send(200, json.dumps(res))
             elif XAPI.handles(u.path):             # the DoA Explorer: its page, files and runs (Task 63)
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
@@ -1033,7 +1042,33 @@ class Handler(BaseHTTPRequestHandler):
         print(f"[seed-runner] {fmt % a}", flush=True)
 
 
-RUN_LOCK = threading.Lock()       # one rerun at a time: the models and the GPU are shared by every connection
+class FairLock:
+    """A first-come, first-served lock. A loop that takes it per step (the ingredient study, a run's scenes) lets a
+    request that is waiting in at its next step; a plain Lock may hand it straight back to the loop."""
+
+    def __init__(self):
+        self._cv = threading.Condition()
+        self._next = self._now = 0            # the next ticket to hand out; the ticket being served
+
+    def __enter__(self):
+        with self._cv:
+            t = self._next
+            self._next += 1
+            self._cv.wait_for(lambda: self._now == t)
+        return self
+
+    def __exit__(self, *a):
+        with self._cv:
+            self._now += 1
+            self._cv.notify_all()
+        return False
+
+    def locked(self):
+        with self._cv:
+            return self._now != self._next
+
+
+RUN_LOCK = FairLock()             # one rerun at a time: the models and the GPU are shared by every connection
 # The DoA Explorer (Task 63, 2026-12-09) runs in this process: one GPU context, the models already loaded, and this
 # lock around every scene it computes, so its runs and the seed endpoints never overlap on the GPU.
 import deck.explorer.engine as XE

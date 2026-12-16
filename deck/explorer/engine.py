@@ -630,25 +630,30 @@ def result(jid):
     return out
 
 
-def same_scenes(ra, rb):
-    return len(ra) == len(rb) and all(a["i"] == b["i"] and a["gt"] == b["gt"] and a["snr"] == b["snr"]
-                                      for a, b in zip(ra, rb))
+def shared_scenes(ra, rb):
+    """The scenes two runs of one cell share, in a's order: the same index, truth and SNR. A run on the bench's first
+    n scenes pairs with the whole bench."""
+    kb = {r["i"]: r for r in rb}
+    return [(a, kb[a["i"]]) for a in ra if a["i"] in kb and kb[a["i"]]["gt"] == a["gt"] and kb[a["i"]]["snr"] == a["snr"]]
 
 
 def compare(a, b):
-    """Run a against run b, per shared cell on the same scenes: RMS GOSPA difference a - b with a paired 95 % CI."""
+    """Run a against run b, per shared cell on the scenes they share: RMS GOSPA difference a - b with a paired 95 % CI."""
     A, B = load(a), load(b)
     out = {}
+    if (A.setup["snr"], A.setup["rho"]) != (B.setup["snr"], B.setup["rho"]):
+        return out                                 # an SNR range or a ρ draws other scenes: nothing to pair
     for cell in A.records:
-        if cell not in B.records or not same_scenes(A.records[cell], B.records[cell]):
+        P = shared_scenes(A.records[cell], B.records.get(cell, []))
+        if not P:
             continue
-        ga = np.array([r["gospa"] for r in A.records[cell]], float)
-        gb = np.array([r["gospa"] for r in B.records[cell]], float)
+        ga = np.array([p[0]["gospa"] for p in P], float)
+        gb = np.array([p[1]["gospa"] for p in P], float)
         idx = boot_idx(len(ga))
         d = rms(ga[idx]) - rms(gb[idx])
         lo, hi = np.percentile(d, BOOT_CI)
         out[cell] = dict(diff=round(float(rms(ga) - rms(gb)), 3), lo=round(float(lo), 3), hi=round(float(hi), 3),
-                         verdict="beats" if hi < 0 else "trails" if lo > 0 else "ties")
+                         verdict="beats" if hi < 0 else "trails" if lo > 0 else "ties", n=len(P))
     return out
 
 

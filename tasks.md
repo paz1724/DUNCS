@@ -1228,6 +1228,41 @@ Status: Done (committed d865836)
   - open: the estimate reads about 0.7x of a batch under browser load (J7b row 3, low)
   - not done: DOAI_Status.pptx refresh (a user-edited copy, 77 slide titles not in its source deck)
 
+## Task 65: Explorer — compare algorithms on any cell; per seed or CDF
+Date: 2026-12-10
+Request: "this table of choices makes no sense / we want to choose from the algorithms, ... as many algos we want,
+and ... which scenario to see the plot in / ... make all the scenarios possible / make the mc with seed or cdf as we
+did in the previous gui"; design approved ("yes implement").
+Status: Done (not committed)
+- `[x]` 1: Estimator tab: the Runs table (show / compare, up to 4) gave way to a Compare card: scenario and train → test
+  selects (all 15 cells), a checklist of the 10 algorithms (any number; All / None / Chosen only), each deployed row
+  from the stored bench; variants from "Run a variant" sit under their algorithm (hollow marker), "run on this cell"
+- `[x]` 2: Monte Carlo on the chosen cell: one table row per ticked series, paired vs the chosen algorithm and (variants)
+  vs their deployed setting; a Per seed | CDF chart of the per-scene GOSPA (the old page's two views); SNR,
+  separation and estimate-vs-truth plots; the plots pool, GOSPA-per-cell plot and histogram removed
+- `[x]` 3: runner: a paired comparison uses the scenes both runs share (a 40-scene variant pairs with the 400-scene
+  bench); deployed rows quote the measured s / scene (*)
+- `[x]` 4: checks: self-test 9/9 PASS; gui-check J8 PASS (530 of 530 records) and J8b PASS (20 of 20) after its low
+  rows: a loading line (the runs list no longer summarises every stored run: 15 s -> 0.1 s, ~8 s on a cold runner),
+  a scene outside a series says so, a one-source note, no empty axes, CDF floor text, Score bullet, CI bounds near 0
+  - open: the Run form's estimate uses the deployed timing (a larger MFOCUSS λ ran ~5x slower than quoted)
+- `[x]` 5: deck: Explorer slides re-shot; Monte Carlo slide split into "compare any algorithms on any cell" and
+  "per seed or CDF"; check slide with rounds J8 and J8b; all decks rebuilt
+
+## Task 66: Explorer — block figures waited behind "What makes it hard?"
+Date: 2026-12-11
+Request: "the drawing algorithm is not loading" (an algorithm tab's spinner); design approved ("yes").
+Status: Done (not committed)
+- `[x]` 1: cause: the ingredient study (/api/ingredients, ~2.5 min on a pair scene) held the runner's one lock for its
+  whole run; block figures, the stepper and runs waited behind it (figures drawn 2.5 min after the request, in 2 s)
+- `[x]` 2: seed_server.py: the study takes RUN_LOCK per draw; RUN_LOCK is a first-come, first-served lock
+  (a plain Lock handed it straight back to the loop: a waiter sat out the whole loop)
+- `[x]` 3: dbg.js: the study's "~1 min" became a live "N s so far" and the result states the time it took
+- `[x]` 4: checks: study output identical to before (all but its time: 136 s before, 129 s alone after, 150-175 s
+  while sharing the runner); block figures 4-9 s and the stepper 2-8 s while it runs (was 2.5 min); self-test 9/9
+  PASS; one verifier PASS (5 of 5 claims)
+  - open (pre-existing): pressing "What makes it hard?" before the scene has loaded clears the spinner (dbg.js:98)
+
 ## In Progress
 
 

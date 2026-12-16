@@ -6,11 +6,17 @@ const App = {
   TABS: [{ id: "flow", label: "Flow" }, { id: "scene", label: "Scene" }, { id: "estimator", label: "Estimator" },
          { id: "refine", label: "Refinement" }, { id: "score", label: "Score" }],
   open: [],                     // algorithm keys with an open tab, in opening order
-  st: { tab: "flow", run: null, cmp: [], cell: null, i: null, step: 0, blk: {} },
+  // cell: the scenario x column the Estimator tab shows; sel: the ticked series, each an algorithm key (its deployed
+  // setting on the stored bench) or a variant's run id; mode: the main Monte Carlo chart, "seed" or "cdf";
+  // dbg: the series the scene stepper and "estimate vs truth" show; i: its scene
+  st: { tab: "flow", cell: null, sel: [], mode: "seed", dbg: null, i: null, step: 0, blk: {} },
   runs: {},                     // id -> {state, setup, result}
+  dep: {},                      // "alg|cell" -> the run id of that algorithm's deployed setting on the stored bench
   listeners: [],
-  SLOT: ["#257de0", "#f47230", "#00b894", "#f2a600"],   // compared runs: dataviz categorical slots 1-4, fixed order
-  slotOf: {},                   // run id -> slot colour, kept while the run stays compared
+  SLOT: ["#257de0", "#f47230", "#00b894", "#f2a600"],   // the refinement tab's options: dataviz categorical slots 1-4
+  DEFAULT_CELL: "multipath15|Synth→Synth",               // the Estimator tab opens on it
+  DEFAULT_SEL_N: 4,             // ticked at first: the chosen algorithm and the best other deployed rows by pair GOSPA
+  VAR_DASH: ["dot", "dash", "dashdot", "longdash"],     // a variant's line: the k-th ticked variant of one algorithm
   POLL_MS: 800,
 };
 
@@ -54,6 +60,12 @@ App.cellLabel = c => { const [s, col] = c.split("|"); return `${App.SCEN_LABEL[s
 App.isPair = c => !c.startsWith("single|");
 App.M = c => App.reg.scenarios[c.split("|")[0]].M;
 
+// Unicode glyph of each Plotly marker, filled and hollow: the algorithm list shows the plots' shapes, not colour alone
+App.GLYPH = { circle: "●○", x: "✕✕", cross: "✚✚", square: "■□", diamond: "◆◇", "triangle-up": "▲△", hexagon: "⬢⬡",
+              "triangle-down": "▼▽", "triangle-left": "◀◁", pentagon: "⬟⬠" };
+App.glyph = (k, filled = true) => { const g = App.GLYPH[(App.reg.algorithms[k] || {}).marker] || App.GLYPH.circle;
+  return `<span class="glyph" style="color:${App.color(k)}">${g[filled ? 0 : 1]}</span>`; };
+
 // describe a setup: what differs from the deployed one
 App.diff = function (setup) {
   const a = App.alg(setup.alg), out = [];
@@ -68,53 +80,98 @@ App.diff = function (setup) {
   if (setup.rho !== null && setup.rho !== undefined) out.push(`ρ ${setup.rho}`);
   return out;
 };
-App.runLabel = function (r) {
-  const d = App.diff(r.setup);
-  return `${App.name(r.setup.alg)}${d.length ? " (" + d.join(", ") + ")" : " (deployed)"}`;
-};
 App.isDeployed = s => App.diff({ ...s, snr: null, rho: null }).length === 0;
+// the stored bench's scenes: no SNR range or ρ of its own, and within the bench's scene count
+App.benchScenes = s => !s.snr && (s.rho === null || s.rho === undefined) && s.first + s.n - 1 <= App.reg.scene.bench_n;
+// a setup without its cells: the runs of one variant on different cells share it
+App.skey = s => JSON.stringify([s.alg, Object.entries(s.params).sort(), s.refine, Object.entries(s.refine_params).sort(),
+                                s.first, s.n, s.snr, s.rho]);
 
-// ---------------------------------------------------------------- runs
-App.startRun = async function (setup, { activate = true, baselines = true, hidden = false } = {}) {
-  const { setup: full, ...st } = await App.api("run", { setup: JSON.stringify(setup) });
-  const known = !!(App.runs[st.id] && (App.runs[st.id].setup || App.runs[st.id].state));
-  App.runs[st.id] = Object.assign(App.runs[st.id] || {}, { state: st });
-  if (!App.runs[st.id].setup) App.runs[st.id].setup = full;     // the runner's setup: every parameter filled in
-  if (hidden && !activate && !known) App.hide(st.id, false);
-  if (activate) { App.unhide(st.id); App.st.run = st.id; App.saveHash(); }
-  App.poll(st.id);
-  if (baselines) App.baselines(setup);
-  App.emit();
-  return st.id;
+// ---------------------------------------------------------------- series: what the Estimator tab compares
+App.isVar = key => !App.reg.algorithms[key];
+App.varText = function (s) {        // a variant, briefly: what it changes, and its scenes when not the whole bench
+  const d = App.diff(s);
+  if (s.first !== 1 || s.n !== App.reg.scene.bench_n) d.push(`scenes ${s.first}–${s.first + s.n - 1}`);
+  return (App.isDeployed(s) ? ["deployed", ...d] : d).join(", ");
 };
-// Each shown or compared run's colour, the same on every plot, dot and table: its algorithm's colour; slot colours
-// only when one algorithm appears more than once (decided from the setups, so it never waits for a result)
-App.runColors = function () {
-  const ids = [...new Set([App.st.run, ...App.st.cmp].filter(id => id && App.runs[id] && App.runs[id].setup))];
-  const algs = ids.map(id => App.runs[id].setup.alg), repeat = new Set(algs).size < algs.length;
-  return Object.fromEntries(ids.map(id => [id, repeat ? App.slot(id) : App.color(App.runs[id].setup.alg)]));
+// a series' look on every plot: its algorithm's colour and marker; a variant is hollow, with its own line dash
+App.ser = function (key) {
+  if (!App.isVar(key))
+    return { key, alg: key, variant: false, name: App.name(key), color: App.color(key), symbol: App.symbol(key), dash: "solid" };
+  const r = App.runs[key];
+  if (!r || !r.setup) return null;
+  const alg = r.setup.alg;
+  const j = Math.max(0, App.st.sel.filter(k => App.isVar(k) && App.runs[k] && App.runs[k].setup && App.runs[k].setup.alg === alg).indexOf(key));
+  return { key, alg, variant: true, setup: r.setup, name: `${App.name(alg)} (${App.varText(r.setup)})`, color: App.color(alg),
+           symbol: App.symbol(alg, false) + (j ? "-dot" : ""), dash: App.VAR_DASH[j % App.VAR_DASH.length] };
 };
-// Runs kept out of the Runs list (the Scene tab's lookups, or removed with ×): the run stays cached on the server
-App.HIDDEN_KEY = "doa_explorer_hidden_runs";
-App.hidden = new Set(JSON.parse(localStorage.getItem(App.HIDDEN_KEY) || "[]"));
-App.hide = function (id, emit = true) {
-  App.hidden.add(id);
-  localStorage.setItem(App.HIDDEN_KEY, JSON.stringify([...App.hidden]));
-  if (!emit) return;
-  if (App.st.run === id) App.st.run = null;
-  App.st.cmp = App.st.cmp.filter(x => x !== id);
+// the run that holds a series on a cell: a deployed algorithm's stored bench, or any run of the variant's setup
+App.serRun = function (key, cell) {
+  if (!App.isVar(key)) return App.dep[`${key}|${cell}`] || null;
+  const v = App.runs[key];
+  if (!v || !v.setup) return null;
+  if (v.setup.cells.includes(cell)) return key;
+  const sk = App.skey(v.setup), done = id => App.runs[id].state && App.runs[id].state.status === "done";
+  const ids = Object.keys(App.runs).filter(id => { const s = App.runs[id].setup; return s && s.cells.includes(cell) && App.skey(s) === sk; });
+  return ids.find(done) || ids[0] || null;
+};
+// the deployed run of an algorithm on the scenes of setup s, on a cell: the stored bench, or a run on those same scenes
+App.baseRun = function (alg, s, cell) {
+  if (App.benchScenes(s)) return App.dep[`${alg}|${cell}`] || null;
+  return App.findRun(x => x.alg === alg && App.isDeployed(x) && x.cells.includes(cell) && x.first === s.first && x.n === s.n &&
+                          JSON.stringify(x.snr) === JSON.stringify(s.snr) && x.rho === s.rho);
+};
+App.defaultSel = function () {
+  const C = App.reg.candidates, ch = App.reg.chosen;
+  const rest = Object.keys(C).filter(k => k !== ch).sort((a, b) => C[a].pair[0] - C[b].pair[0]);
+  return [ch, ...rest].slice(0, App.DEFAULT_SEL_N);
+};
+
+// variants: the runs made with the Run form (or opened from a link) in this browser; × takes one off the list
+App.VARS_KEY = "doa_explorer_variants";
+App.vars = JSON.parse(localStorage.getItem(App.VARS_KEY) || "[]");
+App.saveVars = () => localStorage.setItem(App.VARS_KEY, JSON.stringify(App.vars));
+App.addVar = function (id) {        // one entry per setup: a run of a listed variant on another cell joins that entry
+  const s = App.runs[id] && App.runs[id].setup;
+  const same = s && App.vars.find(v => App.runs[v] && App.runs[v].setup && App.skey(App.runs[v].setup) === App.skey(s));
+  if (same) return same;
+  if (!App.vars.includes(id)) { App.vars.push(id); App.saveVars(); }
+  return id;
+};
+App.dropVar = function (id) {
+  App.vars = App.vars.filter(x => x !== id); App.saveVars();
+  App.st.sel = App.st.sel.filter(k => k !== id);
+  if (App.st.dbg === id) App.st.dbg = null;
   App.saveHash(); App.emit();
 };
-App.unhide = function (id) {
-  if (App.hidden.delete(id)) localStorage.setItem(App.HIDDEN_KEY, JSON.stringify([...App.hidden]));
+
+// ---------------------------------------------------------------- runs
+App.startRun = async function (setup) {
+  const { setup: full, ...st } = await App.api("run", { setup: JSON.stringify(setup) });
+  App.runs[st.id] = Object.assign(App.runs[st.id] || {}, { state: st });
+  if (!App.runs[st.id].setup) App.runs[st.id].setup = full;     // the runner's setup: every parameter filled in
+  App.poll(st.id);
+  App.emit("progress");
+  return st.id;
 };
-// The chosen algorithm's deployed setting, and this algorithm's own, on the same scenes: every run is judged
-// against them with a paired CI (a preset on the bench's scenes opens at once).
+// a variant on scenes the stored bench lacks: the chosen algorithm's and its own deployed setting run on the same
+// scenes, for the paired comparison (on the bench's scenes the stored bench is the pair)
 App.baselines = function (setup) {
+  if (App.benchScenes(setup)) return;
   const scenes = { cells: setup.cells, first: setup.first, n: setup.n, snr: setup.snr, rho: setup.rho };
-  const want = [{ alg: App.reg.chosen, ...scenes }];
-  if (setup.alg !== App.reg.chosen) want.push({ alg: setup.alg, ...scenes });
-  for (const w of want) App.startRun(w, { activate: false, baselines: false }).catch(e => App.toast(e.message));
+  for (const alg of new Set([App.reg.chosen, setup.alg]))
+    App.startRun({ alg, ...scenes }).catch(e => App.toast(e.message));
+};
+// every ticked series on the shown cell, and the deployed rows they are paired with: the stored bench opens at once
+App.load = async function () {
+  const cell = App.st.cell, algs = new Set([App.reg.chosen]);
+  for (const k of App.st.sel) { const s = App.ser(k); if (s) algs.add(s.alg); }
+  await Promise.all([...algs].filter(a => !App.dep[`${a}|${cell}`]).map(async a => {
+    App.dep[`${a}|${cell}`] = await App.startRun({ alg: a, cells: [cell], first: 1, n: App.reg.scene.bench_n });
+  })).catch(e => App.toast(e.message));
+  const ids = [...algs].map(a => App.dep[`${a}|${cell}`]).concat(App.st.sel.map(k => App.serRun(k, cell))).filter(Boolean);
+  await Promise.all(ids.map(id => App.result(id).catch(() => null)));
+  App.emit();
 };
 App.poll = async function (id) {
   const r = App.runs[id];
@@ -136,7 +193,7 @@ App.poll = async function (id) {
 };
 App.loadRuns = async function () {
   for (const r of await App.api("runs")) {
-    App.runs[r.id] = Object.assign(App.runs[r.id] || {}, { state: r.state, setup: r.setup, summary: r.cells });
+    App.runs[r.id] = Object.assign(App.runs[r.id] || {}, { state: r.state, setup: r.setup });
   }
 };
 App.result = async function (id) {
@@ -145,12 +202,9 @@ App.result = async function (id) {
   if (!r.result && r.state && r.state.status === "done") { r.result = await App.api("result", { id }); r.setup = r.result.setup; }
   return r.result || null;
 };
-// the run with the same scenes and this algorithm / setting (for the paired baselines)
 App.findRun = function (pred) {
   return Object.entries(App.runs).find(([id, r]) => r.setup && pred(r.setup, r))?.[0] || null;
 };
-App.sameScenes = (a, b) => JSON.stringify([a.cells, a.first, a.n, a.snr, a.rho]) ===
-                            JSON.stringify([b.cells, b.first, b.n, b.snr, b.rho]);
 App.on = f => App.listeners.push(f);
 App.emit = what => { App.status(); for (const f of App.listeners) try { f(what); } catch (e) { console.error(e); } };
 App.status = function () {
@@ -159,21 +213,15 @@ App.status = function () {
   el.textContent = live.length ? `running ${live.length} run${live.length > 1 ? "s" : ""}: ` +
     live.map(r => `${Math.round(100 * r.state.done / Math.max(r.state.total, 1))} %`).join(", ") : "runner ready";
 };
-App.slot = function (id) {
-  if (!App.slotOf[id]) {
-    const used = new Set(Object.values(App.slotOf));
-    App.slotOf[id] = App.SLOT.find(c => !used.has(c)) || App.SLOT[0];
-  }
-  return App.slotOf[id];
-};
 
 // ---------------------------------------------------------------- tabs and URL state
 App.saveHash = function () {
   const s = App.st, p = new URLSearchParams();
   p.set("tab", s.tab);
-  if (s.run) p.set("run", s.run);
-  if (s.cmp.length) p.set("cmp", s.cmp.join(","));
-  if (s.cell) p.set("cell", s.cell);
+  p.set("cell", s.cell);
+  p.set("sel", s.sel.join(","));                       // kept when empty: no series ticked is a state too
+  if (s.mode !== "seed") p.set("mode", s.mode);
+  if (s.dbg) p.set("dbg", s.dbg);
   if (s.i) p.set("i", s.i);
   if (s.step) p.set("step", s.step);
   if (App.open.length) p.set("open", App.open.join(","));
@@ -184,8 +232,10 @@ App.saveHash = function () {
 App.readHash = function () {
   const p = new URLSearchParams(location.hash.slice(1)), s = App.st;
   s.tab = p.get("tab") || "flow";
-  s.run = p.get("run"); s.cmp = (p.get("cmp") || "").split(",").filter(Boolean);
-  s.cell = p.get("cell"); s.i = p.get("i") ? +p.get("i") : null; s.step = +(p.get("step") || 0);
+  s.cell = App.reg.cells.includes(p.get("cell")) ? p.get("cell") : App.DEFAULT_CELL;
+  s.sel = p.has("sel") ? p.get("sel").split(",").filter(Boolean) : App.defaultSel();
+  s.mode = p.get("mode") === "cdf" ? "cdf" : "seed";
+  s.dbg = p.get("dbg"); s.i = p.get("i") ? +p.get("i") : null; s.step = +(p.get("step") || 0);
   App.open = (p.get("open") || "").split(",").filter(k => k && App.blocks.algorithms[k]);
   s.blk = Object.fromEntries((p.get("blk") || "").split(",").filter(Boolean).map(t => t.split(":")).map(([k, v]) => [k, Math.max(0, +v - 1)]));
 };
@@ -252,6 +302,13 @@ App.selftest = async function () {
   document.title = `SELFTEST katex_errors=${errs} strings=${parts.length} tabs=${document.querySelectorAll("section.tab").length}`;
 };
 
+// the variants once the runs are known: a run named in a link joins the list; a run the runner no longer holds leaves it
+App.linkVars = function () {
+  App.vars = App.vars.filter(id => App.runs[id] && App.runs[id].setup); App.saveVars();
+  App.st.sel = App.st.sel.filter(k => !App.isVar(k) || (App.runs[k] && App.runs[k].setup)).map(k => App.isVar(k) ? App.addVar(k) : k);
+  App.st.sel = [...new Set(App.st.sel)];
+};
+
 App.start = async function () {
   const selftest = /selftest=1/.test(location.hash);   // read before App.emit() rewrites the hash
   try {
@@ -270,18 +327,21 @@ App.start = async function () {
   }
   for (const k of App.open) Alg.ensure(k);
   await App.loadRuns().catch(e => App.toast(e.message));
-  for (const id of [App.st.run, ...App.st.cmp]) if (id && App.runs[id]) App.result(id).catch(() => {});
+  App.linkVars();
+  document.getElementById("boot").remove();
   App.go(App.st.tab);
   App.emit();
+  App.load();
   if (selftest) App.selftest();
   // a pasted link or Back/Forward (saveHash uses replaceState, which fires no hashchange)
   window.addEventListener("hashchange", async () => {
     App.readHash();
     for (const k of App.open) Alg.ensure(k);
     await App.loadRuns().catch(() => {});
-    for (const id of [App.st.run, ...App.st.cmp]) if (id && App.runs[id]) await App.result(id).catch(() => null);
+    App.linkVars();
     App.go(App.st.tab);
     App.emit();
+    App.load();
   });
   document.addEventListener("keydown", e => {
     if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;

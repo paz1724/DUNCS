@@ -5,10 +5,11 @@ const Dbg = { host: null, item: null, steps: [], key: null, CONE_PAD: 5 };
 
 Dbg.build = function (host) {
   Dbg.host = host;
-  host.innerHTML = `<div id="d-empty" class="small muted">Run something first; then pick a scene here (or click one in the plots above).</div>
+  host.innerHTML = `<div id="d-empty" class="small muted">Tick an algorithm above; then pick a scene here (or click one in the plots above).</div>
   <div id="d-body" style="display:none">
     <div class="bar">
-      <label class="f">cell<select id="d-cell"></select></label>
+      <label class="f">series<select id="d-ser"></select></label>
+      <label class="f">cell<span id="d-cell" class="small" style="padding:5px 0"></span></label>
       <label class="f">scene<span style="display:flex;gap:4px"><button class="btn small" id="d-prev">◀</button>
         <input id="d-i" type="text" style="width:70px"><button class="btn small" id="d-next">▶</button></span></label>
       <button class="btn small" id="d-worst">worst</button><button class="btn small" id="d-median">median</button>
@@ -26,8 +27,8 @@ Dbg.build = function (host) {
     <div id="d-why-out" style="margin-top:10px"></div>
   </div>`;
   const q = s => host.querySelector(s);
-  q("#d-cell").addEventListener("change", e => Dbg.open(e.target.value, 1));
-  q("#d-i").addEventListener("change", e => Dbg.open(App.st.cell, parseInt(e.target.value) || 1));
+  q("#d-ser").addEventListener("change", e => Dbg.open(e.target.value, App.st.i, false));
+  q("#d-i").addEventListener("change", e => Dbg.open(App.st.dbg, parseInt(e.target.value) || 1, false));
   q("#d-prev").addEventListener("click", () => Dbg.nextScene(-1));
   q("#d-next").addEventListener("click", () => Dbg.nextScene(1));
   q("#d-worst").addEventListener("click", () => Dbg.rank("worst"));
@@ -36,49 +37,54 @@ Dbg.build = function (host) {
   q("#d-back").addEventListener("click", () => Dbg.move(-1));
   q("#d-fwd").addEventListener("click", () => Dbg.move(1));
   q("#d-blocks").addEventListener("click", () => {
-    const r = App.runs[App.st.run];
-    if (r && r.setup) { Alg.useScene(r.setup.alg, App.st.run, App.st.cell, App.st.i); App.openAlg(r.setup.alg); }
+    const s = Mc.dbgSeries();
+    if (s) { Alg.useScene(s.alg, s.id, App.st.cell, App.st.i); App.openAlg(s.alg); }
   });
   q("#d-why").addEventListener("click", () => Dbg.why());
 };
 
-Dbg.recs = () => { const r = App.runs[App.st.run]; return r && r.result ? r.result.records[App.st.cell] || [] : []; };
-Dbg.open = function (cell, i) {
-  App.st.cell = cell; App.st.i = i; App.saveHash();
-  Dbg.host.scrollIntoView({ behavior: "smooth", block: "start" });
+Dbg.recs = () => { const s = Mc.dbgSeries(); return s ? s.recs : []; };
+// a series' scene (i null: keep the scene if that series has it, else its first); scroll = bring the stepper into view
+Dbg.open = function (key, i, scroll = true) {
+  App.st.dbg = key; App.st.i = i; App.saveHash();
+  if (scroll) Dbg.host.scrollIntoView({ behavior: "smooth", block: "start" });
+  Mc.scatter(Mc.ready());
   Dbg.render();
 };
 Dbg.nextScene = function (d) {
   const R = Dbg.recs(); if (!R.length) return;
   const k = R.findIndex(r => r.i === App.st.i);
-  Dbg.open(App.st.cell, R[Math.max(0, Math.min(R.length - 1, k + d))].i);
+  Dbg.open(App.st.dbg, R[Math.max(0, Math.min(R.length - 1, k + d))].i, false);
 };
 Dbg.rank = function (which) {
   const R = [...Dbg.recs()].sort((a, b) => a.gospa - b.gospa);
   if (!R.length) return;
-  Dbg.open(App.st.cell, (which === "best" ? R[0] : which === "worst" ? R[R.length - 1] : R[Math.floor(R.length / 2)]).i);
+  Dbg.open(App.st.dbg, (which === "best" ? R[0] : which === "worst" ? R[R.length - 1] : R[Math.floor(R.length / 2)]).i, false);
 };
 
 Dbg.render = async function () {
   if (!Dbg.host) return;
-  const run = App.runs[App.st.run], q = s => Dbg.host.querySelector(s);
-  if (run && !run.result) await App.result(App.st.run).catch(() => null);   // a deep link: the result is still loading
-  if (!run || !run.result) { q("#d-body").style.display = "none"; q("#d-empty").style.display = ""; return; }
+  const q = s => Dbg.host.querySelector(s), S = Mc.ready(), ser = Mc.dbgSeries(S);
+  if (!ser) { q("#d-body").style.display = "none"; q("#d-empty").style.display = ""; return; }
   q("#d-body").style.display = ""; q("#d-empty").style.display = "none";
-  const cells = run.result.setup.cells;
-  if (!cells.includes(App.st.cell)) { App.st.cell = cells[0]; App.st.i = null; }
-  const R = run.result.records[App.st.cell] || [];
-  if (!App.st.i || !R.some(r => r.i === App.st.i)) App.st.i = R.length ? R[0].i : null;
-  q("#d-cell").innerHTML = cells.map(c => `<option value="${c}">${App.cellLabel(c)}</option>`).join("");
-  q("#d-cell").value = App.st.cell; q("#d-i").value = App.st.i;
-  const s = run.result.setup;
+  const R = ser.recs;
+  let msg = "";
+  if (App.st.i && !R.some(r => r.i === App.st.i)) {   // a scene this series lacks: its nearest scene, and say so
+    const want = App.st.i, near = R.reduce((b, r) => Math.abs(r.i - want) < Math.abs(b.i - want) ? r : b, R[0]);
+    msg = `scene ${want} is not in this series (scenes ${R[0].i}–${R[R.length - 1].i}): showing ${near.i}`;
+    App.st.i = near.i; App.saveHash();
+  }
+  if (!App.st.i) App.st.i = R[0].i;
+  q("#d-ser").innerHTML = S.map(x => `<option value="${x.key}">${Tex.esc(x.name)}</option>`).join("");
+  q("#d-ser").value = ser.key; q("#d-cell").textContent = App.cellLabel(App.st.cell); q("#d-i").value = App.st.i;
+  const s = ser.res.setup, id = ser.id;
   q("#d-why").disabled = !(s.snr === null && s.rho === null && App.st.i <= App.reg.scene.bench_n);
-  const key = `${App.st.run}|${App.st.cell}|${App.st.i}`;
-  if (key === Dbg.key && Dbg.item) return Dbg.draw();
+  const key = `${id}|${App.st.cell}|${App.st.i}`;
+  if (key === Dbg.key && Dbg.item) { q("#d-note").textContent = msg; return Dbg.draw(); }
   Dbg.key = key;
   q("#d-note").textContent = "computing this scene …";
   try {
-    const it = await App.api("item", { id: App.st.run, cell: App.st.cell, i: App.st.i });
+    const it = await App.api("item", { id, cell: App.st.cell, i: App.st.i });
     if (key !== Dbg.key) return;                       // a newer request won
     const prev = Dbg.steps[App.st.step];
     Dbg.item = it; Dbg.steps = Dbg.buildSteps(it);
@@ -88,7 +94,7 @@ Dbg.render = async function () {
       App.st.step = same >= 0 ? same : stage >= 0 ? stage : Math.min(App.st.step, Dbg.steps.length - 1);
     }
     App.st.step = Math.max(0, Math.min(App.st.step, Dbg.steps.length - 1));
-    q("#d-note").textContent = "";
+    q("#d-note").textContent = msg;
     q("#d-why-out").innerHTML = "";
     Dbg.draw();
   } catch (e) { q("#d-note").textContent = ""; App.toast(e.message); }
@@ -259,13 +265,15 @@ Dbg.chain = function (cur) {
     ent("readout", "raw angles", it.raw.map(v => App.fmt(v, 3) + "°").join(", ") || "none") +
     ent("refine", `refinement: ${Tex.esc(ref)}`, it.est.map(v => App.fmt(v, 3) + "°").join(", ") || "none") +
     ent("score", "score", `GOSPA <b>${App.fmt(s.gospa, 3)}°</b> · missed ${s.miss}<br>CRLB ${s.crb === null ? "—" : App.fmt(s.crb, 3) + "°"}`) +
-    `<div class="k" style="margin-top:14px">algorithm</div><div>${App.dot(it.alg)}${Tex.esc(App.runLabel(App.runs[it.run]))}</div>`;
+    `<div class="k" style="margin-top:14px">algorithm</div><div>${App.dot(it.alg)}${Tex.esc((Mc.dbgSeries() || { name: App.name(it.alg) }).name)}</div>`;
 };
 
 // ---------------------------------------------------------------- what makes this scene hard (the bench's ingredient study)
 Dbg.why = async function () {
   const out = Dbg.host.querySelector("#d-why-out"), [scen, col] = App.st.cell.split("|");
-  out.innerHTML = `<div class="bar"><div class="spin"></div><span class="small muted">redrawing each ingredient 100 times (~1 min) …</span></div>`;
+  const t0 = Date.now(), msg = () => `redrawing each ingredient 100 times: ${Math.round((Date.now() - t0) / 1000)} s so far …`;
+  out.innerHTML = `<div class="bar"><div class="spin"></div><span class="small muted" id="d-why-t">${msg()}</span></div>`;
+  const tick = setInterval(() => { const t = out.querySelector("#d-why-t"); if (t) t.textContent = msg(); }, 1000);
   try {
     const r = await fetch(`/api/ingredients?` + new URLSearchParams({ scen, col: col.replace("→", "-to-"), i: App.st.i - 1, draws: 100 }));
     const j = await r.json();
@@ -274,8 +282,9 @@ Dbg.why = async function () {
       <td class="num">${o.pct["50"].toFixed(2)}° <span class="muted">[${o.pct["25"].toFixed(2)}, ${o.pct["75"].toFixed(2)}]</span></td>
       <td class="num">${o.music_two === undefined ? "—" : (100 * o.music_two).toFixed(0) + "%"}</td>
       <td>${o.median_verdict ? `<span class="tag">${Tex.esc(o.median_verdict)}</span> vs "${Tex.esc(o.vs)}"` : ""}</td></tr>`).join("");
-    out.innerHTML = `<h3 style="font-size:13px;margin:6px 0">What makes this scene hard: one ingredient redrawn ${j.draws} times</h3>
+    out.innerHTML = `<h3 style="font-size:13px;margin:6px 0">What makes this scene hard: one ingredient redrawn ${j.draws} times (took ${Math.round(j.elapsed_s)} s)</h3>
       <table class="t"><tr><th>held fixed</th><th>row</th><th class="num">ML-2D error, median [quartiles]</th><th class="num">MUSIC finds both</th><th>vs the group's first row</th></tr>${rows}</table>
       <p class="small muted">ML-2D is the accuracy reference. If fresh noise fixes the scene, the noise draw made it hard; if a fresh waveform does, the coherence did.</p>`;
   } catch (e) { out.innerHTML = ""; App.toast(e.message); }
+  finally { clearInterval(tick); }
 };

@@ -20,7 +20,7 @@ PORT = 8790                                   # deck/gui/seed_server.py
 POLL_S = 2.0                                  # seconds between status polls of a running job
 EX_ALG, EX_PARAM, EX_VALUE = "mfocuss", "pair_lambda", 1e-2   # the example's changed parameter (the MATLAB check's)
 VENV_PY = ROOT / ".venv/Scripts/python.exe"
-JUDGES = ("J", "J2", "J5", "J7", "J7b")       # the gui-check verdicts, in round order
+JUDGES = ("J", "J2", "J5", "J7", "J7b", "J8", "J8b")   # the gui-check verdicts, in round order (J8: Task 65)
 REFCHECKS = ("refcheck_agent", "refcheck7")    # the 12-09 and 12-10 MATLAB checks (one scene x one setup = a run)
 NO_ACTION = ("none", "ok")                    # a judge row with this severity needed no change
 
@@ -52,7 +52,7 @@ def example():
     cmp = api("compare", a=a["id"], b=b["id"])
     cells = {c: dict(changed=ra["cells"][c], deployed=rb["cells"][c], diff=cmp[c]) for c in pairs}
     n = {v: sum(d["diff"]["verdict"] == v for d in cells.values()) for v in ("beats", "ties", "trails")}
-    out = dict(alg=EX_ALG, name=reg["algorithms"][EX_ALG]["name"], param=EX_PARAM, changed=EX_VALUE,
+    out = dict(alg=EX_ALG, name=reg["algorithms"][EX_ALG]["name"], chosen=reg["chosen"], param=EX_PARAM, changed=EX_VALUE,
                deployed=deployed, ids=dict(changed=a["id"], deployed=b["id"]), n_per_cell=ra["setup"]["n"],
                first=ra["setup"]["first"], elapsed_s=a["elapsed_s"], verdicts=n, cells=cells)
     (RES / "explorer_example.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")

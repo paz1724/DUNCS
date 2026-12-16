@@ -9,7 +9,7 @@
     /api/x/status?id=      progress
     /api/x/result?id=      per-scene records and per-cell summaries
     /api/x/stop?id=        stop a run
-    /api/x/runs            every run on disk or in memory, with its summaries
+    /api/x/runs            every run on disk or in memory: its setup and state
     /api/x/compare?a=&b=   run a vs run b on the same scenes: paired bootstrap per cell
     /api/x/item?id=&cell=&i=   one scene, step by step (debug.item)
     /api/x/blockfigs?alg=[&id=&cell=&i=]   the deck's block figures on that scene (debug.block_figs)
@@ -42,16 +42,13 @@ def _ok(obj):
 
 
 def runs():
-    """Every run known (disk and memory): setup, state and per-cell summaries."""
+    """Every run known (disk and memory): setup and state. The page finds a variant's runs on other cells by their
+    setups and asks for a run's numbers (result) only when it shows them; summarising every stored run took ~15 s."""
     ids = {f.stem for f in X.RUNS.glob("*.json")} | set(X.JOBS)
     out = []
     for jid in sorted(ids):
         j = X.load(jid)
-        st = j.state()
-        cells = {c: X.cell_summary(r, X.E.SCEN[c.split("|")[0]][0]) for c, r in j.records.items() if r} \
-            if st["status"] == "done" else {}
-        out.append(dict(id=jid, setup=j.setup, state=st, deployed=X.is_deployed(j.setup), preset=X.is_preset(j.setup),
-                        cells=cells))
+        out.append(dict(id=jid, setup=j.setup, state=j.state(), deployed=X.is_deployed(j.setup), preset=X.is_preset(j.setup)))
     return out
 
 
