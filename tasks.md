@@ -1233,7 +1233,7 @@ Date: 2026-12-10
 Request: "this table of choices makes no sense / we want to choose from the algorithms, ... as many algos we want,
 and ... which scenario to see the plot in / ... make all the scenarios possible / make the mc with seed or cdf as we
 did in the previous gui"; design approved ("yes implement").
-Status: Done (not committed)
+Status: Done (committed a381398)
 - `[x]` 1: Estimator tab: the Runs table (show / compare, up to 4) gave way to a Compare card: scenario and train → test
   selects (all 15 cells), a checklist of the 10 algorithms (any number; All / None / Chosen only), each deployed row
   from the stored bench; variants from "Run a variant" sit under their algorithm (hollow marker), "run on this cell"
@@ -1252,7 +1252,7 @@ Status: Done (not committed)
 ## Task 66: Explorer — block figures waited behind "What makes it hard?"
 Date: 2026-12-11
 Request: "the drawing algorithm is not loading" (an algorithm tab's spinner); design approved ("yes").
-Status: Done (not committed)
+Status: Done (committed a381398)
 - `[x]` 1: cause: the ingredient study (/api/ingredients, ~2.5 min on a pair scene) held the runner's one lock for its
   whole run; block figures, the stepper and runs waited behind it (figures drawn 2.5 min after the request, in 2 s)
 - `[x]` 2: seed_server.py: the study takes RUN_LOCK per draw; RUN_LOCK is a first-come, first-served lock
