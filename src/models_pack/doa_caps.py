@@ -9,8 +9,11 @@ its uncertainty and beamformer weights that separate the source from its coheren
 zero-forcing rows of the steering matrix's pseudo-inverse, where MVDR cancels itself). A physics decoder rebuilds the
 covariance from the angles: CapsNet's reconstruction loss, made the array model.
 
-Not trained and not tuned. The design deck (deck/build_swincaps_deck.py, data from deck/swincaps_data.py) counts its
-weights, times it and draws its parts from this code. The readout is DoAFormer-Lite's MAP search (map_readout).
+Trained in the pilot by deck/retrain_150.py doacaps, one checkpoint per domain, its encoder warm-started from Lite's
+(so it trains longer than Lite in all); doacaps --phys-weight 0 --suffix _phys0 is the physics-loss ablation. The
+readout is DoAFormer-Lite's MAP search (map_readout), its settings tuned on validation per checkpoint
+(<weights>_tune.json). The design deck (deck/build_swincaps_deck.py, data from deck/swincaps_data.py) counts its
+weights, times it and draws its parts from this code.
 """
 import numpy as np
 import torch

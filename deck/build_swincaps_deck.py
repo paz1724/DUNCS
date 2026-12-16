@@ -62,9 +62,14 @@ SWIN, CAPS = "DoA-Swin (pilot)", "DoA-Caps (pilot)"
 # Pilot steps A and B (2026-12-16, the user: "Implement A and B and update the deck"): A = Swin's network angles, then
 # MUSIC's ML refine; B = Swin retrained with the covariance channels, with Lite's MAP readout or with A's.
 SWIN_A, SWIN_B0, SWIN_BR = "DoA-Swin + ML refine (A)", "DoA-Swin-Cov (B)", "DoA-Swin-Cov + ML refine (B)"
-SWIN_VARS = (SWIN, SWIN_A, SWIN_B0, SWIN_BR)
+# Pilot step C (2026-12-16, the user: "Implement C"): step B plus one covariance token that every window reads and
+# that reads every token, in every block; the test of whether B's windows see too little of the angle axis.
+SWIN_C = "DoA-Swin-Tok (C)"
+SWIN_C0 = "DoA-Swin-Tok, no M (C ablation)"      # the design's follow-up: the token without M (not a bench candidate)
+SWIN_VARS = (SWIN, SWIN_A, SWIN_B0, SWIN_BR, SWIN_C)
 DESIGNS = SWIN_VARS + (CAPS,)
-SHORT = {SWIN: "Swin", SWIN_A: "Swin A", SWIN_B0: "Swin B", SWIN_BR: "Swin B + refine", CAPS: "Caps"}
+SHORT = {SWIN: "Swin", SWIN_A: "Swin A", SWIN_B0: "Swin B", SWIN_BR: "Swin B + refine", SWIN_C: "Swin C", CAPS: "Caps",
+         SWIN_C0: "Swin C, no M"}
 TKEY = {I.ML_BS: "ml", I.ML_2D: "ml2d", "MUSIC (classical)": "music", I.BASE: "mfocuss", "IAA": "iaa", DU: "du",
         SSN: "ssn", DFM: "dfm", LITE: "lite"}
 WEIGHTS = {LITE: I.N_LEARNED, DFM: I.DF_PARAMS, SSN: I.COST["params"][SSN], DU: I.DU_PARAMS,
@@ -151,6 +156,18 @@ NEW_SYM = {
     "ck": (r"\mathbf c(\theta_k)", r"step B's covariance channels of bin $k$: $2N$ real values", "--"),
     "ReIm": (r"\operatorname{Re},\ \operatorname{Im}", "real and imaginary part", "--"),
     "kn": (r"k_1,\dots,k_N", r"any $N$ distinct input bins", "--"),
+    # pilot step C (2026-12-16)
+    "gtok": (r"\mathbf g", r"step C's covariance token: one row of width $d$, read by every window", "--"),
+    "g0": (r"\mathbf g^{(0)}", "the token before the first block", "--"),
+    "Wg": (r"\mathbf W_{\mathrm g}", r"token embedding: $N^2+2$ inputs to width $d$", "--"),
+    "vech": (r"\operatorname{vec}_{\mathrm h}\mathbf R_n", r"$\mathbf R_n$ as $N^2$ reals: its diagonal, then Re and Im "
+             r"above it", "--"),
+    "oM": (r"\mathbf o_M", r"one-hot of the source count $M$ (two classes)", "--"),
+    "kvg": (r"\mathbf q_g,\ \mathbf k_g,\ \mathbf v_g", r"the token's query, key and value: the block's own projections "
+            r"of $\operatorname{LN}\mathbf g$", "--"),
+    "KVa": (r"\mathbf K_{\mathrm{all}},\ \mathbf V_{\mathrm{all}}", "keys and values of every token of the stage", "--"),
+    "agk": (r"\alpha_{g\to k}", r"share of the token's attention on token $k$", "--"),
+    "akg": (r"\alpha_{k\to g}", r"share of token $k$'s attention on the token", "--"),
 }
 _tex = {v[0] for v in A.SYM.values()}
 assert not [k for k, v in NEW_SYM.items() if k in A.SYM or v[0] in _tex], "a new symbol reuses an existing key or symbol"
@@ -394,7 +411,7 @@ def figures():
     with plt.rc_context({"text.usetex": False}):
         fig_sw1(); fig_sw2(); fig_sw3(); fig_sw4(); fig_sw5(); fig_sw6()
         fig_map("hi", "sw_7"); fig_map("lo", "cp_6")
-        fig_pilot(); fig_why(); fig_step_a(); fig_step_b_in(); fig_step_b()
+        fig_pilot(); fig_why(); fig_step_a(); fig_step_b_in(); fig_step_b(); fig_where(); fig_step_c_start(); fig_step_c_tok(); fig_step_c()
         fig_cp1(); fig_cp2(); fig_cp3(); fig_cp4(); fig_cp5()
 
 
@@ -695,6 +712,9 @@ def s_title():
            f"(multipath ≥15°) · data: {DATA_PY} · built by deck/build_swincaps_deck.py", size=13, color=A.COL_SUB)
 
 
+N_PILOT_LAST = 26          # the pilot's last slide minus the two sections' slides (main asserts the total)
+
+
 def s_agenda(n_sw, n_cp):
     sl = A.slide("Agenda", "Overview", "Each design: block diagram → one slide per block → pseudocode")
     rows = [["Part", "What", "Slides"],
@@ -702,9 +722,9 @@ def s_agenda(n_sw, n_cp):
             ["S. DoA-Swin", "Shifted windows over three spectra", f"{5}–{4 + n_sw}"],
             ["C. DoA-Caps", "Capsules routed to the sources", f"{5 + n_sw}–{4 + n_sw + n_cp}"],
             ["Comparison", "Properties, measured bench, trade-offs", f"{5 + n_sw + n_cp}–{7 + n_sw + n_cp}"],
-            ["Pilot", "Plan, training, Swin's fix, Caps' ablation, why Swin trails, steps A and B, dev, held-out, "
-                      "claims, verdict", f"{8 + n_sw + n_cp}–{20 + n_sw + n_cp}"],
-            ["Summary", "", f"{21 + n_sw + n_cp}"]]
+            ["Pilot", "Plan, training, Swin's fix, Caps' ablation, why Swin trails, steps A to C, dev, held-out, "
+                      "claims, verdict", f"{8 + n_sw + n_cp}–{N_PILOT_LAST + n_sw + n_cp}"],
+            ["Summary", "", f"{N_PILOT_LAST + 1 + n_sw + n_cp}"]]
     C.table(sl, 0.8, 1.3, 11.7, rows, [2.6, 7.3, 1.8], size=15, head_fill=B.THEMES["Overview"][0])
     A.bullets(sl, 0.8, 5.0, 11.7, 2.0, [
         "Every plot runs the code on one bench scene; every number is read from the code or results.",
@@ -779,13 +799,15 @@ QUAL = {  # per row: kind, uncertainty out, how it handles a coherent pair (the 
 RES = REPO / "data/simulations/results"
 PKEY = {SWIN: "DoA-Swin", CAPS: "DoA-Caps", LITE: "DoAFormer-Lite", DFM: "DoAFormer",
         "DoA-Caps no physics": "DoA-Caps no physics", SWIN_A: "DoA-Swin + ML refine", SWIN_B0: "DoA-Swin-Cov",
-        SWIN_BR: "DoA-Swin-Cov + ML refine", "MUSIC (classical)": "MUSIC + ML refine"}
+        SWIN_BR: "DoA-Swin-Cov + ML refine", SWIN_C: "DoA-Swin-Tok", SWIN_C0: "DoA-Swin-Tok no M",
+        "MUSIC (classical)": "MUSIC + ML refine"}
 SETS = ("dev", "held", "bench")
 SET_TXT = {"dev": "dev scenes (seeds + 500,000)", "held": "held-out scenes (seeds + 900,000)", "bench": "the bench"}
 PIL = {s: json.loads((RES / f"swincaps_pilot_{s}.json").read_text(encoding="utf-8")) for s in SETS}
 PNZ = {s: np.load(RES / f"swincaps_pilot_{s}.npz") for s in SETS}
 DOMS = ("synth", "datasim")
-WFILE = {SWIN: "doaswin", CAPS: "doacaps", LITE: "doaformerlite", SWIN_B0: "doaswincov"}
+WFILE = {SWIN: "doaswin", CAPS: "doacaps", LITE: "doaformerlite", SWIN_B0: "doaswincov", SWIN_C: "doaswintok",
+         SWIN_C0: "doaswintok0"}
 TUNE = {(m, d): json.loads((REPO / f"data/weights/{w}_150MHz_{d}_tune.json").read_text(encoding="utf-8"))
         for m, w in WFILE.items() for d in DOMS}
 LOGD = RES / "swincaps_pilot_logs"
@@ -813,7 +835,7 @@ def val_curve(path):
     return np.array(ep), np.array(val), best
 
 
-CURVES = {(m, d): val_curve(LOGD / f"{WFILE[m]}{'' if d == 'synth' else '_--datasim'}.log") for m in (SWIN, CAPS, SWIN_B0)
+CURVES = {(m, d): val_curve(LOGD / f"{WFILE[m]}{'' if d == 'synth' else '_--datasim'}.log") for m in (SWIN, CAPS, SWIN_B0, SWIN_C, SWIN_C0)
           for d in DOMS}
 
 
@@ -836,16 +858,56 @@ def pcount(st, a, b, cells):
 
 btt = lambda d: f"{d['beats']} / {d['ties']} / {d['trails']}"
 
+# ---- the audit (2026-12-17): which pair words move with the bootstrap seed (the deck states seed B._BOOT_SEED)
+SEED_CHECK = range(B._BOOT_SEED + 1, B._BOOT_SEED + 6)
+
+
+def pcount_seed(st, a, b, cells, seed):
+    """pcount with another bootstrap seed: the pilot's _word on its per-scene GOSPA (npz), its rng drawn per cell."""
+    rms = lambda v: np.sqrt(np.mean(v ** 2, axis=-1))
+    w = {"beats": 0, "ties": 0, "trails": 0}
+    for s, c in cells:
+        x, y = PNZ[st][f"{s}|{c}|{pk(a)}"], PNZ[st][f"{s}|{c}|{pk(b)}"]
+        idx = np.random.default_rng(seed).integers(0, len(x), (B._BOOT, len(x)))
+        lo, hi = np.percentile(rms(x[idx]) - rms(y[idx]), B._BOOT_CI)
+        w["beats" if hi < 0 else ("trails" if lo > 0 else "ties")] += 1
+    return w
+
+
+def seed_txt(pairs, sets=("dev", "held")):
+    """Notes text: the pair words that other bootstrap seeds move, as 'seed 0 -> the other counts'."""
+    moved = []
+    for a, b in pairs:
+        for st in sets:
+            base = pcount(st, a, b, PAIR_CELLS)
+            assert pcount_seed(st, a, b, PAIR_CELLS, B._BOOT_SEED) == base, (st, a, b)   # same words as the pilot
+            other = sorted({btt(pcount_seed(st, a, b, PAIR_CELLS, sd)) for sd in SEED_CHECK} - {btt(base)})
+            if other:
+                lab = lambda m: "MUSIC + ML refine" if m == MUSR else m      # the bench's row name for it
+                moved.append(f"{lab(a)} vs {lab(b)}, {st}: {btt(base)} -> {', '.join(other)}")
+    head = (f"Bootstrap seeds {SEED_CHECK[0]}-{SEED_CHECK[-1]} (the deck: seed {B._BOOT_SEED}): ")
+    return head + ("; ".join(moved) + ". Counts: beats / ties / trails." if moved else "every count here holds.")
+
+
+def train_run_txt():
+    """Notes text: one training run per design, so the only spread proxy is the C ablation's gap to C."""
+    mp = lambda m: float(np.mean([pcell("dev", m, s, c) for s, c in PAIR_CELLS]))
+    return (f"One training run per design: no training-seed spread. Proxy: the C ablation differs from C by "
+            f"{mp(SWIN_C0) - mp(SWIN_C):+.2f} deg in mean dev pair GOSPA; C - B is {mp(SWIN_C) - mp(SWIN_B0):+.2f} deg.")
+
 # ---- steps A and B: which readout B keeps, and which Swin variant goes to the bench, decided on dev only
 # (the rule: fewest dev pair cells trailing Lite, then the lower mean dev pair GOSPA)
 dev_key = lambda m: (pcount("dev", m, LITE, PAIR_CELLS)["trails"], float(np.mean([pcell("dev", m, s, c) for s, c in PAIR_CELLS])))
 SWIN_B = min((SWIN_B0, SWIN_BR), key=dev_key)
 SWIN_BEST = min(SWIN_VARS, key=dev_key)
-BENCH_DESIGNS = (SWIN, SWIN_A, SWIN_B, CAPS)
-WEIGHTS.update({SWIN_A: WEIGHTS[SWIN], SWIN_B0: D["why"]["params_cov"], SWIN_BR: D["why"]["params_cov"]})
+BENCH_DESIGNS = (SWIN, SWIN_A, SWIN_B, SWIN_C, CAPS)
+WEIGHTS.update({SWIN_A: WEIGHTS[SWIN], SWIN_B0: D["why"]["params_cov"], SWIN_BR: D["why"]["params_cov"],
+                SWIN_C: D["why"]["params_tok"]})
 _tm_b = {SWIN_B0: "DoA-Swin-Cov (trained)", SWIN_BR: "DoA-Swin-Cov + ML refine (trained)"}
-TRAINED_MS.update({SWIN_A: TM["ms"]["DoA-Swin + ML refine (trained)"], SWIN_B: TM["ms"][_tm_b[SWIN_B]]})
-RATIO.update({m: TRAINED_MS[m] / TM["ms"]["DoAFormer-Lite"] for m in (SWIN_A, SWIN_B)})
+TRAINED_MS.update({SWIN_A: TM["ms"]["DoA-Swin + ML refine (trained)"], SWIN_B: TM["ms"][_tm_b[SWIN_B]],
+                   SWIN_C: TM["ms"]["DoA-Swin-Tok (trained)"]})
+RATIO.update({m: TRAINED_MS[m] / TM["ms"]["DoAFormer-Lite"] for m in (SWIN_A, SWIN_B, SWIN_C)})
+QUAL[SWIN_C] = ("network + likelihood", "yes", "covariance in, one global token; prior plus the exact fit")
 QUAL[SWIN_A] = ("network + ML refine", "no", "spectra in; the refine climbs, re-adds")
 QUAL[SWIN_B] = (("network + likelihood", "yes", "covariance in; prior plus the exact fit") if SWIN_B == SWIN_B0 else
                 ("network + ML refine", "no", "covariance in; the refine climbs, re-adds"))
@@ -977,21 +1039,22 @@ def s_pilot_train():
 def s_pilot_cells(st):
     sl = A.slide(f"Pilot {2 if st == 'dev' else 3}: {SET_TXT[st]}", "Final",
                  "GOSPA [deg] per cell; each row coloured on its own; words: the deck's paired bootstrap vs Lite")
-    cols = (LITE, DFM, SWIN, SWIN_A, SWIN_B, CAPS)
-    rows = [["Scenario", "Train → test", "Lite", "DoAFormer", "Swin", "Swin A", "Swin B", "Caps",
+    cols = (LITE, DFM, SWIN, SWIN_A, SWIN_B, SWIN_C, CAPS)
+    rows = [["Scenario", "Train → test", "Lite", "DoAFormer", "Swin", "Swin A", "Swin B", "Swin C", "Caps",
              f"{SHORT[SWIN_BEST]} vs Lite", "Caps vs Lite"]]
     for s, c in CELLS:
         rows.append([C.SCEN_LAB[s], c, *(f"{pcell(st, m, s, c):.2f}" for m in cols),
                      pword(st, SWIN_BEST, LITE, s, c), pword(st, CAPS, LITE, s, c)])
-    t = C.table(sl, 0.4, 1.1, 12.5, rows, [1.75, 1.45, 0.9, 1.15, 0.9, 0.95, 0.95, 0.9, 1.8, 1.75], size=11,
+    t = C.table(sl, 0.4, 1.1, 12.5, rows, [1.6, 1.35, 0.85, 1.1, 0.85, 0.9, 0.9, 0.9, 0.85, 1.6, 1.6], size=11,
                 head_fill=B.THEMES["Final"][0])
     nc = 2 + len(cols)
     for i in range(1, len(rows)):
         I.heat(t, [(i, j) for j in range(2, nc)], [float(rows[i][j]) for j in range(2, nc)])
-    cnt = {m: btt(pcount(st, m, LITE, CELLS)) for m in (SWIN, SWIN_A, SWIN_B, CAPS)}
+    cnt = {m: btt(pcount(st, m, LITE, CELLS)) for m in (SWIN, SWIN_A, SWIN_B, SWIN_C, CAPS)}
     A.text(sl, 0.45, 6.6, 12.4, 0.7, f"Over the {len(CELLS)} cells (beats / ties / trails Lite): Swin {cnt[SWIN]}; Swin A "
-           f"{cnt[SWIN_A]}; Swin B {cnt[SWIN_B]}; Caps {cnt[CAPS]}. {PIL[st]['meta']['n_per_cell']} scenes per cell. "
-           f"A: ML refine readout; B: {NAME(SWIN_B)}, readout chosen on dev.", size=11, color=A.COL_SUB)
+           f"{cnt[SWIN_A]}; Swin B {cnt[SWIN_B]}; Swin C {cnt[SWIN_C]}; Caps {cnt[CAPS]}. {PIL[st]['meta']['n_per_cell']} "
+           f"scenes per cell. A: ML refine readout; B: {NAME(SWIN_B)}, readout chosen on dev; C: B + covariance token.",
+           size=11, color=A.COL_SUB)
     A.notes(sl, f"Source: swincaps_pilot_{st}.json (deck/swincaps_pilot.py {st}). Bootstrap: 2000 resamples, seed 0, 95 %.")
 
 
@@ -1032,10 +1095,12 @@ def s_pilot_verdict():
             [f"Weights vs Lite (cap {MEM_CAP:g}×)", *(f"{GO[m]['mem']:.2f}×" for m in cols)],
             ["Bench rank (after held-out)", *(rank_txt_all(m) + f" of {len(ROWS_EXT)}" for m in cols)],
             ["Verdict", *(VERDICT(m) for m in cols)]]
-    C.table(sl, 0.4, 1.2, 12.5, rows, [4.1, 2.1, 2.1, 2.1, 2.1], size=15, head_fill=B.THEMES["Final"][0])
+    C.table(sl, 0.4, 1.2, 12.5, rows, [3.5] + [9.0 / len(cols)] * len(cols), size=15, head_fill=B.THEMES["Final"][0])
     A.bullets(sl, A.LX, 3.75, 12.4, 3.6, WHY, size=14)
-    A.notes(sl, f"Counts: beats / ties / trails Lite. Bench rank: the bench ranking with the four design rows added "
-                f"(Comparison 2). Swin A: run 2's network + ML refine; Swin B: {NAME(SWIN_B)}, its readout chosen on dev.")
+    A.notes(sl, f"Counts: beats / ties / trails Lite. Bench rank: the bench ranking with the {len(BENCH_DESIGNS)} design rows "
+                f"added (Comparison 2). Swin A: run 2's network + ML refine; Swin B: {NAME(SWIN_B)}, its readout chosen on dev; "
+                "Swin C: step B plus the covariance token (Pilot 1h-1m). "
+                + seed_txt([(m, LITE) for m in cols]) + " " + train_run_txt())
 
 
 DIAG = json.loads((RES / "swincaps_swin_diag.json").read_text(encoding="utf-8"))
@@ -1120,13 +1185,15 @@ SPLIT = PIL["dev"]["split"]
 TOL_DEG = PIL["dev"]["meta"]["tol_deg"]
 MUSR = "MUSIC (classical)"            # the bench's MUSIC + ML refine row (C.shown's name)
 TYPES = ("reuse", "multipath")
-C_SW, C_SWB, C_LI, C_MUS = "#1f77b4", "#2ca02c", "0.25", "#8A2E5D"
+C_SW, C_SWB, C_LI, C_MUS, C_SWC = "#1f77b4", "#2ca02c", "0.25", "#8A2E5D", "#D35400"
 SPEC_ROWS = (("beamscan", "v", "#0F6E5C"), ("MVDR", "^", "#B4531A"), ("MUSIC", "s", "#8A2E5D"))
 STY = {SWIN: dict(color=C_SW, marker="o"), SWIN_A: dict(color=C_SW, marker="o", mfc="none", mew=1.8),
        SWIN_B0: dict(color=C_SWB, marker="^"), SWIN_BR: dict(color=C_SWB, marker="^", mfc="none", mew=1.8),
-       LITE: dict(color=C_LI, marker="D"), MUSR: dict(color=C_MUS, marker="s")}
+       LITE: dict(color=C_LI, marker="D"), MUSR: dict(color=C_MUS, marker="s"), SWIN_C: dict(color=C_SWC, marker="v"),
+       SWIN_C0: dict(color=C_SWC, marker="v", mfc="none", mew=1.8, ls="--")}
 LAB = {SWIN: "DoA-Swin, run 2 (MAP readout)", SWIN_A: "Swin A: run 2 + ML refine", SWIN_B0: "Swin B: covariance in, MAP readout",
-       SWIN_BR: "Swin B + ML refine", LITE: "DoAFormer-Lite", MUSR: "MUSIC + ML refine"}
+       SWIN_BR: "Swin B + ML refine", LITE: "DoAFormer-Lite", MUSR: "MUSIC + ML refine",
+       SWIN_C: "Swin C: B + covariance token", SWIN_C0: "Swin C without M (ablation)"}
 NPC_DEV = PIL["dev"]["meta"]["n_per_cell"]
 DEV_TXT = f"dev scenes (seeds + 500,000), {NPC_DEV} per cell"
 pct = lambda v: f"{100 * v:.0f} %"
@@ -1288,7 +1355,8 @@ def s_pilot_step_a():
                syms=["thatv", "mlrc", "X", "muv", "M", "fm", "a", "Pm", "R", "theta", "m", "kap", "sig", "mu"],
                ex={"M": "2", "muv": "run 2's network angles"},
                note="The same call as the bench's MUSIC row: on the bench, the pilot's MUSIC + ML refine equals the "
-                    "bench traces' MUSIC row on every scene (trace check). No retraining: run 2's network.",
+                    "bench traces' MUSIC row on every scene (trace check). No retraining: run 2's network. "
+                    + seed_txt([(SWIN_A, MUSR)]),
                code=f"eval_150.ml_refine_count ({loc('deck/eval_150.py', 'ml_refine_count')}); swincaps_pilot._cell, row SWINR")
     step_slide("Pilot 1e: step A, the ML refine readout", "DoA-Swin pilot · no retraining", blk)
 
@@ -1339,15 +1407,307 @@ def s_pilot_step_b():
                        "no gain on independent pairs."),
         ("Shown,", f"multipath: B {bs:.2f}, run 2 {r2s:.2f}, Lite {lis:.2f}.")], size=13)
     A.notes(sl, f"Logs: swincaps_pilot_logs/doaswincov*.log; tuning: data/weights/doaswincov_150MHz_<dom>_tune.json. "
-                f"B here: {NAME(SWIN_B)} (its readout chosen on dev, Pilot 1h). Split: swincaps_pilot_dev.json 'split'.")
+                f"B here: {NAME(SWIN_B)} (its readout chosen on dev, Pilot 1n). Split: swincaps_pilot_dev.json 'split'.")
+
+
+# ---------------------------------------------------------------- step C (2026-12-16, the user: "Implement C")
+# Journey: where B's wrong pairs go wrong (the design's diagnostic), the network with the token (diagram, block,
+# pseudocode), then training and the rule fixed before the run.
+WW = PIL["dev"]["wrong_where"]
+NEAR = PIL["dev"]["meta"]["near_deg"]
+REACH = WHY_D["reach"]
+SDIFF = PIL["dev"]["split_diff"]
+assert SDIFF["rows"] == [pk(SWIN_C), pk(SWIN_B0)], SDIFF["rows"]
+LOC_MET = SDIFF["reuse"]["met"]                  # the rule: C's not-shown reuse right-pair share up by GAIN, interval > 0
+SHORT_W = {SWIN: "Swin run 2", SWIN_B: "Swin B", SWIN_C: "Swin C", LITE: "Lite"}
+WHERE = (("right pair", "right", "white", ""), ("wrong: a pick between the truths", "between", "#C0392B", "//"),
+         (f"wrong: a pick within {NEAR:g}° of a truth, outside", "near", "#E67E22", ".."),
+         (f"wrong: a pick farther than {NEAR:g}°, or missing", "far", "#7F8C8D", "xx"))
+
+
+def ww(typ, m, k, of="all"):
+    """Share of the dev pair scenes no input spectrum shows (of="all") or of the wrong pairs (of="wrong")."""
+    d = WW[typ][pk(m)]
+    v = d["n"] - d["wrong"] if k == "right" else d[k] + (d["missing"] if k == "far" else 0)
+    return v / (d["n"] if of == "all" else d["wrong"])
+
+
+def fig_where():
+    """where_1: where the wrong pairs' farthest pick lies, dev scenes no input spectrum shows (run 2, B, Lite)."""
+    rows = [SWIN, SWIN_B, LITE]
+    fig, ax = plt.subplots(figsize=(9.0, 6.6))
+    ys, labs, y = [], [], 0.0
+    for typ in TYPES:
+        for m in rows:
+            left = 0.0
+            for lab, key, col, hatch in WHERE:
+                v = ww(typ, m, key)
+                ax.barh(y, v, left=left, color=col, hatch=hatch, edgecolor="0.3", lw=0.6, label=lab if not ys else None)
+                left += v
+            labs.append(f"{typ}: {SHORT_W[m]}")
+            ys.append(y)
+            y += 1
+        y += 0.6
+    ax.set_yticks(ys); ax.set_yticklabels(labs); ax.invert_yaxis()
+    ax.set_xlim(0, 1); ax.grid(alpha=0.3, axis="x")
+    ax.set_xlabel(f"share of the dev pair scenes no input spectrum shows ({WW['reuse'][pk(SWIN)]['n']:,} reuse, "
+                  f"{WW['multipath'][pk(SWIN)]['n']:,} multipath)")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2, fontsize=9)
+    save(fig, "where_1")
+
+
+def _tok_centres(L):
+    """Centre azimuths of a stage's L tokens [deg], and which of them start inside the cone."""
+    bpt = L0 // L
+    return SW["lo_deg"] + SW["bin_deg"] * (bpt * np.arange(L) + (bpt - 1) / 2), bpt * np.arange(L) < NB
+
+
+def fig_step_c_tok():
+    """stepC_1: the worked example through the trained C: (a) what the token reads in the last block; (b) how much each
+    token reads from the token, in each stage's last block."""
+    w = WHY_D
+    last = {}
+    for r in w["walk"]:
+        last[r["stage"]] = r                          # the walk is in block order: the last one per stage stays
+    fig, (a, b) = plt.subplots(1, 2, figsize=(9.6, 3.8))
+    r3 = last[max(last)]
+    cen, ok = _tok_centres(r3["L"])
+    a.plot(cen[ok], r3["reads"][:-1][ok], color=C_SWC, marker="v", ms=4, lw=1.2, label="share on each token")
+    a.axhline(1 / (r3["L"] + 1), color="0.4", ls=":", lw=1.2, label="an even share")
+    for t in w["gt"]:
+        a.axvline(t, color="k", lw=1.2, ls="--")
+    a.plot([], [], color="k", ls="--", label="true angles")
+    a.set_xlabel("azimuth [deg]"); a.set_ylabel("share of the token's attention"); a.grid(alpha=0.3)
+    a.set_title(f"(a) What the token reads, last block\n(stage {max(last) + 1}; its own share {r3['reads'][-1]:.2f})",
+                fontsize=11)
+    a.legend(fontsize=8)
+    for (k, r), mk in zip(sorted(last.items()), ("o", "s", "^")):
+        cen, ok = _tok_centres(r["L"])
+        b.plot(cen[ok], r["on_token"][ok], marker=mk, ms=3.5, lw=1.0, markevery=max(1, int(ok.sum()) // 36),
+               label=f"stage {k + 1} ({r['L']} tokens)")
+    for t in w["gt"]:
+        b.axvline(t, color="k", lw=1.2, ls="--")
+    b.set_xlabel("azimuth [deg]"); b.set_ylabel("share of a token's attention on the token"); b.grid(alpha=0.3)
+    b.set_title("(b) How much each token reads from the token,\neach stage's last block", fontsize=11)
+    b.legend(fontsize=8)
+    fig.tight_layout()
+    save(fig, "stepC_1")
+
+
+def fig_step_c():
+    """stepC_2: validation per epoch, B vs C (each domain), Lite's best; the right-pair split with C."""
+    fig, axs = plt.subplots(1, 3, figsize=(15, 4.6), gridspec_kw=dict(width_ratios=[1, 1, 1.25]))
+    for ax, d in zip(axs[:2], DOMS):
+        for m in (SWIN_B0, SWIN_C, SWIN_C0):
+            ep, v, best = CURVES[m, d]
+            ax.semilogy(ep, v, ms=5, lw=1.3, label=f"{SHORT[m]} (best {best:.2f})", **STY[m])
+        ax.axhline(LITE_BEST[d], color="0.3", ls="--", lw=1.2)
+        ax.plot([EPOCHS * 0.5], [LITE_BEST[d]], marker="D", color="0.3", ms=6, ls="none", label=f"Lite's best ({LITE_BEST[d]:.2f})")
+        ax.set_title(f"Validation, trained on {'synthetic' if d == 'synth' else 'DataSim'} scenes", fontsize=11)
+        ax.set_xlabel("epoch"); ax.grid(alpha=0.3, which="both"); ax.legend(fontsize=9)
+    axs[0].set_ylabel("validation score (lower is better)")
+    _split_plot(axs[2], [SWIN_B, SWIN_C, SWIN_C0, LITE])
+    axs[2].set_title("Right pair, by: does a spectrum show both? (dev)", fontsize=11)
+    axs[2].legend(loc="lower left", fontsize=8.5)
+    save(fig, "stepC_2")
+
+
+def s_pilot_c_where():
+    sl = A.slide("Pilot 1h: where Swin B's wrong pairs go wrong", "Final",
+                 "Dev pair scenes no input spectrum shows: the wrong pair's farthest pick")
+    A.place(sl, FIGD / "where_1.png", 0.3, 1.1, 7.6, 6.2, "where_1")
+    rb = REACH[pk(SWIN_B0)]
+    A.bullets(sl, 8.1, 1.2, 5.0, 6.0, [
+        ("Reuse:", f"{pct(ww('reuse', SWIN_B, 'between', 'wrong'))} of B's wrong pairs have a pick between the truths."),
+        ("", f"{pct(ww('reuse', SWIN_B, 'near', 'wrong'))} have one within {NEAR:g}° outside; "
+             f"{pct(ww('reuse', SWIN_B, 'far', 'wrong'))} miss farther."),
+        ("Lite", f"errs the same way, less often: wrong on {pct(1 - ww('reuse', LITE, 'right'))} of these reuse scenes, "
+                 f"B on {pct(1 - ww('reuse', SWIN_B, 'right'))}."),
+        ("Reach:", f"a last-stage token of B already sees {rb[1]:.0f}° (median; {rb[0]:.0f}° to {rb[2]:.0f}°)."),
+        ("", "The pairs here sit ≥15° or ≥25° apart: within that reach."),
+        ("Prediction,", "made before step C ran: a global token gains little on reuse."),
+        ("Rule:", f"C must lift B's reuse share by {SDIFF['gain']:g}, its bootstrap interval above 0.")], size=13)
+    A.notes(sl, f"Data: swincaps_pilot_dev.json 'wrong_where' (swincaps_pilot.where_wrong): per wrong pair, the estimate "
+                f"farthest from every truth; between = more than {TOL_DEG:g} deg inside both truths; near = within {NEAR:g} deg "
+                "of a truth. Reach: receptive_field of B's network, last stage, tokens inside the cone (swincaps_data._why). "
+                "The design (2026-12-16) quoted these shares before C was trained.")
+
+
+def swin_c_alg():
+    """Swin C for the deck's diagram and pseudocode helpers: block 1 = step B's input (Pilot 1f), block 2 = the six
+    blocks with the token (new), blocks 3, 4 = the design's heads and readout (S.6, S.7)."""
+    w = WHY_D
+    return dict(
+        name="DoA-Swin-Tok", theme="Final", key="swinc",
+        sub="Step C: step B's network with one covariance token in every block",
+        inp=A.IN_X, out=r"$\hat{\boldsymbol\theta}$ \small($M$)",
+        intro=[("What:", "Swin B with one more row, the covariance token, in all six blocks."),
+               ("New:", "block 2 only; it also takes the covariance and the count M."),
+               ("Unchanged:", "block 1 (Pilot 1f), the heads (S.6) and the readout (S.7)."),
+               ("Size:", f"{w['params_tok']:,} weights: {w['params_tok'] - w['params_cov']:,} more than B.")],
+        diag_syms=["X", "N", "T", "M", "F0", "Fst", "mu", "sig", "thatv"],
+        diag_ex={"X": rf"${N_EL}\times{T_SN}$", "N": str(N_EL), "T": str(T_SN), "M": str(M2),
+                 "F0": rf"${L0}\times{DM}$", "Fst": rf"{STL[-1]} rows × {DM} (stage 3)"},
+        notes=f"DoASwinNet(cov_channels=True, cov_token=True) ({loc(SWIN_PY, 'DoASwinNet')}); trained by deck/retrain_150.py "
+              "doaswintok [--datasim]; checkpoints data/weights/doaswintok_150MHz_<dom>.pt.",
+        blocks=[dict(title="Step B: covariance channels", arrow=rf"$\mathbf F^{{(0)}}$, ${L0}\times{DM}$"),
+                dict(title="Covariance token", arrow=rf"$\mathbf F^{{(3)}}$, ${STL[-1]}\times{DM}$"),
+                dict(title="Heads", arrow=r"$\mu_m,\ \sigma_m$"),
+                dict(title="MAP readout", arrow=r"$\hat{\boldsymbol\theta}$")],
+        pseudo=[(r"$\mathbf F\leftarrow\operatorname{LN}(\mathbf W_{\mathrm e}[\bar s;\bar s_{\mathrm{MV}};\bar s_{\mathrm{MU}};"
+                 r"\sin\theta_k;\mathbf c(\theta_k)])$", "one token per bin, the covariance in", 1,
+                 "DoASwinNet.spectra, DoASwin.embed"),
+                (r"$\mathbf g\leftarrow\operatorname{LN}(\mathbf W_{\mathrm g}[\operatorname{vec}_{\mathrm h}\mathbf R_n;\mathbf o_M])$",
+                 "the whole covariance and the count, one row", 2, "DoASwinNet.token_input, DoASwin.token_embed"),
+                (r"\textbf{for} stage $=1,2,3$; \textbf{for} shift $=0,\ L_w/2$:", "", 2, "DoASwin.forward"),
+                (r"\quad $\mathbf F\leftarrow\mathbf F+\operatorname{W\text{-}MSA}$ (or SW-MSA) with $\mathbf k_g,\mathbf v_g$ "
+                 r"added to each window; FFN", "every window reads the token", 2, "WindowAttention.forward(g)"),
+                (r"\quad $\mathbf g\leftarrow\mathbf g+$ attention of $\mathbf q_g$ on $\mathbf K_{\mathrm{all}},\mathbf k_g$; FFN",
+                 "the token reads every token", 2, "WindowAttention.token_read"),
+                (r"\quad both read the block's input; \textbf{if} stage $<3$: merge token pairs, keep $\mathbf g$",
+                 "one exchange per block; widen the view", 2, "SwinBlock1D.forward, PatchMerge1D"),
+                (r"$\pi_k,\ \mu_k,\ \sigma_k\leftarrow$ heads on $\mathbf F^{(3)}$; the $M$ tokens of highest $\pi_k$",
+                 "where, and how sure", 3, "DoASwin.forward, DoASwin.propose"),
+                (r"$\hat{\boldsymbol\theta}\leftarrow$ MAP readout near $\boldsymbol\mu$ (Lite's)", "polish with the likelihood",
+                 4, "map_readout")],
+        pseudo_syms=["Fcur", "LN", "We", "sbar", "thk", "ck", "gtok", "Wg", "vech", "Rn", "R", "oM", "Lw", "WMSA", "kvg", "KVa",
+                     "FFN", "Fst", "pik", "muk", "M", "N", "d", "k", "thatv", "muv"])
+
+
+def _titled(title, sub, fn, *args):
+    """Run a build_algo_deck slide helper under this deck's own title and subtitle."""
+    orig = A.slide
+    A.slide = lambda t, th, s=None: orig(title, "Final", sub)
+    try:
+        return fn(*args)
+    finally:
+        A.slide = orig
+
+
+def s_pilot_c_diagram():
+    _titled("Pilot 1i: step C, Swin with a covariance token", "DoA-Swin pilot · block diagram", A.diagram_slide, "C",
+            swin_c_alg())
+
+
+def fig_step_c_start():
+    """stepC_0: the worked example's token input (the Hermitian R_n's N^2 reals, then the one-hot of M) and g(0)."""
+    w = WHY_D
+    t, g0 = w["tok_in"], w["g0"]
+    n2 = N_EL * N_EL
+    nu = (n2 - N_EL) // 2
+    groups = (("diagonal", 0, N_EL, "#1F4E79", ""), ("Re, above the diagonal", N_EL, N_EL + nu, "#2D8A4E", "//"),
+              ("Im, above the diagonal", N_EL + nu, n2, "#C0392B", ".."), ("one-hot of M", n2, len(t), "0.55", "xx"))
+    fig, (a, b) = plt.subplots(1, 2, figsize=(9.6, 3.8), gridspec_kw=dict(width_ratios=[1.2, 1]))
+    for lab, i, j, col, hatch in groups:
+        a.bar(np.arange(i, j), t[i:j], color=col, hatch=hatch, edgecolor="0.3", lw=0.6, label=lab)
+    a.axhline(0, color="0.3", lw=0.8)
+    a.set_xlabel("token input index"); a.set_ylabel("value"); a.grid(alpha=0.3, axis="y")
+    a.set_title(f"(a) The token's {len(t)} inputs", fontsize=11); a.legend(fontsize=8)
+    b.bar(np.arange(len(g0)), g0, color=C_SWC, hatch="\\\\", edgecolor="0.3", lw=0.6)
+    b.axhline(0, color="0.3", lw=0.8)
+    b.set_xlabel("feature index"); b.set_ylabel("value"); b.grid(alpha=0.3, axis="y")
+    b.set_title(f"(b) The token before block 1: {len(g0)} values", fontsize=11)
+    fig.tight_layout()
+    save(fig, "stepC_0")
+
+
+def _scene_c():
+    w = WHY_D
+    return (f"Dev scene {w['i']}: multipath ≥15°, Synth→Synth, SNR {w['snr']:.1f} dB; truth "
+            + ", ".join(f"{t:.1f}°" for t in w["gt"]) + "; Swin C trained on synthetic scenes")
+
+
+def s_pilot_step_c_start():
+    w = WHY_D
+    blk = dict(title="Covariance token (1 of 2): its start", fig="stepC_0", scene=_scene_c(),
+               eqs=[r"$\displaystyle \mathbf g^{(0)}=\operatorname{LN}\Big(\mathbf W_{\mathrm g}\begin{bmatrix}"
+                    r"\operatorname{vec}_{\mathrm h}\mathbf R_n\\ \mathbf o_M\end{bmatrix}\Big)$, one row of width $d$",
+                    r"$\operatorname{vec}_{\mathrm h}\mathbf R_n$: first $(\mathbf R_n)_{11},\dots,(\mathbf R_n)_{NN}$,",
+                    r"then $\operatorname{Re}(\mathbf R_n)_{12},\dots,\operatorname{Re}(\mathbf R_n)_{N-1,N}$, then the same "
+                    r"for $\operatorname{Im}$"],
+               does="builds one row from the whole covariance and the source count.",
+               io="the snapshots and M in; one row of width d out.",
+               why=[f"{N_EL ** 2} reals hold the Hermitian covariance exactly; the token holds it once, for every window.",
+                    "Otherwise M reaches the network only through the MUSIC spectrum; the ablation drops it."],
+               syms=["g0", "Wg", "vech", "Rn", "oM", "M", "N", "LN", "d", "ReIm"],
+               ex={"g0": rf"$1\times{DM}$", "Wg": rf"${DM}\times{N_EL ** 2 + 2}$", "vech": f"{N_EL ** 2} values",
+                   "oM": "(0, 1) for M = 2", "N": str(N_EL), "d": str(DM), "M": str(M2)},
+               note=f"Same recipe as B ({N_TRAIN:,} scenes, {EPOCHS} epochs, both domains); {w['params_tok']:,} weights, "
+                    f"{w['params_tok'] - w['params_cov']:,} more than B (the token embedding and its norm).",
+               code=f"DoASwinNet.token_input ({loc(SWIN_PY, 'DoASwinNet')}); DoASwin.token_embed, token_norm "
+                    f"({loc(SWIN_PY, 'DoASwin')}); deck/retrain_150.py doaswintok [--datasim]")
+    step_slide("Pilot 1j: step C, the covariance token (1 of 2)", "DoA-Swin pilot · retrained", blk)
+
+
+def s_pilot_step_c_tok():
+    w = WHY_D
+    rb = REACH[pk(SWIN_B0)]
+    assert REACH[pk(SWIN_C)][0] == L0 * SW["bin_deg"], REACH[pk(SWIN_C)]     # every input bin, padding included
+    blk = dict(title="Covariance token (2 of 2): the exchange", fig="stepC_1", scene=_scene_c(),
+               eqs=[r"$\displaystyle \operatorname{Attn}(\mathbf F_w)=\operatorname{softmax}\!\Big(\frac{\mathbf Q\,[\mathbf K;\,"
+                    r"\mathbf k_g]^T}{\sqrt{d_h}}+[\mathbf b_{\mathrm{rel}}+\boldsymbol\Omega,\ 0]\Big)\begin{bmatrix}\mathbf V\\ "
+                    r"\mathbf v_g\end{bmatrix}$",
+                    r"$\displaystyle \mathbf g\leftarrow\mathbf g+\operatorname{softmax}\!\Big(\frac{\mathbf q_g\,[\mathbf K_"
+                    r"{\mathrm{all}};\,\mathbf k_g]^T}{\sqrt{d_h}}\Big)\begin{bmatrix}\mathbf V_{\mathrm{all}}\\ \mathbf v_g"
+                    r"\end{bmatrix},\quad \mathbf g\leftarrow\mathbf g+\operatorname{FFN}(\operatorname{LN}\mathbf g)$",
+                    r"$\alpha_{k\to g}$: the last weight of token $k$'s softmax; $\alpha_{g\to k}$: the token's weight on $k$"],
+               does="lets every window read the token, and the token read every token, in all six blocks.",
+               io="the tokens and the token in; both out, one exchange per block.",
+               why=[f"B's last-stage tokens see {rb[1]:.0f}° (median); with the token, all {L0} input bins after two blocks.",
+                    "It reuses each block's weights; only the token's start is new."],
+               syms=["gtok", "Attn", "Fw", "QKV", "kvg", "KVa", "dh", "brel", "Om", "FFN", "LN", "fns", "agk", "akg", "k"],
+               ex={"dh": str(DM // NH), "gtok": rf"$1\times{DM}$"},
+               note="Heads joined and projected as in W-MSA (the block's own projection). Both updates read the block's input. "
+                    "Merging leaves the token as it is. Plot: swincaps_data._token_walk, asserted to end in the network's "
+                    "own presence.",
+               code=f"WindowAttention.forward, token_read, token_weights ({loc(SWIN_PY, 'WindowAttention')}), SwinBlock1D.forward "
+                    f"({loc(SWIN_PY, 'SwinBlock1D')}); deck/retrain_150.py doaswintok [--datasim]")
+    step_slide("Pilot 1k: step C, the covariance token (2 of 2)", "DoA-Swin pilot · retrained", blk)
+
+
+def s_pilot_c_pseudo():
+    _titled("Pilot 1l: step C, pseudocode", "Numbered in the code's own order; purpose and block beside each step",
+            A.pseudo_slides, "C", swin_c_alg())
+
+
+def s_pilot_step_c():
+    sl = A.slide("Pilot 1m: step C, training and the scenes the spectra miss", "Final",
+                 "Validation per epoch; right pairs where no input spectrum shows both sources")
+    A.place(sl, FIGD / "stepC_2.png", 0.3, 1.1, 12.7, 4.3, "stepC_2")
+    sd = SDIFF["reuse"]
+    c, b = split_v("reuse", SWIN_C, "not_shown"), split_v("reuse", SWIN_B0, "not_shown")
+    A.bullets(sl, A.LX, 5.5, 12.4, 1.9, [
+        ("Training:", f"best validation {CURVES[SWIN_C, 'synth'][2]:.2f} synthetic, {CURVES[SWIN_C, 'datasim'][2]:.2f} DataSim; "
+                      f"B {CURVES[SWIN_B0, 'synth'][2]:.2f}, {CURVES[SWIN_B0, 'datasim'][2]:.2f}."),
+        ("Rule,", f"reuse not shown: C right on {c:.2f}, B {b:.2f}; difference {sd['diff']:+.2f} "
+                  f"[{sd['ci'][0]:+.2f}, {sd['ci'][1]:+.2f}]. " + ("Met: my prediction of little gain was wrong."
+                                                                     if sd["met"] else "Not met, as predicted.")),
+        ("Multipath,", f"not shown: C {split_v('multipath', SWIN_C, 'not_shown'):.2f}, B "
+                       f"{split_v('multipath', SWIN_B0, 'not_shown'):.2f}, Lite {split_v('multipath', LITE, 'not_shown'):.2f}; "
+                       f"difference {SDIFF['multipath']['diff']:+.2f} [{SDIFF['multipath']['ci'][0]:+.2f}, "
+                       f"{SDIFF['multipath']['ci'][1]:+.2f}], " + ("above the bar too." if SDIFF["multipath"]["met"] else
+                                                               f"under the {SDIFF['gain']:g} bar.")),
+        ("Dev pairs:", f"C vs B {btt(pcount('dev', SWIN_C, SWIN_B0, PAIR_CELLS))}; vs Lite dev "
+                       f"{btt(pcount('dev', SWIN_C, LITE, PAIR_CELLS))}, held-out {btt(pcount('held', SWIN_C, LITE, PAIR_CELLS))}."),
+        ("Without M:", f"the ablation vs C, dev pairs {btt(pcount('dev', SWIN_C0, SWIN_C, PAIR_CELLS))}, held-out "
+                       f"{btt(pcount('held', SWIN_C0, SWIN_C, PAIR_CELLS))}; its reuse not shown "
+                       f"{split_v('reuse', SWIN_C0, 'not_shown'):.2f}."),
+        ("So:", "the reuse gain holds without M: it comes from the token itself, not from M."
+                if split_v("reuse", SWIN_C0, "not_shown") - b >= SDIFF["gain"] else
+                "without M the reuse gain shrinks: M carries part of it.")],
+              size=12)
+    A.notes(sl, "Logs: swincaps_pilot_logs/doaswintok*.log; tuning: data/weights/doaswintok_150MHz_<dom>_tune.json. Rule "
+                "(fixed in the design, before the run): swincaps_pilot_dev.json 'split_diff', a paired bootstrap over the reuse "
+                "dev scenes no spectrum shows (2000 resamples, seed 0, 95 %). Counts: beats / ties / trails. "
+                + seed_txt([(SWIN_C, SWIN_B0), (SWIN_C0, SWIN_C)]) + " " + train_run_txt())
 
 
 def s_pilot_choice():
-    sl = A.slide("Pilot 1h: steps A and B, which Swin goes on", "Final",
+    sl = A.slide("Pilot 1n: steps A to C, which Swin goes on", "Final",
                  "Decided on dev pairs only; held-out and the bench are reported, not used")
     rows = [["Variant", "Changes", "Dev vs Lite", "Held-out vs Lite", "Dev vs MUSIC + ML refine", "Mean dev pair GOSPA"]]
     chg = {SWIN: "the design (run 2)", SWIN_A: "readout: ML refine", SWIN_B0: "input: + covariance",
-           SWIN_BR: "input + readout"}
+           SWIN_BR: "input + readout", SWIN_C: "input + covariance token"}
     for m in SWIN_VARS:
         rows.append([SHORT[m] + (" (chosen)" if m == SWIN_BEST else ""), chg[m], btt(pcount("dev", m, LITE, PAIR_CELLS)),
                      btt(pcount("held", m, LITE, PAIR_CELLS)), btt(pcount("dev", m, MUSR, PAIR_CELLS)), f"{mean_dev(m):.2f}"])
@@ -1358,7 +1718,7 @@ def s_pilot_choice():
     verdict = ("passes the go rule: no pair cell trails Lite on dev or held-out." if g["go"] else
                f"still trails Lite in {g['dev']['trails']} dev and {g['held']['trails']} held-out pair cells: "
                f"{VERDICT(SWIN_BEST)}.")
-    A.bullets(sl, A.LX, 4.35, 12.4, 3.0, [
+    A.bullets(sl, A.LX, 3.85, 12.4, 3.4, [
         ("Rule:", "fewest dev pair cells trailing Lite, then the lower mean dev pair GOSPA."),
         ("B's readout:", f"the MAP search kept. B + ML refine vs B, dev pairs: "
                          f"{btt(pcount('dev', SWIN_BR, SWIN_B0, PAIR_CELLS))}." if SWIN_B == SWIN_B0 else
@@ -1366,7 +1726,7 @@ def s_pilot_choice():
         ("Chosen:", f"{NAME(SWIN_BEST)}; it {verdict}"),
         ("Counts:", f"beats / ties / trails over the {len(PAIR_CELLS)} pair cells, {NPC_DEV} scenes each.")], size=14)
     A.notes(sl, "Words: the deck's paired bootstrap per cell (2000 resamples, seed 0, 95 %). Dev: swincaps_pilot_dev.json; "
-                "held-out: swincaps_pilot_held.json. The bench rows (Comparison 1, 2) are Swin, Swin A and Swin B.")
+                "held-out: swincaps_pilot_held.json. The bench rows (Comparison 1, 2) are Swin, Swin A, Swin B and Swin C.")
 
 
 rank_txt_all = lambda m: f"{RANGE_ALL[m][0]}" if RANGE_ALL[m][0] == RANGE_ALL[m][1] else f"{RANGE_ALL[m][0]}–{RANGE_ALL[m][1]}"
@@ -1383,12 +1743,14 @@ WHY = [("Swin:", f"the covariance input (step B) lowers its mean dev pair GOSPA 
             f"{len(PAIR_CELLS)} dev and {GO[SWIN_BEST]['held']['trails']} held-out pair cells."),
        ("", f"On reuse pairs that no spectrum shows, B gains nothing: right on {split_v('reuse', SWIN_B, 'not_shown'):.2f}, "
             f"run 2 {split_v('reuse', SWIN, 'not_shown'):.2f}, Lite {split_v('reuse', LITE, 'not_shown'):.2f}."),
+       ("", f"The covariance token (step C): reuse right {split_v('reuse', SWIN_C, 'not_shown'):.2f} where not shown; "
+            f"the rule is {'met' if LOC_MET else 'not met'}."),
        ("Caps:", f"of its trailing pair cells, {_tr('dev', _sim_pairs)} of {_tr('dev', PAIR_CELLS)} (dev) and "
                  f"{_tr('held', _sim_pairs)} of {_tr('held', PAIR_CELLS)} (held-out) are DataSim-trained."),
        ("", f"Its network alone beats Lite's on synthetic-trained multipath: dev "
             f"{btt(pcount('dev', CAPS + NO, LITE + NO, _syn_mp))}, held-out {btt(pcount('held', CAPS + NO, LITE + NO, _syn_mp))}."),
-       ("Bench:", f"Caps ranks {rank_txt_all(CAPS)}, next to Lite ({rank_txt_all(LITE)}). Swin B {rank_txt_all(SWIN_B)}, "
-                  f"Swin A {rank_txt_all(SWIN_A)}, Swin {rank_txt_all(SWIN)} of {len(ROWS_EXT)}."),
+       ("Bench:", f"Caps ranks {rank_txt_all(CAPS)}, next to Lite ({rank_txt_all(LITE)}). Swin C {rank_txt_all(SWIN_C)}, "
+                  f"Swin B {rank_txt_all(SWIN_B)}, Swin A {rank_txt_all(SWIN_A)}, Swin {rank_txt_all(SWIN)} of {len(ROWS_EXT)}."),
        ("Hint:", f"Caps is a near-tie with Lite, not a gain. {SHORT[SWIN_BEST]} closes {100 * CLOSED:.0f} % of Swin's "
                  f"gap to Lite, not all.")]
 
@@ -1448,7 +1810,7 @@ def s_cmp_bench():
            color=A.COL_SUB)
     A.notes(sl, "Source: eval_150.json and its traces via build_impl_deck; the designs' per-scene GOSPA from "
                 "swincaps_pilot_bench.npz (deck/swincaps_pilot.py bench), whose run reproduces the deployed Lite and DoAFormer "
-                f"cells (asserted, 0.01). Adding the four design rows adds their cells to every row's won / lost. Trace check: "
+                f"cells (asserted, 0.01). Adding the {len(BENCH_DESIGNS)} design rows adds their cells to every row's won / lost. Trace check: "
                 f"{PIL['bench']['trace_check']}.")
 
 
@@ -1512,11 +1874,15 @@ def s_summary():
                       f"{RATIO[CAPS]:.2f}× Lite's time."),
         ("Shared:", "Lite's MAP readout: the likelihood polishes each network's angles."),
         ("Bench today:", f"{NAME(I.RANK[0])} ranks first; Lite was chosen for its memory."),
-        ("Pilot:", f"DoA-Swin {VERDICT(SWIN_BEST)}, even with steps A and B; DoA-Caps {VERDICT(CAPS)}."),
-        ("Bench, all added:", f"Caps ranks {rank_txt_all(CAPS)}; Swin B {rank_txt_all(SWIN_B)}, Swin A "
-                              f"{rank_txt_all(SWIN_A)}, Swin {rank_txt_all(SWIN)} of {len(ROWS_EXT)}."),
-        ("Hint:", f"Caps ties Lite at its size and time, with no gain. Swin B closes {100 * CLOSED:.0f} % of Swin's gap."),
-        ("Open:", "why Caps' DataSim-trained network trails Lite's; Swin windows that see the whole covariance.")], size=17)
+        ("Pilot:", f"DoA-Swin {VERDICT(SWIN_BEST)}, even with steps A to C; DoA-Caps {VERDICT(CAPS)}."),
+        ("Bench, all added:", f"Caps ranks {rank_txt_all(CAPS)}; Swin C {rank_txt_all(SWIN_C)}, Swin B "
+                              f"{rank_txt_all(SWIN_B)}, Swin A {rank_txt_all(SWIN_A)}, Swin {rank_txt_all(SWIN)} of "
+                              f"{len(ROWS_EXT)}."),
+        ("Hint:", f"Caps ties Lite at its size and time, with no gain. {SHORT[SWIN_BEST]} closes {100 * CLOSED:.0f} % of "
+                  "Swin's gap."),
+        ("Open:", "why Caps' DataSim-trained network trails Lite's; " +
+                  ("whether more global exchange closes Swin's rest." if LOC_MET else
+                   "Swin picking the pair jointly, as Lite's decoder does."))], size=17)
     A.notes(sl, "Every number on this slide is read from swincaps_data and build_impl_deck at build time.")
 
 
@@ -1537,8 +1903,11 @@ def main():
         print(f"section {no} {alg['name']}: {len(alg['blocks'])} blocks", flush=True)
     s_cmp_props(); s_cmp_bench(); s_tradeoffs(); s_pilot()
     s_pilot_train(); s_pilot_swin_fix(); s_pilot_caps_ablation()
-    s_pilot_why(); s_pilot_step_a(); s_pilot_step_b_in(); s_pilot_step_b(); s_pilot_choice()
+    s_pilot_why(); s_pilot_step_a(); s_pilot_step_b_in(); s_pilot_step_b()
+    s_pilot_c_where(); s_pilot_c_diagram(); s_pilot_step_c_start(); s_pilot_step_c_tok(); s_pilot_c_pseudo(); s_pilot_step_c(); s_pilot_choice()
     s_pilot_cells("dev"); s_pilot_cells("held"); s_pilot_claims(); s_pilot_verdict(); s_summary()
+    n_sec = sum(len(a["blocks"]) + 2 for _, a in algs)
+    assert len(B.prs.slides) == N_PILOT_LAST + 1 + n_sec, (len(B.prs.slides), N_PILOT_LAST + 1 + n_sec)
     lock = OUT.parent / f"~${OUT.name}"
     out = FIGD / "preview.pptx" if lock.exists() else OUT
     B.prs.save(out)

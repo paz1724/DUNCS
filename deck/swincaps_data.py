@@ -197,7 +197,9 @@ def _caps(E, F, np, torch, sc, lite, lite_hi):
 
 TRAINED = {"DoA-Swin (trained)": ("DoASwin", {}, "doaswin_150MHz_synth.pt"),    # the pilot's synth checkpoints, timed
            "DoA-Caps (trained)": ("DoACaps", {}, "doacaps_150MHz_synth.pt"),    # when they exist
-           "DoA-Swin-Cov (trained)": ("DoASwin", {"cov_channels": True}, "doaswincov_150MHz_synth.pt")}   # step B
+           "DoA-Swin-Cov (trained)": ("DoASwin", {"cov_channels": True}, "doaswincov_150MHz_synth.pt"),   # step B
+           "DoA-Swin-Tok (trained)": ("DoASwin", {"cov_channels": True, "cov_token": True},             # step C
+                                      "doaswintok_150MHz_synth.pt")}
 REFINED = ("DoA-Swin (trained)", "DoA-Swin-Cov (trained)")   # step A: their network angles, then eval_150.ml_refine_count
 
 
@@ -259,6 +261,42 @@ SWIN_BAD_DEG, LITE_GOOD_DEG = 6.0, 2.0          # a clear case: Swin run 2's GOS
 PILOT_RES = REPO / "data/simulations/results"
 
 
+def _token_walk(np, torch, st, X, M):
+    """Step C's covariance token on one scene, block by block (DoASwin.forward's own order): per block the token's
+    attention over the stage's tokens and itself (WindowAttention.token_weights, mean of heads) and each token's
+    attention weight on the token (WindowAttention.forward's last column, recomputed here, mean of heads, in angle
+    order). Asserted to end in the network's own presence."""
+    net = st.net
+    out = []
+    with torch.no_grad():
+        s, t = st.spectra(X, M), st.token_input(X, M)
+        h = net.embed_norm(net.embed(s.transpose(1, 2)))
+        g = net.token_norm(net.token_embed(t))
+        for k, blocks in enumerate(net.stages):
+            for b, blk in enumerate(blocks):
+                hn, gn = blk.norm1(h), blk.norm1(g)
+                a = blk.attn
+                L, C = hn.shape[1], hn.shape[2]
+                hw = torch.roll(hn, -blk.shift, dims=1) if blk.shift else hn
+                hw = hw.reshape(L // blk.window, blk.window, C)
+                q, kk, _ = a.qkv(hw).reshape(hw.shape[0], blk.window, 3, a.heads, C // a.heads).permute(2, 0, 3, 1, 4)
+                att = (q @ kk.transpose(-2, -1)) * a.scale + a.rel_bias[a.rel_idx].permute(2, 0, 1)[None]
+                if blk.blocked is not None:
+                    att = att.masked_fill(blk.blocked[:, None], float("-inf"))
+                kg = a.qkv(gn)[:, C:2 * C].reshape(1, a.heads, 1, C // a.heads)
+                on_g = torch.cat([att, (q @ kg.transpose(-2, -1)) * a.scale], dim=-1).softmax(-1)[..., -1]
+                on_g = on_g.mean(1).reshape(L)                       # [L] in the shifted order
+                on_g = torch.roll(on_g, blk.shift) if blk.shift else on_g
+                out.append(dict(stage=k, block=b, L=L, reads=a.token_weights(gn, hn)[0].mean(0).numpy(),
+                                on_token=on_g.numpy()))
+                h, g = blk(h, g)
+            if k < len(net.merges):
+                h = net.merges[k](h)
+        pres = net.presence_head(net.norm(h)).squeeze(-1)
+        assert torch.allclose(pres, net(s, t)[0], atol=1e-6), "the walk is not the network's forward"
+    return out
+
+
 def _why(E, np, torch):
     """Why DoA-Swin trails, and pilot step B (2026-12-16): one dev pair scene of WHY_CELL where none of Swin's input
     spectra shows both sources, Lite (readout and network) gets the pair right and Swin run 2 (both) does not, with
@@ -302,6 +340,23 @@ def _why(E, np, torch):
            P.SWINC + P.NO: E.md_raw(sc, x, M), P.LITE: E.md_(lite, x, M)}
     est[P.SWINR] = E.ml_refine_count(x, est[P.SWIN + P.NO], M)
     est[P.SWINCR] = E.ml_refine_count(x, est[P.SWINC + P.NO], M)
+    walk, params_tok, tok_in, g0 = None, None, None, None
+    if P.HAS_SWINT:                                                 # step C on the same scene
+        st = E.build("DoASwin", {"cov_channels": True, "cov_token": True}, P.SWINT_WF.format(dom="synth")).cpu().eval()
+        est[P.SWINT], est[P.SWINT + P.NO] = E.md_(st, x, M), E.md_raw(st, x, M)
+        with torch.no_grad():
+            pres[P.SWINT] = torch.sigmoid(st.trunk(X, M)[0])[0, :n.n_valid].numpy()
+        walk = _token_walk(np, torch, st, X, M)
+        with torch.no_grad():                                       # the token's input and its start, g(0)
+            tok_in = st.token_input(X, M)
+            g0 = st.net.token_norm(st.net.token_embed(tok_in))[0].numpy()
+            tok_in = tok_in[0].numpy()
+        params_tok = sum(p.numel() for p in st.net.parameters())
+    from src.models_pack.doa_swin import receptive_field            # how far a last-stage token sees [deg]
+    reach = {}
+    for r, m in ((P.SWINC, sc),) + (((P.SWINT, st),) if P.HAS_SWINT else ()):
+        wd = receptive_field(m.net)[-1][:n.n_valid].sum(axis=1) * n.bin_deg
+        reach[r] = [float(wd.min()), float(np.median(wd)), float(wd.max())]
     from src.models_pack.doa_swin import cov_channels_torch            # any N bins' channels give back R_n (float64)
     with torch.no_grad():
         ch = cov_channels_torch(X, sc.Af, n.n_pad)[0, :, :n.n_bins].numpy()
@@ -318,7 +373,8 @@ def _why(E, np, torch):
     return dict(cell=WHY_CELL, i=i, snr=float(s), gt=gt, n_cand=int(cand.sum()), n_cell=len(cand),
                 az=n.lo_deg + n.bin_deg * np.arange(n.n_bins), inp=inp[:, :n.n_bins], tok=np.rad2deg(n.centre.numpy()[:n.n_valid]),
                 pres=pres, est={r: np.sort(v) for r, v in est.items()},
-                params_cov=sum(p.numel() for p in sc.net.parameters()), rec_err=rec_err, rec_bins=kk)
+                params_cov=sum(p.numel() for p in sc.net.parameters()), rec_err=rec_err, rec_bins=kk,
+                walk=walk, params_tok=params_tok, reach=reach, tok_in=tok_in, g0=g0)
 
 
 def build():

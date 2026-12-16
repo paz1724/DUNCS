@@ -4,11 +4,12 @@ All previous checkpoints were trained with the steering manifold silently sliced
 (343 MHz), a 2.3x larger electrical aperture, so they must be retrained. Scenes come from
 deck/doa_scenes.py (partial coherence rho=0.9, calibrated -20..-10 dB multipath, explicit RNG).
 
-Usage:  python deck/retrain_150.py <music|doaformer|doaformerlite|doaformermap|doaswin|doaswincov|doacaps> [--datasim] [--smoke]
+Usage:  python deck/retrain_150.py <music|doaformer|doaformerlite|doaformermap|doaswin|doaswincov|doaswintok|doaswintok0|doacaps> [--datasim] [--smoke]
         all take --ntrain N, --epochs E and --suffix S (appended to the checkpoint name).
         doaformermap = DoAFormer's size with Lite's sigma head and MAP readout (2026-12-07).
         doaswin, doacaps = the Swin/Caps design pilot (2026-12-15) on Lite's recipe; doacaps starts from the deployed
         Lite's encoder of its own domain. doaswincov = pilot step B (2026-12-16): DoA-Swin with the covariance channels.
+        doaswintok = pilot step C (2026-12-16): step B plus the covariance token; doaswintok0 = its ablation, no M in it.
 
 DU-MFOCUSS is no longer trained here: the bench's DU is Hof's MFOCUSS_Core unrolled, trained by
 deck/train_du_hof.py. "du" below still builds the old Python-MFOCUSS unfolding and is refused.
@@ -71,7 +72,7 @@ CELL = float(sys.argv[sys.argv.index("--cell") + 1]) if "--cell" in sys.argv els
 # Cost of VAL_EVERY: the best-checkpoint can only be taken on a validated epoch, so the
 # saved model may miss a better one in between.
 EPOCHS = 3 if SMOKE else {"du": 80, "music": 60, "doaformer": 100, "doaformerlite": 100, "doaformermap": 100,
-                           "doaswin": 100, "doaswincov": 100, "doacaps": 100}[WHICH]
+                           "doaswin": 100, "doaswincov": 100, "doaswintok": 100, "doaswintok0": 100, "doacaps": 100}[WHICH]
 if "--epochs" in sys.argv:
     EPOCHS = int(sys.argv[sys.argv.index("--epochs") + 1])
 VAL_EVERY = 1 if SMOKE else 5          # run the validation pass on 1 epoch in VAL_EVERY
@@ -225,6 +226,10 @@ SPEC = {
     "doaswin":   ("DoASwin", dict()),
     # pilot step B (2026-12-16): the same with 2N covariance channels per angle bin (DoASwinNet cov_channels)
     "doaswincov": ("DoASwin", dict(cov_channels=True)),
+    # pilot step C (2026-12-16): step B plus the covariance token (DoASwinNet cov_token)
+    "doaswintok": ("DoASwin", dict(cov_channels=True, cov_token=True)),
+    # step C's ablation (the design: run when C beats B in a dev pair cell and trails in none): the token without M
+    "doaswintok0": ("DoASwin", dict(cov_channels=True, cov_token=True, token_count=False)),
     # --phys-weight W: the physics loss' weight (the ablation of 2026-12-15: DataSim scenes carry echoes the M-path
     # physics decoder cannot explain)
     "doacaps":   ("DoACaps", dict(**({"phys_weight": float(sys.argv[sys.argv.index("--phys-weight") + 1])}
@@ -348,7 +353,7 @@ for ep in range(0 if RETUNE else EPOCHS):
         print(f"ep{ep+1:3d} train={tl:.4f} val={vl:.4f} (best {best:.4f})", flush=True)
     else:
         print(f"ep{ep+1:3d} train={tl:.4f}", flush=True)
-if WHICH in ("doaformerlite", "doaformermap", "doaswin", "doaswincov", "doacaps"):
+if WHICH in ("doaformerlite", "doaformermap", "doaswin", "doaswincov", "doaswintok", "doaswintok0", "doacaps"):
     # The MAP readout is tuned on the VALIDATION set by the bench's own headline score (RMS of
     # per-scene GOSPA) and saved inside the checkpoint (persistent buffers): beta_single on the
     # one-source scenes, (beta_pair_inc, beta_pair_coh, kappa) on the pairs. Never on the bench.

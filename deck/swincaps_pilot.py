@@ -47,8 +47,22 @@ SWINC = "DoA-Swin-Cov"                            # step B, its MAP readout tune
 SWINCR = "DoA-Swin-Cov + ML refine"               # step B's network, then step A's readout
 SWINC_WF = "doaswincov_150MHz_{dom}.pt"
 HAS_SWINC = all(os.path.exists("c:/GitHub/DUNCS/data/weights/" + SWINC_WF.format(dom=d)) for d in ("synth", "datasim"))
+# Step C (2026-12-16, "Implement C"): step B plus one covariance token that every window reads and that reads every
+# token, in every block (retrain_150 doaswintok); the test of whether B's windows see too little of the angle axis.
+SWINT = "DoA-Swin-Tok"
+SWINT_WF = "doaswintok_150MHz_{dom}.pt"
+HAS_SWINT = HAS_SWINC and all(os.path.exists("c:/GitHub/DUNCS/data/weights/" + SWINT_WF.format(dom=d))
+                              for d in ("synth", "datasim"))
+SWINT0 = "DoA-Swin-Tok no M"                     # step C's ablation (the design's rule: C beat B and trailed nowhere)
+SWINT0_WF = "doaswintok0_150MHz_{dom}.pt"
+HAS_SWINT0 = HAS_SWINT and all(os.path.exists("c:/GitHub/DUNCS/data/weights/" + SWINT0_WF.format(dom=d))
+                               for d in ("synth", "datasim"))
 TOL_DEG = 3.0          # "at a source" (Hof's 3-deg spacing): a right pair, and a spectrum showing both sources
-NETS = (LITE, DFM, SWIN, CAPS) + ((CAPS0,) if HAS_CAPS0 else ()) + ((SWINC,) if HAS_SWINC else ())
+NEAR_DEG = 10.0        # a wrong pick within this of a truth, outside the pair, is "near" (the step-C location split)
+LOCALITY_GAIN = 0.05   # step C's rule (design, 2026-12-16): C's not-shown reuse right-pair share must rise this much
+                       # over B's, with the paired bootstrap interval above 0, for "the windows see too little"
+NETS = ((LITE, DFM, SWIN, CAPS) + ((CAPS0,) if HAS_CAPS0 else ()) + ((SWINC,) if HAS_SWINC else ())
+        + ((SWINT,) if HAS_SWINT else ()) + ((SWINT0,) if HAS_SWINT0 else ()))
 NO = " net only"
 COMPARE = [(SWIN, LITE), (CAPS, LITE), (SWIN, DFM), (CAPS, DFM), (SWIN + NO, LITE + NO), (CAPS + NO, LITE + NO),
            (SWIN, MUS), (CAPS, MUS), (SWIN, SWIN + NO), (CAPS, CAPS + NO)]
@@ -58,6 +72,11 @@ COMPARE += [(SWINR, LITE), (SWINR, MUS), (SWINR, SWIN), (LITE, MUS)]
 if HAS_SWINC:
     COMPARE += [(SWINC, LITE), (SWINCR, LITE), (SWINC, SWIN), (SWINCR, SWINR), (SWINC, MUS), (SWINCR, MUS),
                 (SWINCR, SWINC), (SWINC + NO, LITE + NO), (SWINC + NO, SWIN + NO), (SWINC, DFM), (SWINCR, DFM)]
+if HAS_SWINT:
+    COMPARE += [(SWINT, LITE), (SWINT, SWINC), (SWINT, MUS), (SWINT, DFM), (SWINT + NO, LITE + NO),
+                (SWINT + NO, SWINC + NO)]
+if HAS_SWINT0:
+    COMPARE += [(SWINT0, SWINT), (SWINT0, SWINC), (SWINT0, LITE), (SWINT0 + NO, SWINT + NO)]
 E = MODELS = PROTO = None
 
 
@@ -77,6 +96,11 @@ def _init():
             MODELS[dom][CAPS0] = E.build("DoACaps", {}, CAPS0_WF.format(dom=dom))
         if HAS_SWINC:
             MODELS[dom][SWINC] = E.build("DoASwin", {"cov_channels": True}, SWINC_WF.format(dom=dom))
+        if HAS_SWINT:
+            MODELS[dom][SWINT] = E.build("DoASwin", {"cov_channels": True, "cov_token": True}, SWINT_WF.format(dom=dom))
+        if HAS_SWINT0:
+            MODELS[dom][SWINT0] = E.build("DoASwin", {"cov_channels": True, "cov_token": True, "token_count": False},
+                                          SWINT0_WF.format(dom=dom))
     # the untrained prototype of the design deck (swincaps_data: seed PROTO_SEED, Lite's encoder), for the routing check
     import deck.swincaps_data as SD
     PROTO = {}
@@ -123,6 +147,21 @@ def right_pair(est, gt):
     """Both angles within TOL_DEG of distinct true ones (sorted order; the truths are >= 15 deg apart)."""
     est = np.sort(np.atleast_1d(np.asarray(est, float)))
     return bool(len(est) == len(gt) and np.all(np.abs(est - np.sort(gt)) <= TOL_DEG))
+
+
+def where_wrong(est, gt):
+    """None for a right pair. Else where the estimate farthest from every truth lies: "between" the truths (more than
+    TOL_DEG inside both), "near" (within NEAR_DEG of a truth), "far"; "missing" when fewer angles than sources."""
+    est, gt = np.atleast_1d(np.asarray(est, float)), np.sort(np.asarray(gt, float))
+    if right_pair(est, gt):
+        return None
+    if len(est) < len(gt):
+        return "missing"
+    dd = np.array([np.min(np.abs(e - gt)) for e in est])
+    x = est[np.argmax(dd)]
+    if gt[0] + TOL_DEG < x < gt[-1] - TOL_DEG:
+        return "between"
+    return "near" if dd.max() <= NEAR_DEG else "far"
 
 
 def shown(sw, x, gt):
@@ -212,7 +251,7 @@ def main():
     rms = lambda v: round(float(np.sqrt(np.mean(np.square(v)))), 3)
     out = {"meta": {"set": SET, "offset": OFFSET, "n_per_cell": NPC, "snr_edges": SNR_EDGES, "compare": COMPARE,
                     "boot": [BOOT, BOOT_SEED, list(BOOT_CI)], "rows": list(next(iter(per.values()))[0]["g"]),
-                    "tol_deg": TOL_DEG},
+                    "tol_deg": TOL_DEG, "near_deg": NEAR_DEG},
            "cells": {}, "snr": {}, "words": {}, "snr_words": {}, "types": {}, "entropy": {}}
     arrays = {}
     for cell, rows in per.items():
@@ -254,6 +293,25 @@ def main():
         for name in per[cells[0]][0]["est"]:
             rt = np.array([right_pair(r["est"][name], r["gt"]) for c in cells for r in per[c]])
             out["split"][typ][name] = {"shown": float(rt[sh].mean()), "not_shown": float(rt[~sh].mean())}
+    # where the wrong pairs' estimates lie on the scenes no spectrum shows (step C's diagnostic, 2026-12-16)
+    out["wrong_where"] = {}
+    for typ in ("reuse", "multipath"):
+        cells = [c for c in per if c.startswith(typ)]
+        for name in per[cells[0]][0]["est"]:
+            w = [where_wrong(r["est"][name], r["gt"]) for c in cells for r in per[c] if not r["shown"]]
+            out["wrong_where"].setdefault(typ, {})[name] = {"n": len(w), "wrong": sum(v is not None for v in w),
+                                                            **{k: w.count(k) for k in ("between", "near", "far", "missing")}}
+    if HAS_SWINT:          # step C's rule: not-shown right-pair share, C minus B, paired bootstrap over those scenes
+        out["split_diff"] = {"rows": [SWINT, SWINC], "gain": LOCALITY_GAIN}
+        for typ in ("reuse", "multipath"):
+            cells = [c for c in per if c.startswith(typ)]
+            rows = [r for c in cells for r in per[c] if not r["shown"]]
+            d = np.array([float(right_pair(r["est"][SWINT], r["gt"])) - float(right_pair(r["est"][SWINC], r["gt"]))
+                          for r in rows])
+            idx = np.random.default_rng(BOOT_SEED).integers(0, len(d), (BOOT, len(d)))
+            lo, hi = np.percentile(d[idx].mean(axis=1), BOOT_CI)
+            out["split_diff"][typ] = {"n": len(d), "diff": float(d.mean()), "ci": [float(lo), float(hi)],
+                                      "met": bool(d.mean() >= LOCALITY_GAIN and lo > 0)}
     if SET == "bench":
         out["trace_check"] = _trace_check(per)
     out["meta"]["seconds"] = round(time.time() - t0)

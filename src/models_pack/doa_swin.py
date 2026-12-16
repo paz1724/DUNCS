@@ -7,9 +7,11 @@ plain global attention (what DoAFormer-Lite already does). So the windows run al
 is three classical spectra of the snapshots on one angle grid, the windows are angle bands, shifted windows let
 neighbouring bands exchange information, and merging halves the angle resolution stage by stage.
 
-Not trained and not tuned. The design deck (deck/build_swincaps_deck.py, data from deck/swincaps_data.py) counts its
-weights, times it, and draws its masks, receptive fields and training targets from this code. The readout is
-DoAFormer-Lite's MAP search (map_readout), with Lite's tuned settings standing in until a pilot re-tunes them.
+Trained in the pilot by deck/retrain_150.py: doaswin (run 2), doaswincov (step B, cov_channels), doaswintok (step C,
+cov_token) and doaswintok0 (step C without M, token_count=False), one checkpoint per domain. The readout is
+DoAFormer-Lite's MAP search (map_readout), its settings tuned on validation per checkpoint (<weights>_tune.json).
+The design deck (deck/build_swincaps_deck.py, data from deck/swincaps_data.py) counts its weights, times it, and draws
+its masks, receptive fields and training targets from this code.
 """
 import numpy as np
 import torch
@@ -103,8 +105,10 @@ class WindowAttention(nn.Module):
         i = torch.arange(window)
         self.register_buffer("rel_idx", i[:, None] - i[None, :] + window - 1, persistent=False)
 
-    def forward(self, x, blocked=None):
-        """x [B * n_windows, window, C]; blocked [n_windows, window, window] bool (shifted blocks only)."""
+    def forward(self, x, blocked=None, g=None):
+        """x [B * n_windows, window, C]; blocked [n_windows, window, window] bool (shifted blocks only).
+        g [B, C], the normed covariance token (step C): one more key and value in every window of its scene, with no
+        position bias and never blocked."""
         Bw, W, C = x.shape
         q, k, v = self.qkv(x).reshape(Bw, W, 3, self.heads, C // self.heads).permute(2, 0, 3, 1, 4)
         att = (q @ k.transpose(-2, -1)) * self.scale + self.rel_bias[self.rel_idx].permute(2, 0, 1)[None]
@@ -112,7 +116,29 @@ class WindowAttention(nn.Module):
             nW = blocked.shape[0]
             att = att.view(Bw // nW, nW, self.heads, W, W).masked_fill(blocked[None, :, None], float("-inf"))
             att = att.view(Bw, self.heads, W, W)
+        if g is not None:
+            B = g.shape[0]
+            kv = self.qkv(g)[:, C:].reshape(B, 2, self.heads, 1, C // self.heads).repeat_interleave(Bw // B, dim=0)
+            att = torch.cat([att, (q @ kv[:, 0].transpose(-2, -1)) * self.scale], dim=-1)    # [Bw, heads, W, W + 1]
+            v = torch.cat([v, kv[:, 1]], dim=2)
         return self.proj((att.softmax(-1) @ v).transpose(1, 2).reshape(Bw, W, C))
+
+    def token_weights(self, g, h):
+        """Step C: the token's attention over every token of the stage and itself, [B, heads, L + 1] (the last
+        column is itself). g [B, C] and h [B, L, C], both normed."""
+        B, L, C = h.shape
+        d = C // self.heads
+        q = self.qkv(g)[:, :C].reshape(B, self.heads, 1, d)
+        k = self.qkv(torch.cat([h, g[:, None]], dim=1))[..., C:2 * C].reshape(B, L + 1, self.heads, d).transpose(1, 2)
+        return ((q @ k.transpose(-2, -1)) * self.scale).softmax(-1).squeeze(2)
+
+    def token_read(self, g, h):
+        """Step C: what the token reads from every token of the stage and itself, [B, C], with this attention's own
+        weights. g [B, C] and h [B, L, C], both normed."""
+        B, L, C = h.shape
+        v = self.qkv(torch.cat([h, g[:, None]], dim=1))[..., 2 * C:].reshape(B, L + 1, self.heads, C // self.heads)
+        out = torch.einsum("bhl,blhd->bhd", self.token_weights(g, h), v)
+        return self.proj(out.reshape(B, C))
 
 
 class SwinBlock1D(nn.Module):
@@ -127,16 +153,22 @@ class SwinBlock1D(nn.Module):
         self.register_buffer("blocked", torch.as_tensor(window_mask(L, window, shift)) if shift else None,
                              persistent=False)
 
-    def forward(self, x):
+    def forward(self, x, g=None):
+        """x [B, L, C] -> x. With the covariance token g [B, C] (step C) -> (x, g): the windows read g and g reads
+        every token of the stage, both from this block's input, with this block's own norms, attention and MLP."""
         B, L, C = x.shape
         h = self.norm1(x)
+        gn = None if g is None else self.norm1(g)
+        if g is not None:
+            g = g + self.attn.token_read(gn, h)
         if self.shift:
             h = torch.roll(h, -self.shift, dims=1)
-        h = self.attn(h.reshape(B * L // self.window, self.window, C), self.blocked).reshape(B, L, C)
+        h = self.attn(h.reshape(B * L // self.window, self.window, C), self.blocked, gn).reshape(B, L, C)
         if self.shift:
             h = torch.roll(h, self.shift, dims=1)
         x = x + h
-        return x + self.mlp(self.norm2(x))
+        x = x + self.mlp(self.norm2(x))
+        return x if g is None else (x, g + self.mlp(self.norm2(g)))
 
 
 class PatchMerge1D(nn.Module):
@@ -163,8 +195,14 @@ class DoASwin(nn.Module):
                  n_count=2,                     # count classes {1, 2}, as DoAFormer-Lite's head (unused: M is given)
                  offset_tokens=1.0,             # a token's angle may move this many token widths off its centre
                  min_sep_deg=3.0,               # picked tokens at least this far apart (Hof's minDistDoaCluster)
-                 sigma_min_deg=0.05, sigma_max_deg=30.0):   # sigma head range, as DoAFormer-Lite's
+                 sigma_min_deg=0.05, sigma_max_deg=30.0,    # sigma head range, as DoAFormer-Lite's
+                 cov_token_n=0,                 # step C: the array's N for a covariance token; 0 = no token
+                 token_count=True):             # step C: the token also gets the one-hot of M (False: its ablation)
         super().__init__()
+        self.global_token = cov_token_n > 0
+        if self.global_token:                   # input: N^2 reals of the Hermitian covariance, then the one-hot of M
+            self.token_embed = nn.Linear(cov_token_n ** 2 + (n_count if token_count else 0), dim)
+            self.token_norm = nn.LayerNorm(dim)
         unit = window * 2 ** (len(depths) - 1)
         self.n_bins, self.window, self.bin_deg, self.lo_deg = n_bins, window, bin_deg, lo_deg
         self.L0 = -(-n_bins // unit) * unit          # padded to whole windows at every stage
@@ -194,13 +232,18 @@ class DoASwin(nn.Module):
         self.min_sep_tok = max(1, int(np.ceil(min_sep_deg / self.tok_deg)))
         self.log_sig_lo, self.log_sig_hi = float(np.log(np.deg2rad(sigma_min_deg))), float(np.log(np.deg2rad(sigma_max_deg)))
 
-    def forward(self, s):
+    def forward(self, s, t=None):
         """s [B, in_ch, L0] (swin_input) -> presence logits, angles [rad], sigmas [rad] per last-stage token [B, L],
-        and count logits [B, n_count]."""
+        and count logits [B, n_count]. t [B, N^2 + n_count]: the covariance token's input (step C), else None."""
+        assert (t is not None) == self.global_token, "the covariance token's input goes with cov_token_n > 0"
         h = self.embed_norm(self.embed(s.transpose(1, 2)))
+        g = self.token_norm(self.token_embed(t)) if self.global_token else None
         for k, blocks in enumerate(self.stages):
             for blk in blocks:
-                h = blk(h)
+                if g is None:
+                    h = blk(h)
+                else:
+                    h, g = blk(h, g)          # merging below leaves the token as it is
             if k < len(self.merges):
                 h = self.merges[k](h)
         h = self.norm(h)
@@ -235,13 +278,19 @@ class DoASwin(nn.Module):
 
 def receptive_field(model):
     """Per stage [L_s, L0]: which input bins can reach each of its tokens, through the windows and shifted windows
-    (the norms and MLPs act per token; merging joins tokens 2k and 2k+1)."""
+    (the norms and MLPs act per token; merging joins tokens 2k and 2k+1). With the covariance token (step C) every
+    token also reads the token, which read every token of the block before."""
     dep = np.eye(model.L0, dtype=bool)
+    gdep = np.zeros(model.L0, bool)                  # the bins the token depends on
     out = []
     for s, blocks in enumerate(model.stages):
         L = model.stage_len[s]
         for blk in blocks:
-            dep = (attention_reach(L, blk.window, blk.shift).astype(np.int64) @ dep.astype(np.int64)) > 0
+            new = (attention_reach(L, blk.window, blk.shift).astype(np.int64) @ dep.astype(np.int64)) > 0
+            if getattr(model, "global_token", False):
+                new |= gdep[None]
+                gdep = gdep | dep.any(axis=0)
+            dep = new
         out.append(dep.copy())
         if s < len(model.merges):
             dep = dep[0::2] | dep[1::2]
@@ -322,7 +371,11 @@ class DoASwinNet(ParentModel):
     scenes it picked right scored GOSPA 1.46 / 1.69 deg (Lite overall 2.53 / 2.67).
 
     Pilot step B (2026-12-16, retrain_150 doaswincov): cov_channels=True adds the covariance itself to the input
-    (cov_channels_torch), the test of why run 2 trails Lite on pairs: its spectra often do not show both sources."""
+    (cov_channels_torch), the test of why run 2 trails Lite on pairs: its spectra often do not show both sources.
+
+    Pilot step C (2026-12-16, retrain_150 doaswintok): cov_token=True adds one covariance token (token_input: R/||R||_F
+    and M) that every window reads and that reads every token, in every block (SwinBlock1D): the test of whether B
+    trails Lite because its windows see only part of the angle axis at once."""
 
     def __init__(self, system_model, criterion: str = "rmspe",
                  bce_weight: float = 1.0,       # presence BCE (summed over tokens and scenes) against the angle loss
@@ -332,12 +385,17 @@ class DoASwinNet(ParentModel):
                  diag_load: float = 1e-6,       # MVDR's loading, cArray's
                  readout_kw: dict = None,       # DoAFormerLite readout settings (its defaults if None)
                  cov_channels: bool = False,    # pilot step B (2026-12-16): add cov_channels_torch's 2N rows
+                 cov_token: bool = False,       # pilot step C (2026-12-16): add the covariance token
+                 token_count: bool = True,      # step C: M in the token too (False: the ablation, 2026-12-16)
                  **swin_kw):
         super().__init__(system_model, criterion)
         n_el = int(system_model.params.N)
         self.cov_channels = cov_channels
         if cov_channels:
             swin_kw = {**swin_kw, "in_ch": swin_kw.get("in_ch", 4) + 2 * n_el}
+        self.cov_token, self.token_count = cov_token, token_count
+        if cov_token:
+            swin_kw = {**swin_kw, "cov_token_n": n_el, "token_count": token_count}
         self.net = DoASwin(**swin_kw)
         self.criterion = set_criterions(criterion.lower())[0]
         self.bce_weight, self.nll_weight, self.floor_db, self.diag_load = bce_weight, nll_weight, floor_db, diag_load
@@ -374,10 +432,26 @@ class DoASwinNet(ParentModel):
         rows = [s, sin] + ([cov_channels_torch(xc, self.Af, self.net.n_pad)] if self.cov_channels else [])
         return torch.cat(rows, dim=1).float()
 
+    def token_input(self, x, M):
+        """Step C, the covariance token's input [B, N^2 + n_count] float32 from snapshots [B, N, T]: the diagonal of
+        R/||R||_F, the real and imaginary parts of its upper triangle (N^2 reals hold the Hermitian R), the one-hot of M
+        (left out with token_count=False)."""
+        xc = x.to(torch.complex128)
+        R = _unit_fro(xc @ xc.conj().transpose(1, 2) / xc.shape[-1])
+        iu = torch.triu_indices(R.shape[1], R.shape[1], 1, device=R.device)
+        up = R[:, iu[0], iu[1]]
+        oh = F.one_hot(torch.full((R.shape[0],), M - 1, device=R.device), self.net.count_head.out_features)
+        parts = [R.diagonal(dim1=1, dim2=2).real, up.real, up.imag] + ([oh.to(up.real.dtype)] if self.token_count else [])
+        return torch.cat(parts, dim=1).float()
+
+    def trunk(self, x, M):
+        """DoASwin on snapshots x [B, N, T]: its spectra input, and the covariance token's with cov_token."""
+        return self.net(self.spectra(x, M), self.token_input(x, M) if self.cov_token else None)
+
     def forward(self, x, sources_num=None, phase="train"):
         """Angles [B, M] (radians: the MAP readout in eval, the picked tokens' own in training) and the presence logits."""
         M = int(sources_num)
-        pres, mu_t, sig_t, _ = self.net(self.spectra(x, M))
+        pres, mu_t, sig_t, _ = self.trunk(x, M)
         mu, sig = self.net.propose(pres, mu_t, sig_t, M)
         self.last_sigma = sig
         if self.training or not self.use_map:
@@ -393,7 +467,7 @@ class DoASwinNet(ParentModel):
     def training_step(self, batch):
         x, sources_num, angles = self._prepare_batch(batch)
         M = int(sources_num)
-        pres, mu_t, sig_t, _ = self.net(self.spectra(x, M))
+        pres, mu_t, sig_t, _ = self.trunk(x, M)
         k = self.target_tokens(angles.to(torch.float64))                                # [B, M]
         tgt = torch.zeros_like(pres).scatter_(1, k, 1.0)
         nv = self.net.n_valid
