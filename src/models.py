@@ -25,6 +25,8 @@ from src.models_pack.sparse_cov_admm_unfold import DUNCS
 from src.models_pack.du_mfocuss import DUMFOCUSS
 from src.models_pack.doa_former import DoAFormer
 from src.models_pack.doa_former_lite import DoAFormerLite
+from src.models_pack.doa_swin import DoASwinNet
+from src.models_pack.doa_caps import DoACaps
 from src.models_pack.mfocuss import MFOCUSS
 from src.models_pack.spice import SPICE
 from src.config.simulation_config import SystemModelParams
@@ -152,6 +154,10 @@ class ModelGenerator(object):
             self.__set_mfocuss()
         elif self.model_type.startswith("SPICE"):
             self.__set_spice()
+        elif self.model_type.startswith("DoASwin"):           # the Swin/Caps pilot (2026-12-15)
+            self.model = DoASwinNet(system_model=self.system_model, **self.model_params)
+        elif self.model_type.startswith("DoACaps"):
+            self.model = DoACaps(system_model=self.system_model, **self.model_params)
         elif self.model_type.startswith("DoAFormerLite"):     # before "DoAFormer", which it also starts with
             self.__set_doa_former_lite()
         elif self.model_type.startswith("DoAFormer"):
@@ -258,7 +264,7 @@ class ModelGenerator(object):
             self.__verify_dcdmuisc_params(model_params)
         elif self.model_type.lower() == "transmusic":
             self.__verify_transmusic_params(model_params)
-        elif self.model_type.lower() in ("dumfocuss", "doaformer", "doaformerlite", "mfocuss"):
+        elif self.model_type.lower() in ("dumfocuss", "doaformer", "doaformerlite", "mfocuss", "doaswin", "doacaps"):
             pass  # No constraints on these models' params.
         else:
             raise ValueError(f"ModelGenerator.__verify_model_params:"
