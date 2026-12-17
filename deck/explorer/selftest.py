@@ -3,11 +3,12 @@
     python deck/explorer/selftest.py [--port 8790]
 
 Checks, each printed PASS/FAIL, then SELFTEST PASS/FAIL:
- 1. registry: 10 algorithms; every parameter's "where" (file:line) is a real line that names it
- 2. blocks.json is the export of the current deck/build_algo_deck.py (source hash)
- 3. candidates: each algorithm's per-cell GOSPA equals the bench table's (eval_150.json, index 4), so the page's
-    published numbers are the bench's
- 4. a preset opens at once and its per-cell GOSPA equals the bench table's
+ 1. registry: 15 algorithms (10 deployed, 5 pilot designs); every parameter's "where" (file:line) is a real line
+    that names it
+ 2. blocks.json is the export of the current deck/build_algo_deck.py and deck/build_swincaps_deck.py (source hashes)
+ 3. candidates: each algorithm's per-cell GOSPA equals the bench table's (eval_150.json, index 4), the pilot designs'
+    the pilot's bench run's (swincaps_pilot_bench.json), so the page's published numbers are theirs
+ 4. a preset opens at once and its per-cell GOSPA equals the bench table's; so for a pilot design (DoA-Swin-Tok)
  5. a fresh run with a changed parameter completes; its per-cell summary is the RMS of its own records
  6. the debug scene of a run gives the same final angles and GOSPA as the run's record of that scene
  6b. the same for a network (DoAFormer-Lite) on a pair cell: its forward pass runs on a server thread
@@ -89,20 +90,26 @@ def main():
                       "interior": "REFINE_INTERIOR", "monotone": "REFINE_MONOTONE", "pair_lambda": "PAIR_LAMBDA"}.get(p["name"], p["name"])}
             if not any(n in line for n in names):
                 bad.append(f"{k}.{p['name']} -> {p['where']}: {line.strip()[:60]}")
-    check("1 registry: 10 algorithms, every parameter's code line names it", len(reg["algorithms"]) == 10 and not bad, "; ".join(bad[:3]))
+    n_pil = sum(a["pilot"] for a in reg["algorithms"].values())
+    check("1 registry: 15 algorithms (5 pilot), every parameter's code line names it",
+          len(reg["algorithms"]) == 15 and n_pil == 5 and not bad, "; ".join(bad[:3]))
 
     # 2
     blocks = json.loads((ROOT / "deck/explorer/blocks.json").read_text(encoding="utf-8"))
     h = hashlib.sha1((ROOT / blocks["source"]).read_bytes()).hexdigest()[:12]
-    check("2 blocks.json matches deck/build_algo_deck.py", h == blocks["source_hash"],
-          "" if h == blocks["source_hash"] else "stale: run python deck/explorer/export_blocks.py")
+    h2 = hashlib.sha1((ROOT / blocks["source2"]).read_bytes()).hexdigest()[:12]
+    ok2 = h == blocks["source_hash"] and h2 == blocks["source2_hash"]
+    check("2 blocks.json matches deck/build_algo_deck.py and deck/build_swincaps_deck.py", ok2,
+          "" if ok2 else "stale: run python deck/explorer/export_blocks.py")
 
     # 3
     worst = 0.0
+    pil = json.loads((ROOT / "data/simulations/results/swincaps_pilot_bench.json").read_text(encoding="utf-8"))["cells"]
     for k, c in reg["candidates"].items():
         row = reg["algorithms"][k]["row"]
         for cell, g in c["cells"].items():
-            worst = max(worst, abs(g - bench[f"{cell}|{row}"][4]))
+            ref = pil[cell][row] if reg["algorithms"][k]["pilot"] else bench[f"{cell}|{row}"][4]
+            worst = max(worst, abs(g - ref))
     check("3 candidates' per-cell GOSPA = the bench table's", worst <= TOL, f"max diff {worst:.4f}")
 
     # 4
@@ -112,7 +119,13 @@ def main():
     st4 = st["id"]
     res = api(port, "result", id=st["id"])
     d = max(abs(res["cells"][c]["gospa"] - bench[f"{c}|DoAFormer-Lite"][4]) for c in cells)
-    check("4 a preset opens and equals the bench table", res["preset"] and d <= TOL, f"preset {res['preset']}, max diff {d:.4f}")
+    stp = api(port, "run", setup=json.dumps({"alg": "swin_c", "cells": cells, "first": 1, "n": 400}))
+    stp = wait(port, stp["id"]) if stp["status"] != "done" else stp
+    resp = api(port, "result", id=stp["id"])
+    pil4 = json.loads((ROOT / "data/simulations/results/swincaps_pilot_bench.json").read_text(encoding="utf-8"))["cells"]
+    dp = max(abs(resp["cells"][c]["gospa"] - pil4[c]["DoA-Swin-Tok"]) for c in cells)
+    check("4 a preset opens and equals the bench table (a pilot design: the pilot's)", res["preset"] and d <= TOL
+          and resp["preset"] and dp <= TOL, f"preset {res['preset']}, max diff {d:.4f}; pilot {resp['preset']}, {dp:.4f}")
 
     # 5
     setup = {"alg": "music", "params": {"min_dist_doa_cluster_deg": 6.0}, "cells": ["multipath15|Synth\u2192Synth"], "first": 401, "n": 12}
@@ -138,8 +151,12 @@ def main():
     c4 = cells[0]
     r4 = res["records"][c4][0]
     it = api(port, "item", id=st4, cell=c4, i=r4["i"])
-    check("6b a network's debug scene on a pair cell = its record", "error" not in it and it.get("est") == r4["est"],
-          it.get("error") or f"item {it.get('est')} vs record {r4['est']}")
+    rp = resp["records"][c4][0]
+    itp = api(port, "item", id=stp["id"], cell=c4, i=rp["i"])
+    d6 = max(abs(a - b) for a, b in zip(itp.get("est") or [1e9], rp["est"])) if len(itp.get("est") or []) == len(rp["est"]) else 1e9
+    check("6b a network's debug scene on a pair cell = its record (Lite; a pilot design within 2e-3 deg: GPU vs the "
+          "pilot's CPU)", "error" not in it and it.get("est") == r4["est"] and "error" not in itp and d6 <= 2e-3,
+          it.get("error") or itp.get("error") or f"Lite item {it.get('est')} vs {r4['est']}; DoA-Swin-Tok max diff {d6:.2e}")
 
     # 7
     algs = json.loads((ROOT / "deck/explorer/blocks.json").read_text(encoding="utf-8"))["algorithms"]

@@ -550,7 +550,7 @@ def swin_alg():
                  eqs=MAP_EQS,
                  does="polishes the proposed angles with the exact likelihood, within their uncertainty.",
                  io="the snapshots, M angles and uncertainties in; M angles out.",
-                 why=["Shared with Lite: no new code; its four settings are re-tuned on dev scenes.",
+                 why=["Shared with Lite: no new code; its four settings are tuned on validation, per checkpoint.",
                       f"The plot uses Lite's proposal. {UNTRAINED}"],
                  syms=MAP_SYMS, ex=map_ex("hi"),
                  note="map_readout reproduces DoAFormerLite._decode's readout exactly on Lite's own angles (checked). "
@@ -724,7 +724,9 @@ def s_agenda(n_sw, n_cp):
             ["Comparison", "Properties, measured bench, trade-offs", f"{5 + n_sw + n_cp}–{7 + n_sw + n_cp}"],
             ["Pilot", "Plan, training, Swin's fix, Caps' ablation, why Swin trails, steps A to C, dev, held-out, "
                       "claims, verdict", f"{8 + n_sw + n_cp}–{N_PILOT_LAST + n_sw + n_cp}"],
-            ["Summary", "", f"{N_PILOT_LAST + 1 + n_sw + n_cp}"]]
+            ["Explorer", "The pilot designs in the DoA Explorer",
+             f"{N_PILOT_LAST + 1 + n_sw + n_cp}–{N_PILOT_LAST + N_EXPLORER + n_sw + n_cp}"],
+            ["Summary", "", f"{N_PILOT_LAST + N_EXPLORER + 1 + n_sw + n_cp}"]]
     C.table(sl, 0.8, 1.3, 11.7, rows, [2.6, 7.3, 1.8], size=15, head_fill=B.THEMES["Overview"][0])
     A.bullets(sl, 0.8, 5.0, 11.7, 2.0, [
         "Every plot runs the code on one bench scene; every number is read from the code or results.",
@@ -1339,9 +1341,10 @@ def s_pilot_why():
                 "The split is correlational; step B tests it.")
 
 
-def s_pilot_step_a():
+def blk_step_a():
+    """The block of s_pilot_step_a (also exported to the DoA Explorer's tabs)."""
     va = pcount("dev", SWIN_A, MUSR, PAIR_CELLS)
-    blk = dict(title="Step A: ML refine readout", fig="stepA_1", scene=f"The {len(PAIR_CELLS)} pair cells, {DEV_TXT}",
+    return dict(title="Step A: ML refine readout", fig="stepA_1", scene=f"The {len(PAIR_CELLS)} pair cells, {DEV_TXT}",
                eqs=[r"$\displaystyle \hat{\boldsymbol\theta}=\operatorname{ml\_refine\_count}(\mathbf X,\boldsymbol\mu,M)$,"
                     r" seeded by Swin's network angles $\boldsymbol\mu$",
                     r"$\displaystyle f_m(\theta)=\frac{\mathbf a^H\mathbf P^{\perp}_{\bar m}\hat{\mathbf R}\,\mathbf P^{\perp}_{\bar m}"
@@ -1358,13 +1361,17 @@ def s_pilot_step_a():
                     "bench traces' MUSIC row on every scene (trace check). No retraining: run 2's network. "
                     + seed_txt([(SWIN_A, MUSR)]),
                code=f"eval_150.ml_refine_count ({loc('deck/eval_150.py', 'ml_refine_count')}); swincaps_pilot._cell, row SWINR")
-    step_slide("Pilot 1e: step A, the ML refine readout", "DoA-Swin pilot · no retraining", blk)
 
 
-def s_pilot_step_b_in():
+def s_pilot_step_a():
+    step_slide("Pilot 1e: step A, the ML refine readout", "DoA-Swin pilot · no retraining", blk_step_a())
+
+
+def blk_step_b_in():
+    """The block of s_pilot_step_b_in (also exported to the DoA Explorer's tabs)."""
     w = WHY_D
     ne = 2 * N_EL
-    blk = dict(title="Step B: covariance channels", fig="stepB_1",
+    return dict(title="Step B: covariance channels", fig="stepB_1",
                scene=f"Dev scene {w['i']}: multipath ≥15°, Synth→Synth, SNR {w['snr']:.1f} dB; truth "
                      + ", ".join(f"{t:.1f}°" for t in w["gt"]),
                eqs=[r"$\displaystyle \mathbf R_n=\hat{\mathbf R}/\lVert\hat{\mathbf R}\rVert_F$, the covariance at unit "
@@ -1388,7 +1395,10 @@ def s_pilot_step_b_in():
                     f"{w['params_cov']:,} weights.",
                code=f"cov_channels_torch ({loc(SWIN_PY, 'cov_channels_torch')}), DoASwinNet.spectra "
                     f"({loc(SWIN_PY, 'DoASwinNet')}); deck/retrain_150.py doaswincov [--datasim]")
-    step_slide("Pilot 1f: step B, the covariance as input", "DoA-Swin pilot · retrained", blk)
+
+
+def s_pilot_step_b_in():
+    step_slide("Pilot 1f: step B, the covariance as input", "DoA-Swin pilot · retrained", blk_step_b_in())
 
 
 def s_pilot_step_b():
@@ -1617,9 +1627,10 @@ def _scene_c():
             + ", ".join(f"{t:.1f}°" for t in w["gt"]) + "; Swin C trained on synthetic scenes")
 
 
-def s_pilot_step_c_start():
+def blk_step_c_start():
+    """The block of s_pilot_step_c_start (also exported to the DoA Explorer's tabs)."""
     w = WHY_D
-    blk = dict(title="Covariance token (1 of 2): its start", fig="stepC_0", scene=_scene_c(),
+    return dict(title="Covariance token (1 of 2): its start", fig="stepC_0", scene=_scene_c(),
                eqs=[r"$\displaystyle \mathbf g^{(0)}=\operatorname{LN}\Big(\mathbf W_{\mathrm g}\begin{bmatrix}"
                     r"\operatorname{vec}_{\mathrm h}\mathbf R_n\\ \mathbf o_M\end{bmatrix}\Big)$, one row of width $d$",
                     r"$\operatorname{vec}_{\mathrm h}\mathbf R_n$: first $(\mathbf R_n)_{11},\dots,(\mathbf R_n)_{NN}$,",
@@ -1636,14 +1647,18 @@ def s_pilot_step_c_start():
                     f"{w['params_tok'] - w['params_cov']:,} more than B (the token embedding and its norm).",
                code=f"DoASwinNet.token_input ({loc(SWIN_PY, 'DoASwinNet')}); DoASwin.token_embed, token_norm "
                     f"({loc(SWIN_PY, 'DoASwin')}); deck/retrain_150.py doaswintok [--datasim]")
-    step_slide("Pilot 1j: step C, the covariance token (1 of 2)", "DoA-Swin pilot · retrained", blk)
 
 
-def s_pilot_step_c_tok():
+def s_pilot_step_c_start():
+    step_slide("Pilot 1j: step C, the covariance token (1 of 2)", "DoA-Swin pilot · retrained", blk_step_c_start())
+
+
+def blk_step_c_tok():
+    """The block of s_pilot_step_c_tok (also exported to the DoA Explorer's tabs)."""
     w = WHY_D
     rb = REACH[pk(SWIN_B0)]
     assert REACH[pk(SWIN_C)][0] == L0 * SW["bin_deg"], REACH[pk(SWIN_C)]     # every input bin, padding included
-    blk = dict(title="Covariance token (2 of 2): the exchange", fig="stepC_1", scene=_scene_c(),
+    return dict(title="Covariance token (2 of 2): the exchange", fig="stepC_1", scene=_scene_c(),
                eqs=[r"$\displaystyle \operatorname{Attn}(\mathbf F_w)=\operatorname{softmax}\!\Big(\frac{\mathbf Q\,[\mathbf K;\,"
                     r"\mathbf k_g]^T}{\sqrt{d_h}}+[\mathbf b_{\mathrm{rel}}+\boldsymbol\Omega,\ 0]\Big)\begin{bmatrix}\mathbf V\\ "
                     r"\mathbf v_g\end{bmatrix}$",
@@ -1662,7 +1677,10 @@ def s_pilot_step_c_tok():
                     "own presence.",
                code=f"WindowAttention.forward, token_read, token_weights ({loc(SWIN_PY, 'WindowAttention')}), SwinBlock1D.forward "
                     f"({loc(SWIN_PY, 'SwinBlock1D')}); deck/retrain_150.py doaswintok [--datasim]")
-    step_slide("Pilot 1k: step C, the covariance token (2 of 2)", "DoA-Swin pilot · retrained", blk)
+
+
+def s_pilot_step_c_tok():
+    step_slide("Pilot 1k: step C, the covariance token (2 of 2)", "DoA-Swin pilot · retrained", blk_step_c_tok())
 
 
 def s_pilot_c_pseudo():
@@ -1847,7 +1865,7 @@ def s_pilot():
     A.bullets(sl, A.LX, A.TOP + 0.1, 6.2, 6.0, [
         ("1. Train:", f"each design on Lite's recipe: {N_TRAIN:,} synthetic scenes, {N_VAL:,} for validation, "
                       f"{EPOCHS} epochs."),
-        ("2. Tune:", "the readout's four settings on dev scenes, as Lite's were."),
+        ("2. Tune:", "the readout's four settings on validation scenes, as Lite's were."),
         ("3. Dev check:", "paired bootstrap against Lite on the dev pairs."),
         ("4. Held-out:", "fresh seeds, the same test; only then the bench."),
         ("Go:", "ties or beats Lite on dev and held-out pairs, within 2× its memory."),
@@ -1863,6 +1881,71 @@ def s_pilot():
         ("", "reference check, self-verify, the GUI check before any commit.")], size=14)
     A.notes(sl, "Dev seeds: +500000; held-out: +900000 (Lite's protocol). Go/no-go and the 2x memory cap are proposals "
                 "for the user to confirm.")
+
+
+# ---- Task 67 (2026-12-17): the pilot designs in the DoA Explorer. Screenshots: deck/explorer/shots.py (views
+# cand_pilots, alg_pilot); numbers: the Explorer's candidates.json and explorer_check.json (deck/explorer/deck_data.py)
+N_EXPLORER = 2              # the Explorer slides between the verdict and the summary
+X_CAND = REPO / "data/simulations/explorer/candidates.json"
+X_PILOT = {"swin": SWIN, "swin_a": SWIN_A, "swin_b": SWIN_B0, "swin_c": SWIN_C, "caps": CAPS}   # Explorer key -> row
+X_RIVALS = len(X_PILOT) + 10 - 1    # every other row of the Explorer's 15 (its 10 bench algorithms and the 5 designs)
+X_ROUNDS = ("J9", "J9b", "J9c")    # Task 67's gui-check rounds in explorer_check.json
+
+
+def s_explorer_rank():
+    """The Estimator tab's Candidates card with the pilot designs ranked with the bench (the toggle ticked)."""
+    cand = json.loads(X_CAND.read_text(encoding="utf-8"))["algs"]
+    assert len(cand) == X_RIVALS + 1, (len(cand), X_RIVALS + 1)
+    order = sorted(cand, key=lambda k: (cand[k]["lost_all"] - cand[k]["won_all"], cand[k]["pair"][0]))
+    rk = lambda k: order.index(k) + 1
+    best = min(X_PILOT, key=rk)
+    sl = A.slide("Explorer — the pilot designs next to the bench", "Final",
+                 "The Estimator tab's Candidates card: all 15 ranked together")
+    w, h = B._x_shot(sl, "cand_pilots", 0.4, 1.2, w=7.4, h=6.0, marks=["#c-rankall", f"#cand tr[data-k={best}]"])
+    x = 0.4 + w + 0.3
+    A.bullets(sl, x, 1.2, B.SLIDE_W - 0.4 - x, 5.9, [
+        f"The {len(X_PILOT)} pilot designs join the Explorer's 10 bench algorithms.",
+        "① Ticked: all 15 ranked together. Unticked: the bench's own ranking.",
+        "Unticked, the pilot designs read \"unranked\", listed after the bench rows.",
+        f"② {SHORT[X_PILOT[best]]}: {cand[best]['won_all']} cells won, {cand[best]['lost_all']} lost, "
+        f"against {X_RIVALS} rivals.",
+        "Ranks of 15, by won minus lost: " + ", ".join(f"{SHORT[X_PILOT[k]]} {rk(k)}"
+                                                     for k in sorted(X_PILOT, key=rk)) + ".",
+        "Their stored rows: this pilot's bench run, scenes 1–400 in every cell.",
+    ], size=14)
+    A.notes(sl, f"Screenshot: deck/explorer/shots.py view cand_pilots. Counts: {X_CAND.relative_to(REPO)} (won_all, "
+                "lost_all: the bench's paired bootstrap, seed 0, in all 15 cells). The Explorer's 10 bench rows hold "
+                "ML-AP, not raw MFOCUSS, so its counts differ from this deck's ranking table; the pilot ranks agree.")
+    return sl
+
+
+def s_explorer_tab():
+    """A pilot design's own tab: its block diagram and one block's demo, drawn with the trained network."""
+    from explorer.shots import PILOT_TAB, PILOT_BLK
+    algs = json.loads(B._X_BLOCKS.read_text(encoding="utf-8"))["algorithms"]
+    chk = B._x_json(B._X_CHK)
+    ex = B._x_json(B._X_FIGS)["meta"]["pair"]
+    rounds = {r["judge"]: r for r in chk["gui_check"]["rounds"]}
+    a = algs[PILOT_TAB]
+    nb = sum(len(algs[k]["blocks"]) for k in X_PILOT)
+    sl = A.slide("Explorer — each pilot design as clickable blocks", "Final",
+                 "The Blocks button of a candidate row opens the design's own tab")
+    w, h = B._x_shot(sl, "alg_pilot", 0.4, 1.2, h=6.0, marks=[".diagram", ".demo"])
+    x = 0.4 + w + 0.4
+    A.bullets(sl, x, 1.2, B.SLIDE_W - 0.4 - x, 5.9, [
+        f"{len(X_PILOT)} tabs, {nb} blocks: this deck's diagrams, blocks and pseudocode.",
+        "① The block diagram: click any block.",
+        "② Its demo: equations, a legend with this scene's values, and its figure.",
+        "Figures drawn live, with the trained network of the scene's domain.",
+        f"No scene chosen: this deck's example, {B._x_cell(ex['cell'])} scene {ex['seed']}.",
+        f"Shown: {a['name']}, block {PILOT_BLK}, {a['blocks'][PILOT_BLK - 1]['title']}.",
+        "gui-check: " + "; ".join(f"round {j[1:]} {rounds[j]['verdict']}" for j in X_ROUNDS)
+        + f". Self-test {chk['selftest']['verdict']}.",
+    ], size=14)
+    A.notes(sl, "Screenshot: deck/explorer/shots.py view alg_pilot. Figures: deck/explorer/pilot_figs.py through "
+                "debug.pilot_block_figs; blocks: deck/explorer/export_blocks.py from this deck's block functions. "
+                f"Checks: {B._X_CHK.name} (deck/explorer/deck_data.py check).")
+    return sl
 
 
 def s_summary():
@@ -1905,9 +1988,9 @@ def main():
     s_pilot_train(); s_pilot_swin_fix(); s_pilot_caps_ablation()
     s_pilot_why(); s_pilot_step_a(); s_pilot_step_b_in(); s_pilot_step_b()
     s_pilot_c_where(); s_pilot_c_diagram(); s_pilot_step_c_start(); s_pilot_step_c_tok(); s_pilot_c_pseudo(); s_pilot_step_c(); s_pilot_choice()
-    s_pilot_cells("dev"); s_pilot_cells("held"); s_pilot_claims(); s_pilot_verdict(); s_summary()
+    s_pilot_cells("dev"); s_pilot_cells("held"); s_pilot_claims(); s_pilot_verdict(); s_explorer_rank(); s_explorer_tab(); s_summary()
     n_sec = sum(len(a["blocks"]) + 2 for _, a in algs)
-    assert len(B.prs.slides) == N_PILOT_LAST + 1 + n_sec, (len(B.prs.slides), N_PILOT_LAST + 1 + n_sec)
+    assert len(B.prs.slides) == N_PILOT_LAST + N_EXPLORER + 1 + n_sec, (len(B.prs.slides), N_PILOT_LAST + N_EXPLORER + 1 + n_sec)
     lock = OUT.parent / f"~${OUT.name}"
     out = FIGD / "preview.pptx" if lock.exists() else OUT
     B.prs.save(out)

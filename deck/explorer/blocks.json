@@ -1,6 +1,8 @@
 {
  "source": "deck\\build_algo_deck.py",
  "source_hash": "5d41efe668ac",
+ "source2": "deck\\build_swincaps_deck.py",
+ "source2_hash": "137f8c44972c",
  "order": [
   "ml",
   "ml2d",
@@ -12,7 +14,12 @@
   "du",
   "ssn",
   "dfm",
-  "lite"
+  "lite",
+  "swin",
+  "swin_a",
+  "swin_b",
+  "swin_c",
+  "caps"
  ],
  "algorithms": {
   "ml": {
@@ -2417,6 +2424,1611 @@
     "M",
     "thatv"
    ]
+  },
+  "swin": {
+   "name": "DoA-Swin",
+   "sub": "Shifted windows along the angle axis of three classical spectra; Lite's MAP readout",
+   "inp": "$\\mathbf X$ \\small($N\\times T$)",
+   "out": "$\\hat{\\boldsymbol\\theta}$ \\small($M$)",
+   "intro": [
+    [
+     "What:",
+     "a 1-D Swin transformer over three classical spectra on one angle grid."
+    ],
+    [
+     "Readout:",
+     "Lite's MAP search on the angles of the M strongest tokens."
+    ],
+    [
+     "Size:",
+     "56,493 weights (1.4× Lite); trained in the pilot."
+    ],
+    [
+     "Plots:",
+     "the trained network of the scene's domain, on the chosen pair scene."
+    ]
+   ],
+   "diag_syms": [
+    "X",
+    "N",
+    "T",
+    "M",
+    "Th5",
+    "Fst",
+    "pik",
+    "muk",
+    "thatv"
+   ],
+   "blocks": [
+    {
+     "title": "Spectra",
+     "arrow": "$3\\times281$",
+     "fig": "sw_1",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle s(\\theta)\\propto\\tilde{\\mathbf a}^H(\\theta)\\,\\hat{\\mathbf R}\\,\\tilde{\\mathbf a}(\\theta),\\qquad s_{\\mathrm{MV}}(\\theta)=\\frac{1}{\\tilde{\\mathbf a}^H(\\theta)\\,\\hat{\\mathbf R}^{-1}\\,\\tilde{\\mathbf a}(\\theta)}$",
+      "$\\displaystyle s_{\\mathrm{MU}}(\\theta)=\\frac{1}{\\lVert\\mathbf E_n^H\\tilde{\\mathbf a}(\\theta)\\rVert^2},\\qquad\\theta\\in\\Theta_{0.5}$"
+     ],
+     "does": "computes three classical spectra of the snapshots on one angle grid.",
+     "io": "the snapshots in; three spectra of 281 bins out.",
+     "why": [
+      "Each fails differently: beamscan blurs pairs, MVDR cancels coherent ones, MUSIC needs rank.",
+      "The network can learn which spectrum to trust, and where."
+     ],
+     "syms": [
+      "s",
+      "sMV",
+      "sMU",
+      "at",
+      "R",
+      "En",
+      "Th5",
+      "theta"
+     ],
+     "code": "swin_input (src/models_pack/doa_swin.py:54), mvdr_spectrum (src/models_pack/doa_swin.py:38), music_spectrum (src/models_pack/doa_swin.py:46)"
+    },
+    {
+     "title": "Embed bins",
+     "arrow": "$\\mathbf F^{(0)}$, $288\\times32$",
+     "fig": "sw_2",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\bar s(\\theta)=\\tfrac{1}{30}\\max\\!\\big(10\\log_{10}[s(\\theta)/\\max s],\\,-30\\big)$; so for $s_{\\mathrm{MV}}$, $s_{\\mathrm{MU}}$",
+      "$\\displaystyle \\mathbf f_k=\\operatorname{LN}\\big(\\mathbf W_{\\mathrm e}\\,[\\bar s\\ \\ \\bar s_{\\mathrm{MV}}\\ \\ \\bar s_{\\mathrm{MU}}\\ \\ \\sin\\theta_k]^T\\big),\\quad k=1,\\dots,288$"
+     ],
+     "does": "turns each bin's three spectrum values and its angle into one token.",
+     "io": "four rows of 288 values in; 288 tokens of width 32 out.",
+     "why": [
+      "Each spectrum is scaled to its own peak: only shapes matter, not power.",
+      "sin θ tells each token its angle: 224 weights instead of a 288×32 table."
+     ],
+     "syms": [
+      "sbar",
+      "s",
+      "sMV",
+      "sMU",
+      "fk",
+      "F0",
+      "We",
+      "LN",
+      "thk",
+      "k",
+      "d"
+     ],
+     "code": "swin_input (src/models_pack/doa_swin.py:54), DoASwin.embed (src/models_pack/doa_swin.py:188)"
+    },
+    {
+     "title": "Local windows",
+     "arrow": "$\\mathbf F$",
+     "fig": "sw_3",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\operatorname{Attn}(\\mathbf F_w)=\\operatorname{softmax}\\!\\Big(\\frac{\\mathbf Q\\mathbf K^T}{\\sqrt{d_h}}+\\mathbf b_{\\mathrm{rel}}\\Big)\\mathbf V$, per window of $L_w$ tokens",
+      "$\\displaystyle \\mathbf F\\leftarrow\\mathbf F+\\operatorname{W\\text{-}MSA}(\\operatorname{LN}\\mathbf F),\\qquad\\mathbf F\\leftarrow\\mathbf F+\\operatorname{FFN}(\\operatorname{LN}\\mathbf F)$"
+     ],
+     "does": "lets each token attend only to the 8 tokens of its window.",
+     "io": "288 tokens in; 288 tokens out, each mixed within its window.",
+     "why": [
+      "Cost grows with the window, not the grid: 36 windows of 8×8 scores.",
+      "The relative bias is shift-invariant; the sin θ input adds the absolute angle."
+     ],
+     "syms": [
+      "Attn",
+      "Fcur",
+      "Fw",
+      "QKV",
+      "dh",
+      "brel",
+      "Lw",
+      "WMSA",
+      "LN",
+      "FFN",
+      "fns"
+     ],
+     "code": "WindowAttention (src/models_pack/doa_swin.py:95), SwinBlock1D (src/models_pack/doa_swin.py:144)"
+    },
+    {
+     "title": "Shifted windows",
+     "arrow": "$\\mathbf F$",
+     "fig": "sw_4",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf F\\leftarrow\\mathbf F+\\operatorname{roll}^{-1}_{L_w/2}\\Big(\\operatorname{SW\\text{-}MSA}\\big(\\operatorname{roll}_{L_w/2}(\\operatorname{LN}\\mathbf F)\\big)\\Big)$",
+      "$\\displaystyle \\operatorname{softmax}\\!\\Big(\\frac{\\mathbf Q\\mathbf K^T}{\\sqrt{d_h}}+\\mathbf b_{\\mathrm{rel}}+\\boldsymbol\\Omega\\Big)\\mathbf V$; $\\boldsymbol\\Omega$: $0$ within a region, $-\\infty$ across"
+     ],
+     "does": "repeats window attention on windows shifted by half a window.",
+     "io": "288 tokens in; 288 tokens out.",
+     "why": [
+      "Without the shift, a lobe cut by a window edge is never seen whole.",
+      "The mask keeps the wrapped ends, padding and −70°, apart."
+     ],
+     "syms": [
+      "Fcur",
+      "roll",
+      "WMSA",
+      "LN",
+      "QKV",
+      "dh",
+      "brel",
+      "Om",
+      "Lw",
+      "fns"
+     ],
+     "code": "window_mask (src/models_pack/doa_swin.py:79), SwinBlock1D.forward (src/models_pack/doa_swin.py:144)"
+    },
+    {
+     "title": "Merging",
+     "arrow": "$\\mathbf F^{(3)}$, $72\\times32$",
+     "fig": "sw_5",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf F^{(2)}_{k}=\\mathbf W_{\\mathrm m}\\operatorname{LN}\\big[\\mathbf F^{(1)}_{2k-1};\\ \\mathbf F^{(1)}_{2k}\\big]$, likewise $\\mathbf F^{(3)}$ from $\\mathbf F^{(2)}$",
+      "tokens $288\\to144\\to72$; token width $0.5^\\circ$$\\to$$1^\\circ$$\\to$$2^\\circ$; window $4^\\circ$$\\to$$8^\\circ$$\\to$$16^\\circ$"
+     ],
+     "does": "joins neighbouring tokens: half the tokens, each twice as wide.",
+     "io": "288 tokens in; 72 tokens of 2° out, after two merges.",
+     "why": [
+      "Stage 3 tokens see 28–56°: both paths of a 15° pair fit.",
+      "Each merge halves the tokens, so the cost falls as the view widens."
+     ],
+     "syms": [
+      "Fst",
+      "Wm",
+      "LN",
+      "k",
+      "d"
+     ],
+     "code": "PatchMerge1D (src/models_pack/doa_swin.py:174), receptive_field (src/models_pack/doa_swin.py:279)"
+    },
+    {
+     "title": "Heads",
+     "arrow": "$\\mu_m,\\ \\sigma_m$",
+     "fig": "sw_6",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\pi_k=\\operatorname{sigmoid}(\\boldsymbol\\omega_\\pi^T\\mathbf f_k),\\quad\\mu_k=\\bar\\theta_k+2^\\circ\\tanh(\\boldsymbol\\omega_\\delta^T\\mathbf f_k),\\quad\\sigma_k\\ \\text{from}\\ \\boldsymbol\\omega_\\sigma^T\\mathbf f_k\\ \\text{as in Lite}$",
+      "$\\displaystyle \\mathcal L=\\operatorname{BCE}(\\pi_k,\\pi^\\ast_k)+\\text{angle loss}(\\mu_k)+\\text{NLL}(\\sigma_k)$ at the tokens with $\\pi^\\ast_k=1$",
+      "$M$ given: the $M$ tokens of highest $\\pi_k$, at least $4^\\circ$ apart, give $\\mu_m,\\sigma_m$"
+     ],
+     "does": "per last-stage token: presence, an angle offset and an uncertainty.",
+     "io": "72 tokens in; M angles and uncertainties out.",
+     "why": [
+      "A presence map serves one source or two; the bench gives M.",
+      "σ feeds the same MAP readout as Lite."
+     ],
+     "syms": [
+      "pik",
+      "fk",
+      "om3",
+      "muk",
+      "thbar",
+      "tgt",
+      "loss",
+      "fns",
+      "M",
+      "mu",
+      "sig"
+     ],
+     "code": "DoASwin.forward / propose / targets (src/models_pack/doa_swin.py:188)"
+    },
+    {
+     "title": "MAP readout",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "sw_7",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\hat{\\boldsymbol\\theta}=\\arg\\min_{\\boldsymbol\\theta}\\ \\beta\\,NT\\ln\\operatorname{tr}\\big[\\mathbf P_A^\\perp(\\boldsymbol\\theta)\\hat{\\mathbf R}\\big]+\\sum_m\\frac{(\\theta_m-\\mu_m)^2}{2\\sigma_m^2}$",
+      "$\\beta=\\beta_{\\mathrm{inc}}^{\\,1-\\rho}\\beta_{\\mathrm{coh}}^{\\,\\rho}$; grid $0.1^\\circ$, $|\\theta_m-\\mu_m|\\le\\min(6^\\circ,\\kappa\\sigma_m)$"
+     ],
+     "does": "polishes the proposed angles with the exact likelihood, within their uncertainty.",
+     "io": "the snapshots, M angles and uncertainties in; M angles out.",
+     "why": [
+      "Shared with Lite: no new code; its four settings are tuned on validation, per checkpoint.",
+      "The plot: this network's own proposal and its MAP pick, on this scene."
+     ],
+     "syms": [
+      "thatv",
+      "beta",
+      "N",
+      "T",
+      "Pp",
+      "R",
+      "thv",
+      "mu",
+      "sig",
+      "bb",
+      "rho",
+      "kap"
+     ],
+     "code": "map_readout (src/models_pack/doa_swin.py:301), map_joint_refine (src/models_pack/doa_former_lite.py:29)"
+    }
+   ],
+   "pseudo": [
+    {
+     "step": "$s,\\ s_{\\mathrm{MV}},\\ s_{\\mathrm{MU}}\\leftarrow$ spectra of $\\hat{\\mathbf R}$ on $\\Theta_{0.5}$",
+     "purpose": "three views of the scene",
+     "block": 1,
+     "code": "swin_input"
+    },
+    {
+     "step": "$\\mathbf F\\leftarrow\\operatorname{LN}(\\mathbf W_{\\mathrm e}[\\bar s;\\bar s_{\\mathrm{MV}};\\bar s_{\\mathrm{MU}};\\sin\\theta_k])$",
+     "purpose": "one token per bin",
+     "block": 2,
+     "code": "DoASwin.embed"
+    },
+    {
+     "step": "\\textbf{for} stage $=1,2,3$:",
+     "purpose": "",
+     "block": "3--5",
+     "code": "DoASwin.forward"
+    },
+    {
+     "step": "\\quad $\\mathbf F\\leftarrow\\mathbf F+\\operatorname{W\\text{-}MSA}(\\operatorname{LN}\\mathbf F)$; $\\mathbf F\\leftarrow\\mathbf F+\\operatorname{FFN}(\\operatorname{LN}\\mathbf F)$",
+     "purpose": "mix within windows",
+     "block": 3,
+     "code": "SwinBlock1D, shift 0"
+    },
+    {
+     "step": "\\quad $\\mathbf F\\leftarrow\\mathbf F+\\operatorname{roll}^{-1}(\\operatorname{SW\\text{-}MSA}(\\operatorname{roll}(\\operatorname{LN}\\mathbf F)))$; FFN",
+     "purpose": "mix across window edges",
+     "block": 4,
+     "code": "SwinBlock1D, shift 4"
+    },
+    {
+     "step": "\\quad \\textbf{if} stage $<3$: merge token pairs",
+     "purpose": "widen the view",
+     "block": 5,
+     "code": "PatchMerge1D"
+    },
+    {
+     "step": "$\\pi_k,\\ \\mu_k,\\ \\sigma_k\\leftarrow$ heads on $\\mathbf F^{(3)}$",
+     "purpose": "where, and how sure",
+     "block": 6,
+     "code": "DoASwin.forward"
+    },
+    {
+     "step": "the $M$ tokens of highest $\\pi_k$, spaced; their $\\mu_m,\\sigma_m$",
+     "purpose": "the proposal",
+     "block": 6,
+     "code": "DoASwin.propose"
+    },
+    {
+     "step": "$\\hat{\\boldsymbol\\theta}\\leftarrow$ MAP readout near $\\boldsymbol\\mu$ (Lite's)",
+     "purpose": "polish with the likelihood",
+     "block": 7,
+     "code": "map_readout"
+    },
+    {
+     "step": "\\textbf{return} $\\operatorname{sort}(\\hat{\\boldsymbol\\theta})$",
+     "purpose": "the estimates",
+     "block": 7,
+     "code": "map_joint_refine"
+    }
+   ],
+   "pseudo_syms": [
+    "s",
+    "sMV",
+    "sMU",
+    "R",
+    "Th5",
+    "Fcur",
+    "We",
+    "sbar",
+    "thk",
+    "LN",
+    "WMSA",
+    "FFN",
+    "roll",
+    "pik",
+    "muk",
+    "M",
+    "mu",
+    "sig",
+    "muv",
+    "thatv",
+    "thv",
+    "k"
+   ],
+   "symbols": {
+    "k": {
+     "tex": "k",
+     "meaning": "token index along the angle axis (of the current stage)",
+     "units": "--"
+    }
+   }
+  },
+  "swin_a": {
+   "name": "DoA-Swin + ML refine (A)",
+   "sub": "Pilot step A: DoA-Swin's own angles, then MUSIC's count-aware ML refine",
+   "inp": "$\\mathbf X$ \\small($N\\times T$)",
+   "out": "$\\hat{\\boldsymbol\\theta}$ \\small($M$)",
+   "intro": [
+    [
+     "What:",
+     "DoA-Swin (pilot run 2), its readout replaced."
+    ],
+    [
+     "Readout:",
+     "the count-aware ML refine, started from the network's own angles."
+    ],
+    [
+     "Blocks:",
+     "1–6 as DoA-Swin; block 7 is the refine."
+    ],
+    [
+     "Plots:",
+     "the trained network of the scene's domain, on the chosen pair scene."
+    ]
+   ],
+   "diag_syms": [
+    "X",
+    "N",
+    "T",
+    "M",
+    "Th5",
+    "Fst",
+    "pik",
+    "muk",
+    "thatv"
+   ],
+   "blocks": [
+    {
+     "title": "Spectra",
+     "arrow": "$3\\times281$",
+     "fig": "sw_1",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle s(\\theta)\\propto\\tilde{\\mathbf a}^H(\\theta)\\,\\hat{\\mathbf R}\\,\\tilde{\\mathbf a}(\\theta),\\qquad s_{\\mathrm{MV}}(\\theta)=\\frac{1}{\\tilde{\\mathbf a}^H(\\theta)\\,\\hat{\\mathbf R}^{-1}\\,\\tilde{\\mathbf a}(\\theta)}$",
+      "$\\displaystyle s_{\\mathrm{MU}}(\\theta)=\\frac{1}{\\lVert\\mathbf E_n^H\\tilde{\\mathbf a}(\\theta)\\rVert^2},\\qquad\\theta\\in\\Theta_{0.5}$"
+     ],
+     "does": "computes three classical spectra of the snapshots on one angle grid.",
+     "io": "the snapshots in; three spectra of 281 bins out.",
+     "why": [
+      "Each fails differently: beamscan blurs pairs, MVDR cancels coherent ones, MUSIC needs rank.",
+      "The network can learn which spectrum to trust, and where."
+     ],
+     "syms": [
+      "s",
+      "sMV",
+      "sMU",
+      "at",
+      "R",
+      "En",
+      "Th5",
+      "theta"
+     ],
+     "code": "swin_input (src/models_pack/doa_swin.py:54), mvdr_spectrum (src/models_pack/doa_swin.py:38), music_spectrum (src/models_pack/doa_swin.py:46)"
+    },
+    {
+     "title": "Embed bins",
+     "arrow": "$\\mathbf F^{(0)}$, $288\\times32$",
+     "fig": "sw_2",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\bar s(\\theta)=\\tfrac{1}{30}\\max\\!\\big(10\\log_{10}[s(\\theta)/\\max s],\\,-30\\big)$; so for $s_{\\mathrm{MV}}$, $s_{\\mathrm{MU}}$",
+      "$\\displaystyle \\mathbf f_k=\\operatorname{LN}\\big(\\mathbf W_{\\mathrm e}\\,[\\bar s\\ \\ \\bar s_{\\mathrm{MV}}\\ \\ \\bar s_{\\mathrm{MU}}\\ \\ \\sin\\theta_k]^T\\big),\\quad k=1,\\dots,288$"
+     ],
+     "does": "turns each bin's three spectrum values and its angle into one token.",
+     "io": "four rows of 288 values in; 288 tokens of width 32 out.",
+     "why": [
+      "Each spectrum is scaled to its own peak: only shapes matter, not power.",
+      "sin θ tells each token its angle: 224 weights instead of a 288×32 table."
+     ],
+     "syms": [
+      "sbar",
+      "s",
+      "sMV",
+      "sMU",
+      "fk",
+      "F0",
+      "We",
+      "LN",
+      "thk",
+      "k",
+      "d"
+     ],
+     "code": "swin_input (src/models_pack/doa_swin.py:54), DoASwin.embed (src/models_pack/doa_swin.py:188)"
+    },
+    {
+     "title": "Local windows",
+     "arrow": "$\\mathbf F$",
+     "fig": "sw_3",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\operatorname{Attn}(\\mathbf F_w)=\\operatorname{softmax}\\!\\Big(\\frac{\\mathbf Q\\mathbf K^T}{\\sqrt{d_h}}+\\mathbf b_{\\mathrm{rel}}\\Big)\\mathbf V$, per window of $L_w$ tokens",
+      "$\\displaystyle \\mathbf F\\leftarrow\\mathbf F+\\operatorname{W\\text{-}MSA}(\\operatorname{LN}\\mathbf F),\\qquad\\mathbf F\\leftarrow\\mathbf F+\\operatorname{FFN}(\\operatorname{LN}\\mathbf F)$"
+     ],
+     "does": "lets each token attend only to the 8 tokens of its window.",
+     "io": "288 tokens in; 288 tokens out, each mixed within its window.",
+     "why": [
+      "Cost grows with the window, not the grid: 36 windows of 8×8 scores.",
+      "The relative bias is shift-invariant; the sin θ input adds the absolute angle."
+     ],
+     "syms": [
+      "Attn",
+      "Fcur",
+      "Fw",
+      "QKV",
+      "dh",
+      "brel",
+      "Lw",
+      "WMSA",
+      "LN",
+      "FFN",
+      "fns"
+     ],
+     "code": "WindowAttention (src/models_pack/doa_swin.py:95), SwinBlock1D (src/models_pack/doa_swin.py:144)"
+    },
+    {
+     "title": "Shifted windows",
+     "arrow": "$\\mathbf F$",
+     "fig": "sw_4",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf F\\leftarrow\\mathbf F+\\operatorname{roll}^{-1}_{L_w/2}\\Big(\\operatorname{SW\\text{-}MSA}\\big(\\operatorname{roll}_{L_w/2}(\\operatorname{LN}\\mathbf F)\\big)\\Big)$",
+      "$\\displaystyle \\operatorname{softmax}\\!\\Big(\\frac{\\mathbf Q\\mathbf K^T}{\\sqrt{d_h}}+\\mathbf b_{\\mathrm{rel}}+\\boldsymbol\\Omega\\Big)\\mathbf V$; $\\boldsymbol\\Omega$: $0$ within a region, $-\\infty$ across"
+     ],
+     "does": "repeats window attention on windows shifted by half a window.",
+     "io": "288 tokens in; 288 tokens out.",
+     "why": [
+      "Without the shift, a lobe cut by a window edge is never seen whole.",
+      "The mask keeps the wrapped ends, padding and −70°, apart."
+     ],
+     "syms": [
+      "Fcur",
+      "roll",
+      "WMSA",
+      "LN",
+      "QKV",
+      "dh",
+      "brel",
+      "Om",
+      "Lw",
+      "fns"
+     ],
+     "code": "window_mask (src/models_pack/doa_swin.py:79), SwinBlock1D.forward (src/models_pack/doa_swin.py:144)"
+    },
+    {
+     "title": "Merging",
+     "arrow": "$\\mathbf F^{(3)}$, $72\\times32$",
+     "fig": "sw_5",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf F^{(2)}_{k}=\\mathbf W_{\\mathrm m}\\operatorname{LN}\\big[\\mathbf F^{(1)}_{2k-1};\\ \\mathbf F^{(1)}_{2k}\\big]$, likewise $\\mathbf F^{(3)}$ from $\\mathbf F^{(2)}$",
+      "tokens $288\\to144\\to72$; token width $0.5^\\circ$$\\to$$1^\\circ$$\\to$$2^\\circ$; window $4^\\circ$$\\to$$8^\\circ$$\\to$$16^\\circ$"
+     ],
+     "does": "joins neighbouring tokens: half the tokens, each twice as wide.",
+     "io": "288 tokens in; 72 tokens of 2° out, after two merges.",
+     "why": [
+      "Stage 3 tokens see 28–56°: both paths of a 15° pair fit.",
+      "Each merge halves the tokens, so the cost falls as the view widens."
+     ],
+     "syms": [
+      "Fst",
+      "Wm",
+      "LN",
+      "k",
+      "d"
+     ],
+     "code": "PatchMerge1D (src/models_pack/doa_swin.py:174), receptive_field (src/models_pack/doa_swin.py:279)"
+    },
+    {
+     "title": "Heads",
+     "arrow": "$\\mu_m,\\ \\sigma_m$",
+     "fig": "sw_6",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\pi_k=\\operatorname{sigmoid}(\\boldsymbol\\omega_\\pi^T\\mathbf f_k),\\quad\\mu_k=\\bar\\theta_k+2^\\circ\\tanh(\\boldsymbol\\omega_\\delta^T\\mathbf f_k),\\quad\\sigma_k\\ \\text{from}\\ \\boldsymbol\\omega_\\sigma^T\\mathbf f_k\\ \\text{as in Lite}$",
+      "$\\displaystyle \\mathcal L=\\operatorname{BCE}(\\pi_k,\\pi^\\ast_k)+\\text{angle loss}(\\mu_k)+\\text{NLL}(\\sigma_k)$ at the tokens with $\\pi^\\ast_k=1$",
+      "$M$ given: the $M$ tokens of highest $\\pi_k$, at least $4^\\circ$ apart, give $\\mu_m,\\sigma_m$"
+     ],
+     "does": "per last-stage token: presence, an angle offset and an uncertainty.",
+     "io": "72 tokens in; M angles and uncertainties out.",
+     "why": [
+      "A presence map serves one source or two; the bench gives M.",
+      "σ feeds the same MAP readout as Lite."
+     ],
+     "syms": [
+      "pik",
+      "fk",
+      "om3",
+      "muk",
+      "thbar",
+      "tgt",
+      "loss",
+      "fns",
+      "M",
+      "mu",
+      "sig"
+     ],
+     "code": "DoASwin.forward / propose / targets (src/models_pack/doa_swin.py:188)"
+    },
+    {
+     "title": "Step A: ML refine readout",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "xa_refine",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\hat{\\boldsymbol\\theta}=\\operatorname{ml\\_refine\\_count}(\\mathbf X,\\boldsymbol\\mu,M)$, seeded by Swin's network angles $\\boldsymbol\\mu$",
+      "$\\displaystyle f_m(\\theta)=\\frac{\\mathbf a^H\\mathbf P^{\\perp}_{\\bar m}\\hat{\\mathbf R}\\,\\mathbf P^{\\perp}_{\\bar m}\\mathbf a}{\\mathbf a^H\\mathbf P^{\\perp}_{\\bar m}\\mathbf a}$",
+      "each $\\theta_m$ climbs $f_m$; a merged source is added at the best peak of $f_m$",
+      "was: the MAP search, $|\\theta_m-\\mu_m|\\le\\kappa\\sigma_m$ only (DoA-Swin's block 7)"
+     ],
+     "does": "ends Swin's row in MUSIC's ML refinement, started from Swin's network angles.",
+     "io": "Swin's M network angles in; M angles out, less a pair angle left on the ±70° edge.",
+     "why": [
+      "The MAP search moves each pick by at most κσ: a wrong pick stays wrong.",
+      "The refine climbs whole lobes. Dev pairs vs MUSIC + ML refine: 6 / 6 / 0."
+     ],
+     "syms": [
+      "thatv",
+      "mlrc",
+      "X",
+      "muv",
+      "M",
+      "fm",
+      "a",
+      "Pm",
+      "R",
+      "theta",
+      "m",
+      "kap",
+      "sig",
+      "mu"
+     ],
+     "code": "eval_150.ml_refine_count (deck/eval_150.py:357); swincaps_pilot._cell, row SWINR"
+    }
+   ],
+   "pseudo": [
+    {
+     "step": "$s,\\ s_{\\mathrm{MV}},\\ s_{\\mathrm{MU}}\\leftarrow$ spectra of $\\hat{\\mathbf R}$ on $\\Theta_{0.5}$",
+     "purpose": "three views of the scene",
+     "block": 1,
+     "code": "swin_input"
+    },
+    {
+     "step": "$\\mathbf F\\leftarrow\\operatorname{LN}(\\mathbf W_{\\mathrm e}[\\bar s;\\bar s_{\\mathrm{MV}};\\bar s_{\\mathrm{MU}};\\sin\\theta_k])$",
+     "purpose": "one token per bin",
+     "block": 2,
+     "code": "DoASwin.embed"
+    },
+    {
+     "step": "\\textbf{for} stage $=1,2,3$:",
+     "purpose": "",
+     "block": "3--5",
+     "code": "DoASwin.forward"
+    },
+    {
+     "step": "\\quad $\\mathbf F\\leftarrow\\mathbf F+\\operatorname{W\\text{-}MSA}(\\operatorname{LN}\\mathbf F)$; $\\mathbf F\\leftarrow\\mathbf F+\\operatorname{FFN}(\\operatorname{LN}\\mathbf F)$",
+     "purpose": "mix within windows",
+     "block": 3,
+     "code": "SwinBlock1D, shift 0"
+    },
+    {
+     "step": "\\quad $\\mathbf F\\leftarrow\\mathbf F+\\operatorname{roll}^{-1}(\\operatorname{SW\\text{-}MSA}(\\operatorname{roll}(\\operatorname{LN}\\mathbf F)))$; FFN",
+     "purpose": "mix across window edges",
+     "block": 4,
+     "code": "SwinBlock1D, shift 4"
+    },
+    {
+     "step": "\\quad \\textbf{if} stage $<3$: merge token pairs",
+     "purpose": "widen the view",
+     "block": 5,
+     "code": "PatchMerge1D"
+    },
+    {
+     "step": "$\\pi_k,\\ \\mu_k,\\ \\sigma_k\\leftarrow$ heads on $\\mathbf F^{(3)}$",
+     "purpose": "where, and how sure",
+     "block": 6,
+     "code": "DoASwin.forward"
+    },
+    {
+     "step": "the $M$ tokens of highest $\\pi_k$, spaced; their $\\mu_m,\\sigma_m$",
+     "purpose": "the proposal",
+     "block": 6,
+     "code": "DoASwin.propose"
+    },
+    {
+     "step": "$\\hat{\\boldsymbol\\theta}\\leftarrow\\operatorname{ml\\_refine\\_count}(\\mathbf X,\\boldsymbol\\mu,M)$",
+     "purpose": "each angle climbs its own lobe of the fit; a merged one is re-added",
+     "block": 7,
+     "code": "eval_150.ml_refine_count"
+    },
+    {
+     "step": "\\textbf{return} $\\operatorname{sort}(\\hat{\\boldsymbol\\theta})$",
+     "purpose": "the estimates",
+     "block": 7,
+     "code": "eval_150.ml_refine_count"
+    }
+   ],
+   "pseudo_syms": [
+    "s",
+    "sMV",
+    "sMU",
+    "R",
+    "Th5",
+    "Fcur",
+    "We",
+    "sbar",
+    "thk",
+    "LN",
+    "WMSA",
+    "FFN",
+    "roll",
+    "pik",
+    "muk",
+    "M",
+    "mu",
+    "sig",
+    "muv",
+    "thatv",
+    "k",
+    "mlrc",
+    "X"
+   ],
+   "symbols": {
+    "k": {
+     "tex": "k",
+     "meaning": "token index along the angle axis (of the current stage)",
+     "units": "--"
+    }
+   }
+  },
+  "swin_b": {
+   "name": "DoA-Swin-Cov (B)",
+   "sub": "Pilot step B: DoA-Swin with the covariance as 2N more input rows per bin",
+   "inp": "$\\mathbf X$ \\small($N\\times T$)",
+   "out": "$\\hat{\\boldsymbol\\theta}$ \\small($M$)",
+   "intro": [
+    [
+     "What:",
+     "DoA-Swin retrained with the covariance channels."
+    ],
+    [
+     "New:",
+     "block 2: each bin's input also holds the normalised covariance times its steering vector."
+    ],
+    [
+     "Unchanged:",
+     "the windows, merging, heads and MAP readout (DoA-Swin's blocks 3–7)."
+    ],
+    [
+     "Plots:",
+     "the trained network of the scene's domain, on the chosen pair scene."
+    ]
+   ],
+   "diag_syms": [
+    "X",
+    "N",
+    "T",
+    "M",
+    "Th5",
+    "Fst",
+    "pik",
+    "muk",
+    "thatv"
+   ],
+   "blocks": [
+    {
+     "title": "Spectra",
+     "arrow": "$3\\times281$",
+     "fig": "sw_1",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle s(\\theta)\\propto\\tilde{\\mathbf a}^H(\\theta)\\,\\hat{\\mathbf R}\\,\\tilde{\\mathbf a}(\\theta),\\qquad s_{\\mathrm{MV}}(\\theta)=\\frac{1}{\\tilde{\\mathbf a}^H(\\theta)\\,\\hat{\\mathbf R}^{-1}\\,\\tilde{\\mathbf a}(\\theta)}$",
+      "$\\displaystyle s_{\\mathrm{MU}}(\\theta)=\\frac{1}{\\lVert\\mathbf E_n^H\\tilde{\\mathbf a}(\\theta)\\rVert^2},\\qquad\\theta\\in\\Theta_{0.5}$"
+     ],
+     "does": "computes three classical spectra of the snapshots on one angle grid.",
+     "io": "the snapshots in; three spectra of 281 bins out.",
+     "why": [
+      "Each fails differently: beamscan blurs pairs, MVDR cancels coherent ones, MUSIC needs rank.",
+      "The network can learn which spectrum to trust, and where."
+     ],
+     "syms": [
+      "s",
+      "sMV",
+      "sMU",
+      "at",
+      "R",
+      "En",
+      "Th5",
+      "theta"
+     ],
+     "code": "swin_input (src/models_pack/doa_swin.py:54), mvdr_spectrum (src/models_pack/doa_swin.py:38), music_spectrum (src/models_pack/doa_swin.py:46)"
+    },
+    {
+     "title": "Step B: covariance channels",
+     "arrow": "$\\mathbf F^{(0)}$, $288\\times32$",
+     "fig": "stepB_1",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf R_n=\\hat{\\mathbf R}/\\lVert\\hat{\\mathbf R}\\rVert_F$, the covariance at unit Frobenius norm",
+      "$\\displaystyle \\mathbf c(\\theta_k)=\\begin{bmatrix}\\operatorname{Re}\\big(\\mathbf R_n\\tilde{\\mathbf a}(\\theta_k)\\big)\\\\ \\operatorname{Im}\\big(\\mathbf R_n\\tilde{\\mathbf a}(\\theta_k)\\big)\\end{bmatrix}\\in\\mathbb R^{2N}$",
+      "$\\displaystyle \\mathbf f_k=\\operatorname{LN}\\big(\\mathbf W_{\\mathrm e}\\,[\\bar s\\ \\ \\bar s_{\\mathrm{MV}}\\ \\ \\bar s_{\\mathrm{MU}}\\ \\ \\sin\\theta_k\\ \\ \\mathbf c(\\theta_k)^T]^T\\big)$",
+      "$\\displaystyle \\mathbf R_n=\\big[\\mathbf R_n\\tilde{\\mathbf a}(\\theta_{k_1})\\cdots\\mathbf R_n\\tilde{\\mathbf a}(\\theta_{k_N})\\big]\\big[\\tilde{\\mathbf a}(\\theta_{k_1})\\cdots\\tilde{\\mathbf a}(\\theta_{k_N})\\big]^{-1}$"
+     ],
+     "does": "adds the normalised covariance to every bin's input: 10 more values per bin.",
+     "io": "the snapshots in; 14 rows of 288 values out (the design: 4).",
+     "why": [
+      "The spectra show both sources on only 42 % of multipath dev pairs.",
+      "Any N bins carry the whole covariance, which Lite reads directly."
+     ],
+     "syms": [
+      "Rn",
+      "R",
+      "fro",
+      "ck",
+      "ReIm",
+      "at",
+      "thk",
+      "k",
+      "N",
+      "fk",
+      "LN",
+      "We",
+      "sbar",
+      "kn"
+     ],
+     "code": "cov_channels_torch (src/models_pack/doa_swin.py:323), DoASwinNet.spectra (src/models_pack/doa_swin.py:358); deck/retrain_150.py doaswincov [--datasim]"
+    },
+    {
+     "title": "Local windows",
+     "arrow": "$\\mathbf F$",
+     "fig": "sw_3",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\operatorname{Attn}(\\mathbf F_w)=\\operatorname{softmax}\\!\\Big(\\frac{\\mathbf Q\\mathbf K^T}{\\sqrt{d_h}}+\\mathbf b_{\\mathrm{rel}}\\Big)\\mathbf V$, per window of $L_w$ tokens",
+      "$\\displaystyle \\mathbf F\\leftarrow\\mathbf F+\\operatorname{W\\text{-}MSA}(\\operatorname{LN}\\mathbf F),\\qquad\\mathbf F\\leftarrow\\mathbf F+\\operatorname{FFN}(\\operatorname{LN}\\mathbf F)$"
+     ],
+     "does": "lets each token attend only to the 8 tokens of its window.",
+     "io": "288 tokens in; 288 tokens out, each mixed within its window.",
+     "why": [
+      "Cost grows with the window, not the grid: 36 windows of 8×8 scores.",
+      "The relative bias is shift-invariant; the sin θ input adds the absolute angle."
+     ],
+     "syms": [
+      "Attn",
+      "Fcur",
+      "Fw",
+      "QKV",
+      "dh",
+      "brel",
+      "Lw",
+      "WMSA",
+      "LN",
+      "FFN",
+      "fns"
+     ],
+     "code": "WindowAttention (src/models_pack/doa_swin.py:95), SwinBlock1D (src/models_pack/doa_swin.py:144)"
+    },
+    {
+     "title": "Shifted windows",
+     "arrow": "$\\mathbf F$",
+     "fig": "sw_4",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf F\\leftarrow\\mathbf F+\\operatorname{roll}^{-1}_{L_w/2}\\Big(\\operatorname{SW\\text{-}MSA}\\big(\\operatorname{roll}_{L_w/2}(\\operatorname{LN}\\mathbf F)\\big)\\Big)$",
+      "$\\displaystyle \\operatorname{softmax}\\!\\Big(\\frac{\\mathbf Q\\mathbf K^T}{\\sqrt{d_h}}+\\mathbf b_{\\mathrm{rel}}+\\boldsymbol\\Omega\\Big)\\mathbf V$; $\\boldsymbol\\Omega$: $0$ within a region, $-\\infty$ across"
+     ],
+     "does": "repeats window attention on windows shifted by half a window.",
+     "io": "288 tokens in; 288 tokens out.",
+     "why": [
+      "Without the shift, a lobe cut by a window edge is never seen whole.",
+      "The mask keeps the wrapped ends, padding and −70°, apart."
+     ],
+     "syms": [
+      "Fcur",
+      "roll",
+      "WMSA",
+      "LN",
+      "QKV",
+      "dh",
+      "brel",
+      "Om",
+      "Lw",
+      "fns"
+     ],
+     "code": "window_mask (src/models_pack/doa_swin.py:79), SwinBlock1D.forward (src/models_pack/doa_swin.py:144)"
+    },
+    {
+     "title": "Merging",
+     "arrow": "$\\mathbf F^{(3)}$, $72\\times32$",
+     "fig": "sw_5",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf F^{(2)}_{k}=\\mathbf W_{\\mathrm m}\\operatorname{LN}\\big[\\mathbf F^{(1)}_{2k-1};\\ \\mathbf F^{(1)}_{2k}\\big]$, likewise $\\mathbf F^{(3)}$ from $\\mathbf F^{(2)}$",
+      "tokens $288\\to144\\to72$; token width $0.5^\\circ$$\\to$$1^\\circ$$\\to$$2^\\circ$; window $4^\\circ$$\\to$$8^\\circ$$\\to$$16^\\circ$"
+     ],
+     "does": "joins neighbouring tokens: half the tokens, each twice as wide.",
+     "io": "288 tokens in; 72 tokens of 2° out, after two merges.",
+     "why": [
+      "Stage 3 tokens see 28–56°: both paths of a 15° pair fit.",
+      "Each merge halves the tokens, so the cost falls as the view widens."
+     ],
+     "syms": [
+      "Fst",
+      "Wm",
+      "LN",
+      "k",
+      "d"
+     ],
+     "code": "PatchMerge1D (src/models_pack/doa_swin.py:174), receptive_field (src/models_pack/doa_swin.py:279)"
+    },
+    {
+     "title": "Heads",
+     "arrow": "$\\mu_m,\\ \\sigma_m$",
+     "fig": "sw_6",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\pi_k=\\operatorname{sigmoid}(\\boldsymbol\\omega_\\pi^T\\mathbf f_k),\\quad\\mu_k=\\bar\\theta_k+2^\\circ\\tanh(\\boldsymbol\\omega_\\delta^T\\mathbf f_k),\\quad\\sigma_k\\ \\text{from}\\ \\boldsymbol\\omega_\\sigma^T\\mathbf f_k\\ \\text{as in Lite}$",
+      "$\\displaystyle \\mathcal L=\\operatorname{BCE}(\\pi_k,\\pi^\\ast_k)+\\text{angle loss}(\\mu_k)+\\text{NLL}(\\sigma_k)$ at the tokens with $\\pi^\\ast_k=1$",
+      "$M$ given: the $M$ tokens of highest $\\pi_k$, at least $4^\\circ$ apart, give $\\mu_m,\\sigma_m$"
+     ],
+     "does": "per last-stage token: presence, an angle offset and an uncertainty.",
+     "io": "72 tokens in; M angles and uncertainties out.",
+     "why": [
+      "A presence map serves one source or two; the bench gives M.",
+      "σ feeds the same MAP readout as Lite."
+     ],
+     "syms": [
+      "pik",
+      "fk",
+      "om3",
+      "muk",
+      "thbar",
+      "tgt",
+      "loss",
+      "fns",
+      "M",
+      "mu",
+      "sig"
+     ],
+     "code": "DoASwin.forward / propose / targets (src/models_pack/doa_swin.py:188)"
+    },
+    {
+     "title": "MAP readout",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "sw_7",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\hat{\\boldsymbol\\theta}=\\arg\\min_{\\boldsymbol\\theta}\\ \\beta\\,NT\\ln\\operatorname{tr}\\big[\\mathbf P_A^\\perp(\\boldsymbol\\theta)\\hat{\\mathbf R}\\big]+\\sum_m\\frac{(\\theta_m-\\mu_m)^2}{2\\sigma_m^2}$",
+      "$\\beta=\\beta_{\\mathrm{inc}}^{\\,1-\\rho}\\beta_{\\mathrm{coh}}^{\\,\\rho}$; grid $0.1^\\circ$, $|\\theta_m-\\mu_m|\\le\\min(6^\\circ,\\kappa\\sigma_m)$"
+     ],
+     "does": "polishes the proposed angles with the exact likelihood, within their uncertainty.",
+     "io": "the snapshots, M angles and uncertainties in; M angles out.",
+     "why": [
+      "Shared with Lite: no new code; its four settings are tuned on validation, per checkpoint.",
+      "The plot: this network's own proposal and its MAP pick, on this scene."
+     ],
+     "syms": [
+      "thatv",
+      "beta",
+      "N",
+      "T",
+      "Pp",
+      "R",
+      "thv",
+      "mu",
+      "sig",
+      "bb",
+      "rho",
+      "kap"
+     ],
+     "code": "map_readout (src/models_pack/doa_swin.py:301), map_joint_refine (src/models_pack/doa_former_lite.py:29)"
+    }
+   ],
+   "pseudo": [
+    {
+     "step": "$s,\\ s_{\\mathrm{MV}},\\ s_{\\mathrm{MU}}\\leftarrow$ spectra of $\\hat{\\mathbf R}$ on $\\Theta_{0.5}$",
+     "purpose": "three views of the scene",
+     "block": 1,
+     "code": "swin_input"
+    },
+    {
+     "step": "$\\mathbf F\\leftarrow\\operatorname{LN}(\\mathbf W_{\\mathrm e}[\\bar s;\\bar s_{\\mathrm{MV}};\\bar s_{\\mathrm{MU}};\\sin\\theta_k;\\mathbf c(\\theta_k)])$",
+     "purpose": "one token per bin, the covariance in",
+     "block": 2,
+     "code": "DoASwinNet.spectra, DoASwin.embed"
+    },
+    {
+     "step": "\\textbf{for} stage $=1,2,3$:",
+     "purpose": "",
+     "block": "3--5",
+     "code": "DoASwin.forward"
+    },
+    {
+     "step": "\\quad $\\mathbf F\\leftarrow\\mathbf F+\\operatorname{W\\text{-}MSA}(\\operatorname{LN}\\mathbf F)$; $\\mathbf F\\leftarrow\\mathbf F+\\operatorname{FFN}(\\operatorname{LN}\\mathbf F)$",
+     "purpose": "mix within windows",
+     "block": 3,
+     "code": "SwinBlock1D, shift 0"
+    },
+    {
+     "step": "\\quad $\\mathbf F\\leftarrow\\mathbf F+\\operatorname{roll}^{-1}(\\operatorname{SW\\text{-}MSA}(\\operatorname{roll}(\\operatorname{LN}\\mathbf F)))$; FFN",
+     "purpose": "mix across window edges",
+     "block": 4,
+     "code": "SwinBlock1D, shift 4"
+    },
+    {
+     "step": "\\quad \\textbf{if} stage $<3$: merge token pairs",
+     "purpose": "widen the view",
+     "block": 5,
+     "code": "PatchMerge1D"
+    },
+    {
+     "step": "$\\pi_k,\\ \\mu_k,\\ \\sigma_k\\leftarrow$ heads on $\\mathbf F^{(3)}$",
+     "purpose": "where, and how sure",
+     "block": 6,
+     "code": "DoASwin.forward"
+    },
+    {
+     "step": "the $M$ tokens of highest $\\pi_k$, spaced; their $\\mu_m,\\sigma_m$",
+     "purpose": "the proposal",
+     "block": 6,
+     "code": "DoASwin.propose"
+    },
+    {
+     "step": "$\\hat{\\boldsymbol\\theta}\\leftarrow$ MAP readout near $\\boldsymbol\\mu$ (Lite's)",
+     "purpose": "polish with the likelihood",
+     "block": 7,
+     "code": "map_readout"
+    },
+    {
+     "step": "\\textbf{return} $\\operatorname{sort}(\\hat{\\boldsymbol\\theta})$",
+     "purpose": "the estimates",
+     "block": 7,
+     "code": "map_joint_refine"
+    }
+   ],
+   "pseudo_syms": [
+    "s",
+    "sMV",
+    "sMU",
+    "R",
+    "Th5",
+    "Fcur",
+    "We",
+    "sbar",
+    "thk",
+    "LN",
+    "WMSA",
+    "FFN",
+    "roll",
+    "pik",
+    "muk",
+    "M",
+    "mu",
+    "sig",
+    "muv",
+    "thatv",
+    "thv",
+    "k",
+    "ck",
+    "Rn"
+   ],
+   "symbols": {
+    "k": {
+     "tex": "k",
+     "meaning": "token index along the angle axis (of the current stage)",
+     "units": "--"
+    }
+   }
+  },
+  "swin_c": {
+   "name": "DoA-Swin-Tok (C)",
+   "sub": "Step C: step B's network with one covariance token in every block",
+   "inp": "$\\mathbf X$ \\small($N\\times T$)",
+   "out": "$\\hat{\\boldsymbol\\theta}$ \\small($M$)",
+   "intro": [
+    [
+     "What:",
+     "Swin B with one more row, the covariance token, in all six blocks."
+    ],
+    [
+     "New:",
+     "block 2 only; it also takes the covariance and the count M."
+    ],
+    [
+     "Unchanged:",
+     "block 1 (step B), the heads (DoA-Swin's block 6) and the readout (DoA-Swin's block 7)."
+    ],
+    [
+     "Size:",
+     "57,773 weights: 960 more than B."
+    ],
+    [
+     "Plots:",
+     "the trained network of the scene's domain, on the chosen pair scene."
+    ]
+   ],
+   "diag_syms": [
+    "X",
+    "N",
+    "T",
+    "M",
+    "F0",
+    "Fst",
+    "mu",
+    "sig",
+    "thatv"
+   ],
+   "blocks": [
+    {
+     "title": "Step B: covariance channels",
+     "arrow": "$\\mathbf F^{(0)}$, $288\\times32$",
+     "fig": "stepB_1",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf R_n=\\hat{\\mathbf R}/\\lVert\\hat{\\mathbf R}\\rVert_F$, the covariance at unit Frobenius norm",
+      "$\\displaystyle \\mathbf c(\\theta_k)=\\begin{bmatrix}\\operatorname{Re}\\big(\\mathbf R_n\\tilde{\\mathbf a}(\\theta_k)\\big)\\\\ \\operatorname{Im}\\big(\\mathbf R_n\\tilde{\\mathbf a}(\\theta_k)\\big)\\end{bmatrix}\\in\\mathbb R^{2N}$",
+      "$\\displaystyle \\mathbf f_k=\\operatorname{LN}\\big(\\mathbf W_{\\mathrm e}\\,[\\bar s\\ \\ \\bar s_{\\mathrm{MV}}\\ \\ \\bar s_{\\mathrm{MU}}\\ \\ \\sin\\theta_k\\ \\ \\mathbf c(\\theta_k)^T]^T\\big)$",
+      "$\\displaystyle \\mathbf R_n=\\big[\\mathbf R_n\\tilde{\\mathbf a}(\\theta_{k_1})\\cdots\\mathbf R_n\\tilde{\\mathbf a}(\\theta_{k_N})\\big]\\big[\\tilde{\\mathbf a}(\\theta_{k_1})\\cdots\\tilde{\\mathbf a}(\\theta_{k_N})\\big]^{-1}$"
+     ],
+     "does": "adds the normalised covariance to every bin's input: 10 more values per bin.",
+     "io": "the snapshots in; 14 rows of 288 values out (the design: 4).",
+     "why": [
+      "The spectra show both sources on only 42 % of multipath dev pairs.",
+      "Any N bins carry the whole covariance, which Lite reads directly."
+     ],
+     "syms": [
+      "Rn",
+      "R",
+      "fro",
+      "ck",
+      "ReIm",
+      "at",
+      "thk",
+      "k",
+      "N",
+      "fk",
+      "LN",
+      "We",
+      "sbar",
+      "kn"
+     ],
+     "code": "cov_channels_torch (src/models_pack/doa_swin.py:323), DoASwinNet.spectra (src/models_pack/doa_swin.py:358); deck/retrain_150.py doaswincov [--datasim]"
+    },
+    {
+     "title": "Covariance token (1 of 2): its start",
+     "arrow": "$\\mathbf g^{(0)}$",
+     "fig": "stepC_0",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf g^{(0)}=\\operatorname{LN}\\Big(\\mathbf W_{\\mathrm g}\\begin{bmatrix}\\operatorname{vec}_{\\mathrm h}\\mathbf R_n\\\\ \\mathbf o_M\\end{bmatrix}\\Big)$, one row of width $d$",
+      "$\\operatorname{vec}_{\\mathrm h}\\mathbf R_n$: first $(\\mathbf R_n)_{11},\\dots,(\\mathbf R_n)_{NN}$,",
+      "then $\\operatorname{Re}(\\mathbf R_n)_{12},\\dots,\\operatorname{Re}(\\mathbf R_n)_{N-1,N}$, then the same for $\\operatorname{Im}$"
+     ],
+     "does": "builds one row from the whole covariance and the source count.",
+     "io": "the snapshots and M in; one row of width d out.",
+     "why": [
+      "25 reals hold the Hermitian covariance exactly; the token holds it once, for every window.",
+      "Otherwise M reaches the network only through the MUSIC spectrum; the ablation drops it."
+     ],
+     "syms": [
+      "g0",
+      "Wg",
+      "vech",
+      "Rn",
+      "oM",
+      "M",
+      "N",
+      "LN",
+      "d",
+      "ReIm"
+     ],
+     "code": "DoASwinNet.token_input (src/models_pack/doa_swin.py:358); DoASwin.token_embed, token_norm (src/models_pack/doa_swin.py:188); deck/retrain_150.py doaswintok [--datasim]"
+    },
+    {
+     "title": "Covariance token (2 of 2): the exchange",
+     "arrow": "$\\mathbf F^{(3)}$, $72\\times32$",
+     "fig": "stepC_1",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\operatorname{Attn}(\\mathbf F_w)=\\operatorname{softmax}\\!\\Big(\\frac{\\mathbf Q\\,[\\mathbf K;\\,\\mathbf k_g]^T}{\\sqrt{d_h}}+[\\mathbf b_{\\mathrm{rel}}+\\boldsymbol\\Omega,\\ 0]\\Big)\\begin{bmatrix}\\mathbf V\\\\ \\mathbf v_g\\end{bmatrix}$",
+      "$\\displaystyle \\mathbf g\\leftarrow\\mathbf g+\\operatorname{softmax}\\!\\Big(\\frac{\\mathbf q_g\\,[\\mathbf K_{\\mathrm{all}};\\,\\mathbf k_g]^T}{\\sqrt{d_h}}\\Big)\\begin{bmatrix}\\mathbf V_{\\mathrm{all}}\\\\ \\mathbf v_g\\end{bmatrix},\\quad \\mathbf g\\leftarrow\\mathbf g+\\operatorname{FFN}(\\operatorname{LN}\\mathbf g)$",
+      "$\\alpha_{k\\to g}$: the last weight of token $k$'s softmax; $\\alpha_{g\\to k}$: the token's weight on $k$"
+     ],
+     "does": "lets every window read the token, and the token read every token, in all six blocks.",
+     "io": "the tokens and the token in; both out, one exchange per block.",
+     "why": [
+      "B's last-stage tokens see 56° (median); with the token, all 288 input bins after two blocks.",
+      "It reuses each block's weights; only the token's start is new."
+     ],
+     "syms": [
+      "gtok",
+      "Attn",
+      "Fw",
+      "QKV",
+      "kvg",
+      "KVa",
+      "dh",
+      "brel",
+      "Om",
+      "FFN",
+      "LN",
+      "fns",
+      "agk",
+      "akg",
+      "k"
+     ],
+     "code": "WindowAttention.forward, token_read, token_weights (src/models_pack/doa_swin.py:95), SwinBlock1D.forward (src/models_pack/doa_swin.py:144); deck/retrain_150.py doaswintok [--datasim]"
+    },
+    {
+     "title": "Heads",
+     "arrow": "$\\mu_m,\\ \\sigma_m$",
+     "fig": "sw_6",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\pi_k=\\operatorname{sigmoid}(\\boldsymbol\\omega_\\pi^T\\mathbf f_k),\\quad\\mu_k=\\bar\\theta_k+2^\\circ\\tanh(\\boldsymbol\\omega_\\delta^T\\mathbf f_k),\\quad\\sigma_k\\ \\text{from}\\ \\boldsymbol\\omega_\\sigma^T\\mathbf f_k\\ \\text{as in Lite}$",
+      "$\\displaystyle \\mathcal L=\\operatorname{BCE}(\\pi_k,\\pi^\\ast_k)+\\text{angle loss}(\\mu_k)+\\text{NLL}(\\sigma_k)$ at the tokens with $\\pi^\\ast_k=1$",
+      "$M$ given: the $M$ tokens of highest $\\pi_k$, at least $4^\\circ$ apart, give $\\mu_m,\\sigma_m$"
+     ],
+     "does": "per last-stage token: presence, an angle offset and an uncertainty.",
+     "io": "72 tokens in; M angles and uncertainties out.",
+     "why": [
+      "A presence map serves one source or two; the bench gives M.",
+      "σ feeds the same MAP readout as Lite."
+     ],
+     "syms": [
+      "pik",
+      "fk",
+      "om3",
+      "muk",
+      "thbar",
+      "tgt",
+      "loss",
+      "fns",
+      "M",
+      "mu",
+      "sig"
+     ],
+     "code": "DoASwin.forward / propose / targets (src/models_pack/doa_swin.py:188)"
+    },
+    {
+     "title": "MAP readout",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "sw_7",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\hat{\\boldsymbol\\theta}=\\arg\\min_{\\boldsymbol\\theta}\\ \\beta\\,NT\\ln\\operatorname{tr}\\big[\\mathbf P_A^\\perp(\\boldsymbol\\theta)\\hat{\\mathbf R}\\big]+\\sum_m\\frac{(\\theta_m-\\mu_m)^2}{2\\sigma_m^2}$",
+      "$\\beta=\\beta_{\\mathrm{inc}}^{\\,1-\\rho}\\beta_{\\mathrm{coh}}^{\\,\\rho}$; grid $0.1^\\circ$, $|\\theta_m-\\mu_m|\\le\\min(6^\\circ,\\kappa\\sigma_m)$"
+     ],
+     "does": "polishes the proposed angles with the exact likelihood, within their uncertainty.",
+     "io": "the snapshots, M angles and uncertainties in; M angles out.",
+     "why": [
+      "Shared with Lite: no new code; its four settings are tuned on validation, per checkpoint.",
+      "The plot: this network's own proposal and its MAP pick, on this scene."
+     ],
+     "syms": [
+      "thatv",
+      "beta",
+      "N",
+      "T",
+      "Pp",
+      "R",
+      "thv",
+      "mu",
+      "sig",
+      "bb",
+      "rho",
+      "kap"
+     ],
+     "code": "map_readout (src/models_pack/doa_swin.py:301), map_joint_refine (src/models_pack/doa_former_lite.py:29)"
+    }
+   ],
+   "pseudo": [
+    {
+     "step": "$\\mathbf F\\leftarrow\\operatorname{LN}(\\mathbf W_{\\mathrm e}[\\bar s;\\bar s_{\\mathrm{MV}};\\bar s_{\\mathrm{MU}};\\sin\\theta_k;\\mathbf c(\\theta_k)])$",
+     "purpose": "one token per bin, the covariance in",
+     "block": 1,
+     "code": "DoASwinNet.spectra, DoASwin.embed"
+    },
+    {
+     "step": "$\\mathbf g\\leftarrow\\operatorname{LN}(\\mathbf W_{\\mathrm g}[\\operatorname{vec}_{\\mathrm h}\\mathbf R_n;\\mathbf o_M])$",
+     "purpose": "the whole covariance and the count, one row",
+     "block": 2,
+     "code": "DoASwinNet.token_input, DoASwin.token_embed"
+    },
+    {
+     "step": "\\textbf{for} stage $=1,2,3$; \\textbf{for} shift $=0,\\ L_w/2$:",
+     "purpose": "",
+     "block": 3,
+     "code": "DoASwin.forward"
+    },
+    {
+     "step": "\\quad $\\mathbf F\\leftarrow\\mathbf F+\\operatorname{W\\text{-}MSA}$ (or SW-MSA) with $\\mathbf k_g,\\mathbf v_g$ added to each window; FFN",
+     "purpose": "every window reads the token",
+     "block": 3,
+     "code": "WindowAttention.forward(g)"
+    },
+    {
+     "step": "\\quad $\\mathbf g\\leftarrow\\mathbf g+$ attention of $\\mathbf q_g$ on $\\mathbf K_{\\mathrm{all}},\\mathbf k_g$; FFN",
+     "purpose": "the token reads every token",
+     "block": 3,
+     "code": "WindowAttention.token_read"
+    },
+    {
+     "step": "\\quad both read the block's input; \\textbf{if} stage $<3$: merge token pairs, keep $\\mathbf g$",
+     "purpose": "one exchange per block; widen the view",
+     "block": 3,
+     "code": "SwinBlock1D.forward, PatchMerge1D"
+    },
+    {
+     "step": "$\\pi_k,\\ \\mu_k,\\ \\sigma_k\\leftarrow$ heads on $\\mathbf F^{(3)}$; the $M$ tokens of highest $\\pi_k$",
+     "purpose": "where, and how sure",
+     "block": 4,
+     "code": "DoASwin.forward, DoASwin.propose"
+    },
+    {
+     "step": "$\\hat{\\boldsymbol\\theta}\\leftarrow$ MAP readout near $\\boldsymbol\\mu$ (Lite's)",
+     "purpose": "polish with the likelihood",
+     "block": 5,
+     "code": "map_readout"
+    }
+   ],
+   "pseudo_syms": [
+    "Fcur",
+    "LN",
+    "We",
+    "sbar",
+    "thk",
+    "ck",
+    "gtok",
+    "Wg",
+    "vech",
+    "Rn",
+    "R",
+    "oM",
+    "Lw",
+    "WMSA",
+    "kvg",
+    "KVa",
+    "FFN",
+    "Fst",
+    "pik",
+    "muk",
+    "M",
+    "N",
+    "d",
+    "k",
+    "thatv",
+    "muv"
+   ],
+   "symbols": {
+    "k": {
+     "tex": "k",
+     "meaning": "token index along the angle axis (of the current stage)",
+     "units": "--"
+    }
+   }
+  },
+  "caps": {
+   "name": "DoA-Caps",
+   "sub": "Lite's encoder, capsules routed by agreement to the sources, beamformer weights; Lite's MAP readout",
+   "inp": "$\\mathbf X$ \\small($N\\times T$)",
+   "out": "$\\hat{\\boldsymbol\\theta}$ \\small($M$)",
+   "intro": [
+    [
+     "What:",
+     "Lite's encoder; its decoder replaced by capsules routed by agreement."
+    ],
+    [
+     "Heads:",
+     "presence, angle, uncertainty and beamformer weights per source capsule."
+    ],
+    [
+     "Size:",
+     "41,036 weights (1.04× Lite); 26,464 warm-started from Lite's; trained in the pilot."
+    ],
+    [
+     "Plots:",
+     "the trained network of the scene's domain, on the chosen pair scene."
+    ]
+   ],
+   "diag_syms": [
+    "X",
+    "N",
+    "T",
+    "M",
+    "Hm",
+    "ui",
+    "vj",
+    "Jn",
+    "thatv"
+   ],
+   "blocks": [
+    {
+     "title": "Tokens and encoder",
+     "arrow": "$\\mathbf H$, $13\\times32$",
+     "fig": "cp_1",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf z_n=\\frac{[\\operatorname{Re}\\hat{\\mathbf R}_{n,:}\\ \\ \\operatorname{Im}\\hat{\\mathbf R}_{n,:}]}{\\lVert\\hat{\\mathbf R}\\rVert_F},\\ n\\le N;\\qquad \\mathbf z_{N+t}=\\frac{[\\operatorname{Re}\\mathbf x_t^T\\ \\ \\operatorname{Im}\\mathbf x_t^T]}{\\lVert\\mathbf X\\rVert_F}$",
+      "$\\displaystyle \\mathbf H=\\operatorname{Encoder}\\big(\\operatorname{LN}(\\mathbf Z\\mathbf W_{\\mathrm{in}})+\\mathbf P_{\\mathrm{pos}}\\big),\\qquad \\mathbf h_n=\\mathbf H_{n,:}$"
+     ],
+     "does": "Lite's tokens and encoder, with their trained weights.",
+     "io": "the snapshots in; 13 encoded tokens of width 32 out.",
+     "why": [
+      "Reuses 26,464 trained weights: features that already locate sources.",
+      "Only the decoder changes, so a pilot isolates the capsules' effect."
+     ],
+     "syms": [
+      "zn",
+      "R",
+      "xt",
+      "X",
+      "fro",
+      "N",
+      "T",
+      "Z",
+      "Hm",
+      "hn",
+      "Win",
+      "LN",
+      "Ppos"
+     ],
+     "code": "DoAFormer._tokens / encoder, DoACaps.capsules (src/models_pack/doa_caps.py:35)"
+    },
+    {
+     "title": "Primary capsules",
+     "arrow": "$\\mathbf u_i$, $52\\times8$",
+     "fig": "cp_2",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle [\\mathbf u_{4n-3}\\ \\cdots\\ \\mathbf u_{4n}]=\\operatorname{squash}\\big(\\mathbf W_{\\mathrm p}\\mathbf h_n\\big),\\quad n=1,\\dots,13$",
+      "$\\displaystyle \\operatorname{squash}(\\mathbf y)=\\frac{\\lVert\\mathbf y\\rVert^2}{1+\\lVert\\mathbf y\\rVert^2}\\,\\frac{\\mathbf y}{\\lVert\\mathbf y\\rVert}$"
+     ],
+     "does": "splits each token into 4 capsules of 8 values, each squashed below length 1.",
+     "io": "13 tokens in; 52 primary capsules out.",
+     "why": [
+      "A capsule's length says that something is there; its direction says what.",
+      "The squash keeps lengths below 1, so a length reads as a probability."
+     ],
+     "syms": [
+      "ui",
+      "Wp",
+      "hn",
+      "sq",
+      "yv",
+      "nrm"
+     ],
+     "code": "squash (src/models_pack/doa_caps.py:29), DoACaps.capsules (src/models_pack/doa_caps.py:35)"
+    },
+    {
+     "title": "Routing by agreement",
+     "arrow": "$\\mathbf v_j$, $2\\times16$",
+     "fig": "cp_3",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\hat{\\mathbf u}_{j|i}=\\mathbf W_{ij}\\mathbf u_i,\\qquad c_{ij}=\\operatorname{softmax}_j(b_{ij}),\\qquad \\mathbf s_j=\\sum_i c_{ij}\\hat{\\mathbf u}_{j|i}$",
+      "$\\displaystyle \\mathbf v_j=\\operatorname{squash}(\\mathbf s_j),\\qquad b_{ij}\\leftarrow b_{ij}+\\hat{\\mathbf u}_{j|i}^T\\mathbf v_j$; start $b_{ij}=0$; 3 passes"
+     ],
+     "does": "each capsule votes for each source; votes that agree gain weight.",
+     "io": "52 capsules in; 2 source capsules of 16 values out.",
+     "why": [
+      "Coherent paths share every token: routing can split a token between them.",
+      "The plot: the trained coupling, against the split an ideal routing would find (from the truth)."
+     ],
+     "syms": [
+      "uh",
+      "Wij",
+      "ui",
+      "cij",
+      "bij",
+      "sj",
+      "vj",
+      "sq",
+      "ij",
+      "Jn",
+      "fns"
+     ],
+     "code": "DoACaps.capsules (src/models_pack/doa_caps.py:35); shares: _caps (deck/swincaps_data.py:130)"
+    },
+    {
+     "title": "Source capsules and heads",
+     "arrow": "$\\mu_m,\\ \\sigma_m,\\ \\mathbf w_m$",
+     "fig": "cp_4",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\lVert\\mathbf v_j\\rVert,\\qquad \\mu_j=70^\\circ\\tanh(\\boldsymbol\\omega_\\mu^T\\mathbf v_j),\\qquad \\sigma_j\\ \\text{from}\\ \\boldsymbol\\omega_\\sigma^T\\mathbf v_j,\\qquad \\mathbf w_j=\\mathbf W_w\\mathbf v_j$",
+      "$\\displaystyle \\text{target}\\ \\mathbf w^{\\mathrm{ZF}}_m=\\big[(\\mathbf A^{+})_{m,:}\\big]^H:\\ \\mathbf w^{\\mathrm{ZF}\\,H}_m\\mathbf a(\\theta^\\ast)=1$ at path $m$, $0$ at the other path",
+      "$\\displaystyle \\text{vs MVDR:}\\ \\mathbf w^{\\mathrm{MV}}_m=\\frac{\\hat{\\mathbf R}^{-1}\\mathbf a(\\theta^\\ast_m)}{\\mathbf a^H(\\theta^\\ast_m)\\hat{\\mathbf R}^{-1}\\mathbf a(\\theta^\\ast_m)}$"
+     ],
+     "does": "reads presence, angle, uncertainty and beamformer weights from each source capsule.",
+     "io": "2 source capsules in; the M longest give angles, uncertainties and weights.",
+     "why": [
+      "MVDR keeps its path at gain 1, yet a coherent echo cancels it. This scene's correlations: under the plot.",
+      "The ZF target nulls the other path: each output is one path's waveform."
+     ],
+     "syms": [
+      "vj",
+      "nrm",
+      "mu",
+      "sig",
+      "omc",
+      "Ww",
+      "wj",
+      "wzf",
+      "Ap",
+      "A",
+      "a",
+      "tstar",
+      "wmv",
+      "R",
+      "cor"
+     ],
+     "code": "DoACaps.heads (src/models_pack/doa_caps.py:35), zf_weights (src/models_pack/doa_caps.py:161), mvdr_weights (src/models_pack/doa_caps.py:167)"
+    },
+    {
+     "title": "Physics decoder",
+     "arrow": "$\\mathcal L_{\\mathrm{phys}}$",
+     "fig": "cp_5",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\mathbf R_{\\mathrm{phys}}(\\boldsymbol\\theta)=\\mathbf P_A\\hat{\\mathbf R}\\mathbf P_A+\\hat\\eta\\,\\mathbf I,\\qquad \\hat\\eta=\\frac{\\operatorname{tr}(\\mathbf P_A^\\perp\\hat{\\mathbf R})}{N-M}$",
+      "$\\displaystyle \\mathcal L_{\\mathrm{phys}}=\\frac{\\lVert\\hat{\\mathbf R}-\\mathbf R_{\\mathrm{phys}}(\\boldsymbol\\mu)\\rVert_F^2}{\\lVert\\hat{\\mathbf R}\\rVert_F^2}$, training only"
+     ],
+     "does": "rebuilds the covariance from the proposed angles: CapsNet's reconstruction, as the array model.",
+     "io": "the snapshots and M angles in; a loss out, in training only.",
+     "why": [
+      "Wrong angles leave power unexplained, so the loss rises away from the truth.",
+      "It has no weights: physics in training, no cost at inference."
+     ],
+     "syms": [
+      "Rph",
+      "PA",
+      "Pp",
+      "A",
+      "R",
+      "etah",
+      "Id",
+      "N",
+      "M",
+      "Lph",
+      "fro",
+      "muv",
+      "thv"
+     ],
+     "code": "DoACaps.physics_decoder (src/models_pack/doa_caps.py:35)"
+    },
+    {
+     "title": "MAP readout",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "cp_6",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\hat{\\boldsymbol\\theta}=\\arg\\min_{\\boldsymbol\\theta}\\ \\beta\\,NT\\ln\\operatorname{tr}\\big[\\mathbf P_A^\\perp(\\boldsymbol\\theta)\\hat{\\mathbf R}\\big]+\\sum_m\\frac{(\\theta_m-\\mu_m)^2}{2\\sigma_m^2}$",
+      "$\\beta=\\beta_{\\mathrm{inc}}^{\\,1-\\rho}\\beta_{\\mathrm{coh}}^{\\,\\rho}$; grid $0.1^\\circ$, $|\\theta_m-\\mu_m|\\le\\min(6^\\circ,\\kappa\\sigma_m)$"
+     ],
+     "does": "polishes the proposed angles with the exact likelihood, within their uncertainty.",
+     "io": "the snapshots, M angles and uncertainties in; M angles out.",
+     "why": [
+      "$\\beta$ blends $\\beta_{\\mathrm{inc}}$ and $\\beta_{\\mathrm{coh}}$ by the pair's coherence $\\rho$. This scene's $\\rho$ and $\\beta$: under the plot.",
+      "The plot: this network's own proposal and its MAP pick, on this scene."
+     ],
+     "syms": [
+      "thatv",
+      "beta",
+      "N",
+      "T",
+      "Pp",
+      "R",
+      "thv",
+      "mu",
+      "sig",
+      "bb",
+      "rho",
+      "kap"
+     ],
+     "code": "map_readout (src/models_pack/doa_swin.py:301), map_joint_refine (src/models_pack/doa_former_lite.py:29)"
+    }
+   ],
+   "pseudo": [
+    {
+     "step": "$\\mathbf Z\\leftarrow$ tokens; $\\mathbf H\\leftarrow$ Lite's encoder",
+     "purpose": "features per token",
+     "block": 1,
+     "code": "_tokens, encoder"
+    },
+    {
+     "step": "$\\mathbf u_i\\leftarrow\\operatorname{squash}$ of $\\mathbf W_{\\mathrm p}\\mathbf h_n$, 4 per token",
+     "purpose": "primary capsules",
+     "block": 2,
+     "code": "capsules"
+    },
+    {
+     "step": "$\\hat{\\mathbf u}_{j|i}\\leftarrow\\mathbf W_{ij}\\mathbf u_i$; $b_{ij}\\leftarrow0$",
+     "purpose": "votes",
+     "block": 3,
+     "code": "capsules"
+    },
+    {
+     "step": "\\textbf{repeat} 3$\\times$: $c_{ij}\\leftarrow\\operatorname{softmax}_j b_{ij}$; $\\mathbf v_j\\leftarrow\\operatorname{squash}(\\sum_i c_{ij}\\hat{\\mathbf u}_{j|i})$; $b_{ij}\\mathrel{+}=\\hat{\\mathbf u}_{j|i}^T\\mathbf v_j$",
+     "purpose": "routing by agreement",
+     "block": 3,
+     "code": "capsules"
+    },
+    {
+     "step": "$\\lVert\\mathbf v_j\\rVert$, $\\mu_j$, $\\sigma_j$, $\\mathbf w_j\\leftarrow$ heads",
+     "purpose": "presence, angle, weights",
+     "block": 4,
+     "code": "heads"
+    },
+    {
+     "step": "keep the $M$ longest capsules: $\\mu_m,\\sigma_m,\\mathbf w_m$",
+     "purpose": "the proposal",
+     "block": 4,
+     "code": "forward"
+    },
+    {
+     "step": "training: $+\\,\\mathcal L_{\\mathrm{phys}}(\\boldsymbol\\mu)$, $+\\,\\lVert\\mathbf w_m-\\mathbf w^{\\mathrm{ZF}}_m\\rVert^2$",
+     "purpose": "physics and beamformer targets",
+     "block": 5,
+     "code": "physics_decoder, zf_weights"
+    },
+    {
+     "step": "$\\hat{\\boldsymbol\\theta}\\leftarrow$ MAP readout near $\\boldsymbol\\mu$ (Lite's)",
+     "purpose": "polish with the likelihood",
+     "block": 6,
+     "code": "map_readout"
+    },
+    {
+     "step": "\\textbf{return} $\\operatorname{sort}(\\hat{\\boldsymbol\\theta})$; waveforms $\\mathbf w_m^H\\mathbf X$",
+     "purpose": "estimates and separated paths",
+     "block": 6,
+     "code": "forward"
+    }
+   ],
+   "pseudo_syms": [
+    "Z",
+    "Hm",
+    "hn",
+    "ui",
+    "Wp",
+    "uh",
+    "Wij",
+    "bij",
+    "cij",
+    "vj",
+    "sq",
+    "nrm",
+    "mu",
+    "sig",
+    "wj",
+    "wzf",
+    "M",
+    "Lph",
+    "muv",
+    "thatv",
+    "thv",
+    "X"
+   ],
+   "symbols": {
+    "k": {
+     "tex": "k",
+     "meaning": "token index along the angle axis (of the current stage)",
+     "units": "--"
+    }
+   }
   }
  },
  "symbols": {
@@ -2949,6 +4561,336 @@
    "tex": "\\varepsilon(\\boldsymbol\\theta)",
    "meaning": "share of the snapshot power the angles leave unexplained",
    "units": "\\%"
+  },
+  "Th5": {
+   "tex": "\\Theta_{0.5}",
+   "meaning": "input grid: $-70^\\circ$ to $70^\\circ$ in $0.5^\\circ$ steps, 281 bins",
+   "units": "--"
+  },
+  "sMV": {
+   "tex": "s_{\\mathrm{MV}}(\\theta)",
+   "meaning": "MVDR (Capon) power spectrum",
+   "units": "power"
+  },
+  "sMU": {
+   "tex": "s_{\\mathrm{MU}}(\\theta)",
+   "meaning": "MUSIC power spectrum",
+   "units": "power"
+  },
+  "sbar": {
+   "tex": "\\bar s,\\ \\bar s_{\\mathrm{MV}},\\ \\bar s_{\\mathrm{MU}}",
+   "meaning": "the spectra in dB below their own peak, clipped at $-30$, divided by 30",
+   "units": "--"
+  },
+  "thk": {
+   "tex": "\\theta_k",
+   "meaning": "azimuth of input bin $k$",
+   "units": "deg"
+  },
+  "F0": {
+   "tex": "\\mathbf F^{(0)}",
+   "meaning": "embedded tokens: one row per bin, $288\\times32$",
+   "units": "--"
+  },
+  "Fcur": {
+   "tex": "\\mathbf F",
+   "meaning": "the current stage's token features, one row per token",
+   "units": "--"
+  },
+  "Fw": {
+   "tex": "\\mathbf F_w",
+   "meaning": "the rows of $\\mathbf F$ in one window",
+   "units": "--"
+  },
+  "Fst": {
+   "tex": "\\mathbf F^{(1)},\\,\\mathbf F^{(2)},\\,\\mathbf F^{(3)}",
+   "meaning": "token features after stages 1, 2 and 3",
+   "units": "--"
+  },
+  "fk": {
+   "tex": "\\mathbf f_k",
+   "meaning": "row $k$ of the current features: token $k$",
+   "units": "--"
+  },
+  "We": {
+   "tex": "\\mathbf W_{\\mathrm e}",
+   "meaning": "bin embedding: a bin's inputs to width $d$",
+   "units": "--"
+  },
+  "Lw": {
+   "tex": "L_w",
+   "meaning": "window length",
+   "units": "tokens"
+  },
+  "QKV": {
+   "tex": "\\mathbf Q,\\,\\mathbf K,\\,\\mathbf V",
+   "meaning": "queries, keys and values of one window and head",
+   "units": "--"
+  },
+  "dh": {
+   "tex": "d_h",
+   "meaning": "width of one attention head",
+   "units": "--"
+  },
+  "brel": {
+   "tex": "\\mathbf b_{\\mathrm{rel}}",
+   "meaning": "learned bias per relative offset and head, added to the scores",
+   "units": "--"
+  },
+  "WMSA": {
+   "tex": "\\operatorname{W\\text{-}MSA},\\ \\operatorname{SW\\text{-}MSA}",
+   "meaning": "multi-head attention within windows; within shifted windows",
+   "units": "--"
+  },
+  "roll": {
+   "tex": "\\operatorname{roll}_{L_w/2}",
+   "meaning": "cyclic shift of the tokens by half a window",
+   "units": "--"
+  },
+  "Om": {
+   "tex": "\\boldsymbol\\Omega",
+   "meaning": "shift mask: $0$ within one region, $-\\infty$ across regions",
+   "units": "--"
+  },
+  "Wm": {
+   "tex": "\\mathbf W_{\\mathrm m}",
+   "meaning": "merge projection, $2d$ to $d$",
+   "units": "--"
+  },
+  "thbar": {
+   "tex": "\\bar\\theta_k",
+   "meaning": "centre azimuth of last-stage token $k$",
+   "units": "deg"
+  },
+  "pik": {
+   "tex": "\\pi_k",
+   "meaning": "presence: probability that token $k$ holds a source",
+   "units": "--"
+  },
+  "muk": {
+   "tex": "\\mu_k,\\ \\sigma_k",
+   "meaning": "angle and uncertainty proposed by token $k$",
+   "units": "deg"
+  },
+  "om3": {
+   "tex": "\\boldsymbol\\omega_\\pi,\\,\\boldsymbol\\omega_\\delta,\\,\\boldsymbol\\omega_\\sigma",
+   "meaning": "presence, offset and uncertainty head weights",
+   "units": "--"
+  },
+  "tgt": {
+   "tex": "\\pi^\\ast_k,\\ \\delta^\\ast_k",
+   "meaning": "targets: 1 at the token holding a true angle, else 0; its offset $\\theta^\\ast-\\bar\\theta_k$",
+   "units": "--"
+  },
+  "loss": {
+   "tex": "\\mathcal L,\\ \\operatorname{BCE}",
+   "meaning": "training loss; binary cross-entropy",
+   "units": "--"
+  },
+  "fns": {
+   "tex": "\\tanh,\\ \\operatorname{sigmoid},\\ \\operatorname{softmax}",
+   "meaning": "standard squashing functions",
+   "units": "--"
+  },
+  "hn": {
+   "tex": "\\mathbf h_n",
+   "meaning": "row $n$ of $\\mathbf H$: token $n$ after the encoder",
+   "units": "--"
+  },
+  "ui": {
+   "tex": "\\mathbf u_i",
+   "meaning": "primary capsule $i$: 8 values",
+   "units": "--"
+  },
+  "Wp": {
+   "tex": "\\mathbf W_{\\mathrm p}",
+   "meaning": "primary-capsule projection, $32\\to4\\times8$",
+   "units": "--"
+  },
+  "sq": {
+   "tex": "\\operatorname{squash}",
+   "meaning": "scales a vector's length to $\\lVert\\mathbf y\\rVert^2/(1+\\lVert\\mathbf y\\rVert^2)$, below 1",
+   "units": "--"
+  },
+  "yv": {
+   "tex": "\\mathbf y",
+   "meaning": "any vector the squash acts on",
+   "units": "--"
+  },
+  "nrm": {
+   "tex": "\\lVert\\cdot\\rVert",
+   "meaning": "Euclidean length of a vector",
+   "units": "--"
+  },
+  "uh": {
+   "tex": "\\hat{\\mathbf u}_{j|i}",
+   "meaning": "capsule $i$'s vote for source capsule $j$",
+   "units": "--"
+  },
+  "Wij": {
+   "tex": "\\mathbf W_{ij}",
+   "meaning": "learned $16\\times8$ vote transform",
+   "units": "--"
+  },
+  "bij": {
+   "tex": "b_{ij}",
+   "meaning": "routing logit: the agreement summed so far",
+   "units": "--"
+  },
+  "cij": {
+   "tex": "c_{ij}",
+   "meaning": "coupling: the share of capsule $i$'s vote sent to $j$",
+   "units": "--"
+  },
+  "sj": {
+   "tex": "\\mathbf s_j",
+   "meaning": "coupled sum of the votes for $j$",
+   "units": "--"
+  },
+  "vj": {
+   "tex": "\\mathbf v_j",
+   "meaning": "source capsule $j$: 16 values; its length is the presence",
+   "units": "--"
+  },
+  "ij": {
+   "tex": "i,\\ j",
+   "meaning": "primary capsule ($1..52$); source capsule ($1..2$)",
+   "units": "--"
+  },
+  "omc": {
+   "tex": "\\boldsymbol\\omega_\\mu,\\,\\boldsymbol\\omega_\\sigma",
+   "meaning": "angle and uncertainty head weights",
+   "units": "--"
+  },
+  "Ww": {
+   "tex": "\\mathbf W_w",
+   "meaning": "beamformer head: 16 values to $N$ complex weights",
+   "units": "--"
+  },
+  "wj": {
+   "tex": "\\mathbf w_j",
+   "meaning": "source $j$'s beamformer weights",
+   "units": "--"
+  },
+  "wzf": {
+   "tex": "\\mathbf w^{\\mathrm{ZF}}_m",
+   "meaning": "zero-forcing weights: row $m$ of $\\mathbf A^{+}$, conjugated",
+   "units": "--"
+  },
+  "wmv": {
+   "tex": "\\mathbf w^{\\mathrm{MV}}_m",
+   "meaning": "MVDR weights towards $\\theta^\\ast_m$",
+   "units": "--"
+  },
+  "Ap": {
+   "tex": "\\mathbf A^{+}",
+   "meaning": "pseudo-inverse $(\\mathbf A^H\\mathbf A)^{-1}\\mathbf A^H$",
+   "units": "--"
+  },
+  "Rph": {
+   "tex": "\\mathbf R_{\\mathrm{phys}}(\\boldsymbol\\theta)",
+   "meaning": "covariance rebuilt from the angles",
+   "units": "--"
+  },
+  "etah": {
+   "tex": "\\hat\\eta",
+   "meaning": "noise power the angles leave unexplained, per element",
+   "units": "power"
+  },
+  "Lph": {
+   "tex": "\\mathcal L_{\\mathrm{phys}}",
+   "meaning": "physics loss: relative misfit of the rebuilt covariance",
+   "units": "--"
+  },
+  "Id": {
+   "tex": "\\mathbf I",
+   "meaning": "identity matrix",
+   "units": "--"
+  },
+  "cor": {
+   "tex": "\\operatorname{corr}_m",
+   "meaning": "$|$correlation$|$ of a beamformer's output with path $m$'s true waveform",
+   "units": "--"
+  },
+  "Jn": {
+   "tex": "J",
+   "meaning": "source capsules: the most sources a scene holds",
+   "units": "--"
+  },
+  "muv": {
+   "tex": "\\boldsymbol\\mu",
+   "meaning": "the proposed angles $(\\mu_1,\\dots,\\mu_M)$",
+   "units": "deg"
+  },
+  "Attn": {
+   "tex": "\\operatorname{Attn}",
+   "meaning": "attention output of one window and head",
+   "units": "--"
+  },
+  "Rn": {
+   "tex": "\\mathbf R_n",
+   "meaning": "$\\hat{\\mathbf R}$ scaled to unit Frobenius norm (as Lite's tokens)",
+   "units": "--"
+  },
+  "ck": {
+   "tex": "\\mathbf c(\\theta_k)",
+   "meaning": "step B's covariance channels of bin $k$: $2N$ real values",
+   "units": "--"
+  },
+  "ReIm": {
+   "tex": "\\operatorname{Re},\\ \\operatorname{Im}",
+   "meaning": "real and imaginary part",
+   "units": "--"
+  },
+  "kn": {
+   "tex": "k_1,\\dots,k_N",
+   "meaning": "any $N$ distinct input bins",
+   "units": "--"
+  },
+  "gtok": {
+   "tex": "\\mathbf g",
+   "meaning": "step C's covariance token: one row of width $d$, read by every window",
+   "units": "--"
+  },
+  "g0": {
+   "tex": "\\mathbf g^{(0)}",
+   "meaning": "the token before the first block",
+   "units": "--"
+  },
+  "Wg": {
+   "tex": "\\mathbf W_{\\mathrm g}",
+   "meaning": "token embedding: $N^2+2$ inputs to width $d$",
+   "units": "--"
+  },
+  "vech": {
+   "tex": "\\operatorname{vec}_{\\mathrm h}\\mathbf R_n",
+   "meaning": "$\\mathbf R_n$ as $N^2$ reals: its diagonal, then Re and Im above it",
+   "units": "--"
+  },
+  "oM": {
+   "tex": "\\mathbf o_M",
+   "meaning": "one-hot of the source count $M$ (two classes)",
+   "units": "--"
+  },
+  "kvg": {
+   "tex": "\\mathbf q_g,\\ \\mathbf k_g,\\ \\mathbf v_g",
+   "meaning": "the token's query, key and value: the block's own projections of $\\operatorname{LN}\\mathbf g$",
+   "units": "--"
+  },
+  "KVa": {
+   "tex": "\\mathbf K_{\\mathrm{all}},\\ \\mathbf V_{\\mathrm{all}}",
+   "meaning": "keys and values of every token of the stage",
+   "units": "--"
+  },
+  "agk": {
+   "tex": "\\alpha_{g\\to k}",
+   "meaning": "share of the token's attention on token $k$",
+   "units": "--"
+  },
+  "akg": {
+   "tex": "\\alpha_{k\\to g}",
+   "meaning": "share of token $k$'s attention on the token",
+   "units": "--"
   }
  }
 }

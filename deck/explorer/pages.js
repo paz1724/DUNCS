@@ -47,7 +47,7 @@ Pages.flow = {
     const ks = Object.keys(C).sort((a, b) => C[a].pair[0] - C[b].pair[0]);
     $("#flowcand", sec).innerHTML = `<tr><th>Algorithm</th><th class="num">pair GOSPA</th><th class="num">95% CI</th><th></th></tr>` +
       ks.map(k => `<tr class="click ${k === ch ? "chosen" : ""}" data-k="${k}"><td>${App.dot(k)}${App.name(k)}
-        ${k === ch ? '<span class="tag chosen">chosen</span>' : ""}</td><td class="num">${App.fmt(C[k].pair[0])}</td>
+        ${k === ch ? '<span class="tag chosen">chosen</span>' : ""}${R.algorithms[k].pilot ? '<span class="tag" title="a Swin/Caps pilot design: scored on the bench, not deployed">pilot</span>' : ""}</td><td class="num">${App.fmt(C[k].pair[0])}</td>
         <td class="num ci">${App.fmt(C[k].pair[1])} – ${App.fmt(C[k].pair[2])}</td>
         <td><button class="btn small" data-blocks="${k}">Blocks</button></td></tr>`).join("");
     for (const tr of sec.querySelectorAll("#flowcand tr[data-k]"))
@@ -119,6 +119,9 @@ Pages.estimator = {
       <div class="sub">Each algorithm as deployed, on the full bench (${App.reg.scene.bench_n} scenes per cell). Click a row to set it up below.</div>
       <div class="sub">One source: every deployed chain ends with the ML fit, an ML refine or an ML-weighted MAP, so that column
         nearly agrees by design. Pairs separate the algorithms.</div>
+      <div class="sub"><label><input type="checkbox" id="c-rankall"> <b>Rank with the pilot designs</b></label>
+        <div class="muted">Off: cells won / lost among the bench algorithms only; the pilot designs (Swin/Caps, not
+        deployed) are listed unranked. On: every row ranked together, by the Swin/Caps design deck's rule.</div></div>
       <table class="t" id="cand"></table></div>
     <div class="card"><h2>Compare</h2>
       <div class="sub">Pick a scenario, then tick any algorithms. A deployed row opens at once from the stored bench
@@ -137,6 +140,7 @@ Pages.estimator = {
       every other stage stays deployed. The run joins the list above, ticked.</div>
       <div id="setup"></div></div>
     <div class="card"><h2>One scene, step by step</h2><div id="dbg"></div></div>`;
+    $("#c-rankall").addEventListener("change", () => this.cand());
     this.cand();
     this.form = { alg: App.reg.chosen, params: {}, refine: null, refine_params: {}, cells: [App.st.cell],
                   first: 1, n: App.reg.defaults.n, snr: null, rho: null };
@@ -170,6 +174,7 @@ Pages.estimator = {
     const C = App.reg.candidates, cell = App.st.cell;
     $("#c-scen").value = cell.split("|")[0]; $("#c-col").value = cell.split("|")[1];
     const order = Object.keys(App.reg.algorithms).sort((a, b) => (C[a] ? C[a].pair[0] : 1e9) - (C[b] ? C[b].pair[0] : 1e9));
+    const pil = k => !!(App.reg.algorithms[k] || {}).pilot;      // the pilot designs: a group of their own, last
     const entry = key => {
       const s = App.ser(key), on = App.st.sel.includes(key), id = App.serRun(key, cell), st = id && App.runs[id].state;
       const live = st && ["queued", "running"].includes(st.status);
@@ -185,7 +190,9 @@ Pages.estimator = {
         ${on ? "checked" : ""}>${lab}</label>${status}${s.variant ? `<button class="btn small x" data-drop="${key}"
         title="take this variant off the list (its runs stay cached)">×</button>` : ""}</div>`;
     };
-    host.innerHTML = order.map(k => `<div class="algent">${entry(k)}${App.vars.filter(v => App.runs[v] && App.runs[v].setup && App.runs[v].setup.alg === k).map(entry).join("")}</div>`).join("");
+    const grp = ks => ks.map(k => `<div class="algent">${entry(k)}${App.vars.filter(v => App.runs[v] && App.runs[v].setup && App.runs[v].setup.alg === k).map(entry).join("")}</div>`).join("");
+    host.innerHTML = grp(order.filter(k => !pil(k))) +
+      `<div class="small muted" style="margin:8px 0 2px">Pilot designs (Swin/Caps; not deployed)</div>` + grp(order.filter(pil));
     $("#c-note").textContent = `${App.cellLabel(cell)}: ${App.st.sel.length} ticked`;
     for (const c of host.querySelectorAll("[data-sel]")) c.addEventListener("change", () =>
       this.tick(c.checked ? [...App.st.sel, c.dataset.sel] : App.st.sel.filter(k => k !== c.dataset.sel)));
@@ -204,16 +211,21 @@ Pages.estimator = {
   },
   pick(k) { this.form.alg = k; this.form.params = {}; this.form.refine = null; this.form.refine_params = {}; this.setup(); },
   cand() {
-    const R = App.reg, C = R.candidates, n = Object.keys(C).length;
-    const ks = Object.keys(C).sort((a, b) => C[a].pair[0] - C[b].pair[0]);
+    // option A (Task 67): off = the bench's own ranking (won / lost among its deployed rows; pilot rows unranked, listed
+    // after them); on = every row ranked together (won_all / lost_all), as the Swin/Caps design deck
+    const R = App.reg, C = R.candidates, all = !!($("#c-rankall") || {}).checked;
+    const ranked = k => all || !R.algorithms[k].pilot;
+    const wl = k => all ? [C[k].won_all, C[k].lost_all] : [C[k].won, C[k].lost];
+    const n = Object.keys(C).filter(ranked).length;
+    const ks = Object.keys(C).sort((a, b) => (ranked(b) - ranked(a)) || (C[a].pair[0] - C[b].pair[0]));
     const tm = k => { const t = R.algorithms[k].s_per_scene; return t ? App.fmt(t.pair, 3) : "—"; };
     $("#cand").innerHTML = `<tr><th>Algorithm</th><th>kind</th><th class="num">pair GOSPA [95% CI]</th><th class="num">one source</th>
-      <th class="num" title="cells (of 15) where it beats / trails another algorithm, by the paired bootstrap; ${n - 1} rivals">cells won / lost</th>
+      <th class="num" title="cells where it beats / trails another ranked algorithm, by the paired bootstrap; ${n - 1} rivals in each of 15 cells">cells won / lost${all ? " (all)" : ""}</th>
       <th class="num">s / scene</th><th>why it is here</th><th></th></tr>` +
       ks.map(k => { const c = C[k], a = R.algorithms[k];
         return `<tr class="click ${a.chosen ? "chosen" : ""}" data-k="${k}"><td>${App.dot(k)}<b>${a.name}</b> ${a.chosen ? '<span class="tag chosen">chosen</span>' : ""}</td>
           <td>${a.kind}</td><td class="num">${App.fmt(c.pair[0])} <span class="muted">[${App.fmt(c.pair[1])}, ${App.fmt(c.pair[2])}]</span></td>
-          <td class="num">${App.fmt(c.single[0])}</td><td class="num">${c.won} / ${c.lost}</td><td class="num">${tm(k)}</td>
+          <td class="num">${App.fmt(c.single[0])}</td><td class="num">${ranked(k) ? `${wl(k)[0]} / ${wl(k)[1]}` : '<span class="muted" title="a pilot design: tick Rank with the pilot designs">unranked</span>'}</td><td class="num">${tm(k)}</td>
           <td class="small">${Tex.esc(a.why)}</td><td><button class="btn small" data-blocks="${k}">Blocks</button></td></tr>`; }).join("");
     for (const tr of document.querySelectorAll("#cand tr[data-k]"))
       tr.addEventListener("click", e => { if (!e.target.dataset.blocks) this.pick(tr.dataset.k); });

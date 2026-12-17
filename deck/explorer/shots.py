@@ -22,6 +22,7 @@ READY_S, SETTLE_S, POLL_S = 120.0, 2.5, 0.5      # wait for the marked elements,
 CLIP_PAD = 8                                     # CSS px around a view's clip
 DEBUG_STEP = "output"                            # the debug view opens on the step whose pill names this
 STEP_S = 1.0                                     # seconds after each scripted control change
+PILOT_TAB, PILOT_BLK = "swin_c", 5               # the pilot tab the decks show: DoA-Swin-Tok (C), its MAP block
 
 
 def views():
@@ -53,6 +54,11 @@ def views():
         ("debug", q(tab="estimator", cell=figs["cell"], sel=f"{ex['chosen']},{run}", dbg=run, i=figs["seed"]), [step],
          ["card:One scene, step by step"], ["#d-ser", "#d-pills", "#d-chain", "#d-plot", "#d-i"]),
         ("alg", q(tab="alg:du", open="du", blk="du:1"), [], ["#main"], [".diagram", ".demo"]),
+        # Task 67: the Candidates card ranking all 15 (the pilot designs' toggle ticked), and a pilot design's tab
+        ("cand_pilots", q(tab="estimator"), ["document.querySelector('#c-rankall').click()"], ["card:Candidates"],
+         ["#c-rankall", "#cand tr[data-k=caps]"]),
+        ("alg_pilot", q(tab=f"alg:{PILOT_TAB}", open=PILOT_TAB, blk=f"{PILOT_TAB}:{PILOT_BLK}"), [], ["#main"],
+         [".diagram", ".demo"]),
     ]
 
 

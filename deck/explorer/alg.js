@@ -80,8 +80,8 @@ Alg.valsScene = function (b, F, live) {
 // a value with its own $...$ is mixed text; a bare one with TeX syntax is a symbol; anything else is plain text
 Alg.valHtml = v => String(v).includes("$") ? Tex.html(String(v)) : /[\\^_]/.test(String(v)) ? Tex.sym(String(v)) : Tex.esc(String(v));
 Alg.keyHtml = Alg.valHtml;
-Alg.legend = function (keys) {
-  const S = App.blocks.symbols;
+Alg.legend = function (keys, a) {
+  const S = Object.assign({}, App.blocks.symbols, (a && a.symbols) || {});   // a tab may redefine a symbol (pilot tabs: k)
   return `<table class="leg">${keys.filter(s => S[s]).map(s => `<tr><td>${Tex.sym(S[s].tex)}</td><td>${Tex.html(S[s].meaning)}</td>
     <td class="muted">${S[s].units === "--" ? "" : Tex.html(S[s].units)}</td></tr>`).join("")}</table>`;
 };
@@ -98,13 +98,13 @@ Alg.draw = function (k) {
   const demo = sec.querySelector(`#a-demo-${k}`);
   const sc = Alg.scene[k], fk = k + "|" + (sc ? `${sc.id}|${sc.cell}|${sc.i}` : "deck"), F = Alg.figs[fk];
   const used = sec.querySelector(`#a-used-${k}`);
-  used.textContent = F && F.used ? ` two sources: ${F.used.pair}; one source: ${F.used.single}` : "";
+  used.textContent = F && F.used ? ` two sources: ${F.used.pair}` + (F.used.single ? `; one source: ${F.used.single}` : "") : "";
   if (j === n) {                                     // pseudocode
     demo.innerHTML = `<h3 style="margin:4px 0 8px">Pseudocode, in the code's order</h3>
       <table class="t"><tr><th class="num">#</th><th>step</th><th>purpose</th><th class="num">block</th><th>code</th></tr>
       ${a.pseudo.map((s, i) => `<tr><td class="num">${i + 1}</td><td>${Tex.html(s.step)}</td><td class="small">${Tex.html(s.purpose)}</td>
-        <td class="num">${s.block ? `<a href="#" data-j="${s.block - 1}">${s.block}</a>` : "—"}</td><td class="mono">${Tex.esc(s.code || "")}</td></tr>`).join("")}</table>
-      <h3 style="margin:12px 0 4px;font-size:13px">Symbols</h3>${Alg.legend(a.pseudo_syms)}`;
+        <td class="num">${Number.isInteger(s.block) && s.block > 0 ? `<a href="#" data-j="${s.block - 1}">${s.block}</a>` : s.block ? Tex.esc(String(s.block).replace("--", "–")) : "—"}</td><td class="mono">${Tex.esc(s.code || "")}</td></tr>`).join("")}</table>
+      <h3 style="margin:12px 0 4px;font-size:13px">Symbols</h3>${Alg.legend(a.pseudo_syms, a)}`;
     for (const l of demo.querySelectorAll("a[data-j]")) l.addEventListener("click", e => { e.preventDefault(); Alg.go(k, +l.dataset.j); });
     return;
   }
@@ -126,6 +126,6 @@ Alg.draw = function (k) {
       ${fig}</div>
     <div><ul class="b"><li><b>Does:</b> ${Tex.html(b.does)}</li><li><b>In → out:</b> ${Tex.html(b.io)}</li>
       ${b.why.map(w => `<li><b>Why:</b> ${Tex.html(w)}</li>`).join("")}</ul>
-      <h3 style="margin:10px 0 4px;font-size:13px">Symbols</h3>${Alg.legend(b.syms)}
+      <h3 style="margin:10px 0 4px;font-size:13px">Symbols</h3>${Alg.legend(b.syms, a)}
       <p class="small muted" style="margin-top:10px">Code: <span class="mono">${Tex.esc(b.code)}</span></p></div></div>`;
 };

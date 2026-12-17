@@ -1,14 +1,15 @@
 """Slide data for the decks' DoA Explorer section (2026-12-10).
 
     python deck/explorer/deck_data.py example          the runner must be up: python deck/gui/open_gui.py
-    python deck/explorer/deck_data.py check <dir>      once, from the checks' records in <dir>
+    python deck/explorer/deck_data.py check <dir> [<dir2>]   once, from the checks' records in <dir> (and <dir2>)
 
 example: MFOCUSS at a larger pair λ against its deployed row, on the bench's first scenes of every pair cell. It runs
 through the explorer's own API, as the page does, so the Estimator tab shows the same run.
 -> data/simulations/results/explorer_example.json
 
 check: the self-test (run now), parity (parity.json), the MATLAB reference check (its compare script, rerun) and the
-gui-check judges' verdicts, summarised. <dir> holds refcheck_agent/ and guicheck/ of the 2026-12-09 checks.
+gui-check judges' verdicts, summarised. <dir> holds refcheck_agent/ and guicheck/ of the 2026-12-09 checks; <dir2> the
+later rounds' J*/verdict.md (JUDGES_MORE: Task 67's guicheck67/).
 -> data/simulations/results/explorer_check.json
 """
 import json, re, subprocess, sys, time, urllib.parse, urllib.request
@@ -21,8 +22,9 @@ POLL_S = 2.0                                  # seconds between status polls of 
 EX_ALG, EX_PARAM, EX_VALUE = "mfocuss", "pair_lambda", 1e-2   # the example's changed parameter (the MATLAB check's)
 VENV_PY = ROOT / ".venv/Scripts/python.exe"
 JUDGES = ("J", "J2", "J5", "J7", "J7b", "J8", "J8b")   # the gui-check verdicts, in round order (J8: Task 65)
+JUDGES_MORE = ("J9", "J9b", "J9c")                # Task 67's rounds (the pilot designs), in <dir2>
 REFCHECKS = ("refcheck_agent", "refcheck7")    # the 12-09 and 12-10 MATLAB checks (one scene x one setup = a run)
-NO_ACTION = ("none", "ok")                    # a judge row with this severity needed no change
+NO_ACTION = ("none", "ok", "n/a")             # a judge row with this severity needed no change
 
 
 def api(name, **q):
@@ -94,11 +96,12 @@ def reference(d):
                 reference="deck/hof_ref_run.m (Hof cArray, MATLAB)")
 
 
-def gui_check(d):
+def gui_check(d, d2=None):
     rounds = []
-    for j in JUDGES:
-        t = (d / "guicheck" / j / "verdict.md").read_text(encoding="utf-8")
-        head = t.splitlines()[0]
+    for j, f in [(j, d / "guicheck" / j / "verdict.md") for j in JUDGES] + \
+                [(j, Path(d2) / j / "verdict.md") for j in (JUDGES_MORE if d2 else ())]:
+        t = f.read_text(encoding="utf-8")
+        head = "\n".join(t.splitlines()[:5])         # the verdict line: the first line, or (J9) a line below it
         rows = [l for l in t.splitlines() if re.match(r"^\| *\d+ *\|", l)]
         sev = [l.rstrip(" |").split("|")[-1].strip() for l in rows]          # the table's last column
         r = dict(judge=j, verdict="PASS" if "PASS" in head else "FAIL", rows=len(rows),
@@ -111,13 +114,13 @@ def gui_check(d):
     return dict(expected=rec("E/expected.json"), shown=rec("R/shown.json"), rounds=rounds)
 
 
-def check(d):
+def check(d, d2=None):
     d = Path(d)
     out = dict(date=time.strftime("%Y-%m-%d"), selftest=selftest(), parity=parity(), reference=reference(d),
-               gui_check=gui_check(d))
+               gui_check=gui_check(d, d2))
     (RES / "explorer_check.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(out, ensure_ascii=False))
 
 
 if __name__ == "__main__":
-    {"example": lambda: example(), "check": lambda: check(sys.argv[2])}[sys.argv[1]]()
+    {"example": lambda: example(), "check": lambda: check(*sys.argv[2:4])}[sys.argv[1]]()

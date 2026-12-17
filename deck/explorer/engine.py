@@ -12,6 +12,11 @@ A run's setup at the deployed setting on the bench's own scenes (scenes 1..400, 
 PRESET: it is read from the bench's stored estimates (eval_150_traces.npz) instead of recomputed. deck/explorer/
 parity.py checks that a recomputed run gives those same estimates, so a preset and a fresh run are the same thing.
 
+Task 67 (2026-12-17): the Swin/Caps pilot's five designs run here too ("pilot" algorithms). Their presets are the
+pilot's own bench run (deck/swincaps_pilot.py bench -> swincaps_pilot_bench.npz: the bench's scenes, scored after dev and
+held-out), and candidates() ranks them two ways: among the bench's 10 deployed rows (pilot rows unranked, as every
+deck), or all 15 together (the Swin/Caps design deck's Comparison 2).
+
 Used by deck/gui/seed_server.py (one process, one GPU context): it calls init() with its run lock and helpers.
 """
 import json, hashlib, inspect, re, threading, time
@@ -31,6 +36,7 @@ OUT = ROOT / "data/simulations/explorer"            # run cache, timing, per-ite
 RUNS = OUT / "runs"
 TIMING = OUT / "timing.json"                       # seconds per scene per algorithm, measured by parity.py
 TRACES = ROOT / "data/simulations/results/eval_150_traces.npz"
+PILOT_BENCH = ROOT / "data/simulations/results/swincaps_pilot_bench.npz"   # the pilot designs' presets (Task 67)
 BENCH_N = E.N                                      # scenes per cell in the stored bench (400)
 DEFAULT_N = 100                                    # scenes per cell of a new run: a usable CI in minutes
 MAX_N = 2000                                       # scenes per cell a run may ask for
@@ -108,9 +114,12 @@ def net_param(name, label, main=False, kind="float", lo=None, hi=None, log=False
 
 
 def _trained(dom, name):
+    """Per algorithm that runs a network: the setting its own checkpoint holds (pilot designs included)."""
     out = {}
-    for key in ("dfm", "lite"):
-        m = E.LEARNED[dom][key]
+    for key, a in ALGOS.items():
+        if not a.get("net"):
+            continue
+        m = NETS[dom][a["net"]]
         v = getattr(m, name) if name != "map_win_deg" else np.rad2deg(m.map_win)
         out[key] = round(float(v.item() if torch.is_tensor(v) else v), DECIMALS)
     return out
@@ -141,15 +150,28 @@ PRIOR_PARAMS = [
     arg_param("w_coh", "prior weight, coherent", E.DU_PRIOR_W_COH, _src_line(EV_FILE, r"^DU_PRIOR_W_COH ="),
               lo=1e-3, hi=1e6, log=True, help="w at ρ = 1 [deg²]"),
     ev_param("DU_ECHO_RULE", "echo rule", help="a stronger prior on DU's own angles when echoes show (off since 11-30)")]
-NET_PARAMS = [
-    dict(name="readout", label="readout", default="map", type="choice", choices=["map", "raw"], main=True,
-         help="map: the likelihood within the network's σ (deployed); raw: the network's own μ",
-         where=_src_line(LITE_FILE, r"self.use_map = True"), apply="readout"),
-    net_param("map_beta_single", "β one source", lo=0.0, hi=1e3, help="likelihood weight, one source"),
-    net_param("map_beta_pair_inc", "β independent pair", lo=0.0, hi=1e3, help="likelihood weight, incoherent pair"),
-    net_param("map_beta_pair_coh", "β coherent pair", lo=0.0, hi=1e3, help="likelihood weight, coherent pair"),
-    net_param("map_kappa", "κ (σ window)", lo=0.0, help="pairs: each source within μ ± κσ (inf: no limit)"),
-    net_param("map_win_deg", "MAP window [deg]", lo=0.5, hi=40.0, help="pairs: half-window of the 2-D MAP search")]
+def net_params(readout="map"):
+    """A network's readout settings (built after ALGOS: the trained values are read from each algorithm's network).
+    readout: the deployed one ("raw" for Swin A, whose network angles go to the ML refine)."""
+    return [
+        dict(name="readout", label="readout", default=readout, type="choice", choices=["map", "raw"], main=True,
+             help="map: the likelihood within the network's σ; raw: the network's own μ",
+             where=_src_line(LITE_FILE, r"self.use_map = True"), apply="readout"),
+        net_param("map_beta_single", "β one source", lo=0.0, hi=1e3, help="likelihood weight, one source"),
+        net_param("map_beta_pair_inc", "β independent pair", lo=0.0, hi=1e3, help="likelihood weight, incoherent pair"),
+        net_param("map_beta_pair_coh", "β coherent pair", lo=0.0, hi=1e3, help="likelihood weight, coherent pair"),
+        net_param("map_kappa", "κ (σ window)", lo=0.0, help="pairs: each source within μ ± κσ (inf: no limit)"),
+        net_param("map_win_deg", "MAP window [deg]", lo=0.5, hi=40.0, help="pairs: half-window of the 2-D MAP search")]
+
+
+# The networks the registry runs, per domain: the deployed two (eval_150.LEARNED) and the pilot designs, built from
+# their checkpoints exactly as deck/swincaps_pilot.py builds them (eval_150.build: strict, eval mode).
+PILOT_NETS = {"swin": ("DoASwin", {}, "doaswin_150MHz_{dom}.pt"),
+              "swin_b": ("DoASwin", {"cov_channels": True}, "doaswincov_150MHz_{dom}.pt"),
+              "swin_c": ("DoASwin", {"cov_channels": True, "cov_token": True}, "doaswintok_150MHz_{dom}.pt"),
+              "caps": ("DoACaps", {}, "doacaps_150MHz_{dom}.pt")}
+NETS = {dom: {"dfm": E.LEARNED[dom]["dfm"], "lite": E.LEARNED[dom]["lite"],
+              **{k: E.build(t, p, w.format(dom=dom)) for k, (t, p, w) in PILOT_NETS.items()}} for dom in E.LEARNED}
 
 # refinement kinds: label, help
 REFINES = {
@@ -214,13 +236,36 @@ ALGOS = {
                 why="a CNN cleans the covariance, then MUSIC reads it"),
     "dfm": dict(name="DoAFormer", row="DoAFormer", raw="DoAFormer (raw)", kind="learned", hof=None,
                 color="#51A0AD", marker="triangle-left", refines=["none", "ml_refine"], refine="none",
-                params=lambda: NET_PARAMS, net="dfm",
+                params=net_params, net="dfm",
                 why="transformer: angles and their σ, then the likelihood within σ (MAP); first in the ranking"),
     "lite": dict(name="DoAFormer-Lite", row="DoAFormer-Lite", raw="DoAFormer-Lite", kind="learned", hof=None,
                  color="#643E0F", marker="pentagon", refines=["none", "ml_refine"], refine="none",
-                 params=lambda: NET_PARAMS, net="lite", chosen=True,
+                 params=net_params, net="lite", chosen=True,
                  why="DoAFormer at 11× fewer weights: the implementation choice"),
+    # ---- the Swin/Caps pilot (Task 67): not deployed. row / raw: its rows in swincaps_pilot_bench.npz (the preset
+    # and the network's own angles); each has its own algorithm tab (blocks.json, deck/explorer/export_blocks.py)
+    "swin": dict(name="DoA-Swin", row="DoA-Swin", raw="DoA-Swin net only", kind="pilot", hof=None, pilot=True,
+                 color="#1F77B4", marker="triangle-right", refines=["none", "ml_refine"], refine="none",
+                 params=net_params, net="swin",
+                 why="shifted windows along the angle axis of three spectra (pilot run 2); MAP readout"),
+    "swin_a": dict(name="DoA-Swin + ML refine (A)", row="DoA-Swin + ML refine", raw="DoA-Swin net only", kind="pilot",
+                   hof=None, pilot=True, color="#5DADE2", marker="triangle-ne", refines=["none", "ml_refine"],
+                   refine="ml_refine", params=lambda: net_params("raw"), net="swin",
+                   why="pilot step A: DoA-Swin's own angles, then MUSIC's count-aware ML refine"),
+    "swin_b": dict(name="DoA-Swin-Cov (B)", row="DoA-Swin-Cov", raw="DoA-Swin-Cov net only", kind="pilot", hof=None,
+                   pilot=True, color="#2CA02C", marker="star", refines=["none", "ml_refine"], refine="none",
+                   params=net_params, net="swin_b",
+                   why="pilot step B: Swin with the covariance as 2N more input rows per bin"),
+    "swin_c": dict(name="DoA-Swin-Tok (C)", row="DoA-Swin-Tok", raw="DoA-Swin-Tok net only", kind="pilot", hof=None,
+                   pilot=True, color="#D35400", marker="bowtie", refines=["none", "ml_refine"], refine="none",
+                   params=net_params, net="swin_c",
+                   why="pilot step C: step B plus one covariance token every window reads"),
+    "caps": dict(name="DoA-Caps", row="DoA-Caps", raw="DoA-Caps net only", kind="pilot", hof=None, pilot=True,
+                 color="#AD1457", marker="hourglass", refines=["none", "ml_refine"], refine="none",
+                 params=net_params, net="caps",
+                 why="Lite's encoder, then capsules with routing by agreement; MAP readout"),
 }
+BENCH_ALGS = [k for k, a in ALGOS.items() if not a.get("pilot")]   # the bench's deployed rows (its own ranking)
 CHOSEN = "lite"
 PARAMS = {k: a["params"]() for k, a in ALGOS.items()}
 REFINE_SPEC = {"ml_refine": REFINE_PARAMS, "two_start": [p for p in REFINE_PARAMS if p["name"] == "drop_edge"],
@@ -327,7 +372,7 @@ def applied(setup, dom):
                 setattr(E, s["name"], vals[s["name"]])
         net = ALGOS[alg].get("net")
         if net:
-            m = E.LEARNED[dom][net]
+            m = NETS[dom][net]
             for s in PARAMS[alg]:
                 v = setup["params"][s["name"]]
                 if s["apply"] != "net" or v is None:
@@ -371,7 +416,7 @@ def raw_estimate(setup, x, M, dom):
         return L["du"](x, M)
     if alg == "ssn":
         return E.md_(L["mus"], x, M)
-    net = L[ALGOS[alg]["net"]]
+    net = NETS[dom][ALGOS[alg]["net"]]
     return E.md_(net, x, M) if setup["params"]["readout"] == "map" else E.md_raw(net, x, M)
 
 
@@ -427,7 +472,7 @@ def score(est, gt, x=None, M=None, crb=None):
 
 
 # ---------------------------------------------------------------- presets: the stored bench
-_TR, _CRB = None, {}
+_TR, _CRB, _PB = None, {}, None
 
 
 def traces():
@@ -435,6 +480,32 @@ def traces():
     if _TR is None:
         _TR = dict(np.load(TRACES))
     return _TR
+
+
+def pilot_bench():
+    """The pilot's bench run (swincaps_pilot_bench.npz), checked once against the bench's traces: the same scenes
+    (truth and SNR, scene by scene) in every cell."""
+    global _PB
+    if _PB is None:
+        pb, tr = dict(np.load(PILOT_BENCH)), traces()
+        for cell in CELLS:
+            gt, az = pb[f"{cell}|gt"], np.sort(tr[_npz(cell, "az")], axis=1)
+            if az.shape[1] < gt.shape[1]:
+                az = np.pad(az, ((0, 0), (0, gt.shape[1] - az.shape[1])), constant_values=np.nan)
+            assert gt.shape == az.shape and np.allclose(gt, az, equal_nan=True, atol=1e-9), f"pilot bench truth differs: {cell}"
+            assert np.allclose(pb[f"{cell}|snr"], tr[_npz(cell, "snr")], atol=1e-9), f"pilot bench SNR differs: {cell}"
+        _PB = pb
+    return _PB
+
+
+def stored_est(alg, cell, raw=False):
+    """An algorithm's stored per-scene estimates on the bench [n, <=2] (NaN-padded): the bench's traces for the
+    deployed rows, the pilot's bench run for the pilot designs. None when no raw row is stored."""
+    a = ALGOS[alg]
+    row = a["raw"] if raw else a["row"]
+    if a.get("pilot"):
+        return pilot_bench().get(f"{cell}|est|{row}")
+    return traces().get(_npz(cell, f"est__{row}"))
 
 
 def _npz(cell, key):
@@ -463,10 +534,9 @@ def cell_crb(cell):
 
 
 def preset_records(setup, cell):
-    tr, a = traces(), ALGOS[setup["alg"]]
+    tr = traces()
     gt, snr = tr[_npz(cell, "az")], tr[_npz(cell, "snr")]
-    est = tr[_npz(cell, f"est__{a['row']}")]
-    raw = tr.get(_npz(cell, f"est__{a['raw']}"))
+    est, raw = stored_est(setup["alg"], cell), stored_est(setup["alg"], cell, raw=True)
     crb = cell_crb(cell)
     recs = []
     for i in range(setup["first"] - 1, setup["first"] - 1 + setup["n"]):
@@ -661,33 +731,12 @@ def compare(a, b):
 _CAND = None
 
 
-def candidates():
-    """Each algorithm's deployed row on the full bench (400 scenes per cell): pair and one-source mean GOSPA with a
-    bootstrap 95 % CI, and cells won / lost against the others by the bench's paired bootstrap."""
-    global _CAND
-    if _CAND is not None:
-        return _CAND
-    cache = OUT / "candidates.json"                # 60,000 scored scenes: kept until the bench's traces change
-    stamp = TRACES.stat().st_mtime
-    if cache.exists():
-        c = json.loads(cache.read_text(encoding="utf-8"))
-        if c.get("traces_mtime") == stamp and set(c["algs"]) == set(ALGOS):
-            _CAND = c["algs"]
-            return _CAND
-    tr = traces()
-    G = {}
-    for cell in CELLS:
-        gt = tr[_npz(cell, "az")]
-        for k, a in ALGOS.items():
-            e = tr[_npz(cell, f"est__{a['row']}")]
-            G[cell, k] = np.array([D.gospa_sets(v[np.isfinite(v)], t) for v, t in zip(e, gt)])
-    pairs = [c for c in CELLS if not c.startswith("single|")]
-    singles = [c for c in CELLS if c.startswith("single|")]
-    won, lost = dict.fromkeys(ALGOS, 0), dict.fromkeys(ALGOS, 0)
+def _won_lost(G, ks):
+    """Cells won and lost by each of ks against every other of ks, by the bench's paired bootstrap per cell."""
+    won, lost = dict.fromkeys(ks, 0), dict.fromkeys(ks, 0)
     for cell in CELLS:
         idx = boot_idx(BENCH_N)
-        r = {k: rms(G[cell, k][idx]) for k in ALGOS}
-        ks = list(ALGOS)
+        r = {k: rms(G[cell, k][idx]) for k in ks}
         for i, a in enumerate(ks):
             for b in ks[i + 1:]:
                 lo, hi = np.percentile(r[a] - r[b], BOOT_CI)
@@ -695,6 +744,34 @@ def candidates():
                     won[a] += 1; lost[b] += 1
                 elif lo > 0:
                     won[b] += 1; lost[a] += 1
+    return won, lost
+
+
+def candidates():
+    """Each algorithm's deployed row on the full bench (400 scenes per cell): pair and one-source mean GOSPA with a
+    bootstrap 95 % CI, and cells won / lost by the bench's paired bootstrap two ways: won / lost among the bench's
+    deployed rows only (pilot designs: None), and won_all / lost_all among all of them, the pilot designs included."""
+    global _CAND
+    if _CAND is not None:
+        return _CAND
+    cache = OUT / "candidates.json"                # 60,000 scored scenes: kept until the bench or the pilot changes
+    stamp = [TRACES.stat().st_mtime, PILOT_BENCH.stat().st_mtime]
+    if cache.exists():
+        c = json.loads(cache.read_text(encoding="utf-8"))
+        if c.get("stamp") == stamp and set(c["algs"]) == set(ALGOS):
+            _CAND = c["algs"]
+            return _CAND
+    tr = traces()
+    G = {}
+    for cell in CELLS:
+        gt = tr[_npz(cell, "az")]
+        for k in ALGOS:
+            e = stored_est(k, cell)
+            G[cell, k] = np.array([D.gospa_sets(v[np.isfinite(v)], t[np.isfinite(t)]) for v, t in zip(e, gt)])
+    pairs = [c for c in CELLS if not c.startswith("single|")]
+    singles = [c for c in CELLS if c.startswith("single|")]
+    won, lost = _won_lost(G, BENCH_ALGS)
+    won_all, lost_all = _won_lost(G, list(ALGOS))
     out = {}
     for k, a in ALGOS.items():
         def mean_ci(cells):
@@ -702,11 +779,11 @@ def candidates():
             bs = np.mean([rms(G[c, k][boot_idx(BENCH_N, BOOT_SEED + 1 + j)]) for j, c in enumerate(cells)], axis=0)
             lo, hi = np.percentile(bs, BOOT_CI)
             return round(float(v), 3), round(float(lo), 3), round(float(hi), 3)
-        out[k] = dict(pair=mean_ci(pairs), single=mean_ci(singles), won=won[k], lost=lost[k],
-                      cells={c: round(float(rms(G[c, k])), 3) for c in CELLS})
+        out[k] = dict(pair=mean_ci(pairs), single=mean_ci(singles), won=won.get(k), lost=lost.get(k),
+                      won_all=won_all[k], lost_all=lost_all[k], cells={c: round(float(rms(G[c, k])), 3) for c in CELLS})
     _CAND = out
     OUT.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(dict(traces_mtime=stamp, algs=out), ensure_ascii=False), encoding="utf-8")
+    cache.write_text(json.dumps(dict(stamp=stamp, algs=out), ensure_ascii=False), encoding="utf-8")
     return out
 
 
@@ -716,6 +793,7 @@ def registry():
     return dict(
         algorithms={k: dict(name=a["name"], kind=a["kind"], color=a["color"], marker=a["marker"], why=a["why"],
                             chosen=bool(a.get("chosen")), refines=a["refines"], refine=a["refine"], row=a["row"],
+                            pilot=bool(a.get("pilot")),
                             params=PARAMS[k], s_per_scene=timing.get(k)) for k, a in ALGOS.items()},
         refines={k: dict(label=v[0], help=v[1], params=REFINE_SPEC[k]) for k, v in REFINES.items()},
         scenarios={s: dict(M=v[0], gap=v[1], rho=v[2], imbalance=v[3]) for s, v in E.SCEN.items()},

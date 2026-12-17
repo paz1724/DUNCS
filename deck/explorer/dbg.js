@@ -195,7 +195,10 @@ Dbg.output = function (div, it) {
   Plotly.react(div, tr, lay, Mc.CFG);
   Dbg.say(o.kind === "spectrum" ? `<ul class="b"><li><b>${Tex.esc(o.label)}</b>: the curve the readout picks peaks from.</li>
       <li>Dashed lines: the truth; grey bands: outside the ±${App.reg.scene.cone_deg}° cone.</li></ul>`
-    : `<ul class="b"><li><b>${Tex.esc(o.label)}</b>: the fit the ${o.mu ? "network's MAP readout" : "joint search"} maximises.</li>
+    : `<ul class="b"><li><b>${Tex.esc(o.label)}</b>: ${!o.mu ? "the fit the joint search maximises"
+        : o.readout !== "raw" ? "the fit the network's MAP readout maximises"
+        : it.refine.kind === "none" ? "for reference only: this setting keeps the network's own picks"
+        : "the fit the refinement climbs, from the network's own picks"}.</li>
       ${o.mu ? `<li>The network proposes μ = ${o.mu.map(v => App.fmt(v, 2) + "°").join(", ")} with σ = ${o.sigma.map(v => App.fmt(v, 2) + "°").join(", ")}.</li>` : ""}</ul>`);
 };
 Dbg.readout = function (div, it) {

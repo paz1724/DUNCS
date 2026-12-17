@@ -1263,6 +1263,35 @@ Status: Done (committed a381398)
   PASS; one verifier PASS (5 of 5 claims)
   - open (pre-existing): pressing "What makes it hard?" before the scene has loaded clears the spinner (dbg.js:98)
 
+## Task 67: Explorer — the Swin/Caps pilot designs as algorithms
+Date: 2026-12-17
+Request: "update the gui with the new algos / Check the gui results with the python wrappers that run the code for
+sanity"; design approved ("Yes, implement with option A and trained figures").
+Status: Done, committed 2026-12-17 (gui-check PASS; decks rebuilt); item 8 open: re-time the pilots
+- `[x]` 1: engine.py: 5 pilot algorithms (swin, swin_a, swin_b, swin_c, caps), their trained weights per domain;
+  stored rows from swincaps_pilot_bench.npz (gt and SNR asserted equal to the traces); "net only" = readout raw
+- `[x]` 2: option A: Candidates "Rank with the pilot designs" — off: won / lost among the 10 bench rows, pilots
+  "unranked"; on: all 15 (= build_swincaps_deck.rank_rows on the GUI's rows, seed 0)
+- `[x]` 3: trained figures: pilot_figs.py draws each pilot tab's blocks with the domain's trained net on a pair scene
+  (default: the deck's example); blocks.json from export_blocks.py (build_swincaps_deck's blk_step_* functions)
+- `[x]` 4: Compare: pilot group last, never in the default ticks; Flow card tags pilot rows
+- `[x]` 5: checks: engine vs pilot estimates max 9e-6°; PARITY PASS (8 algorithms, 20 scenes per cell);
+  rank check PASS (order, won / lost, per-cell GOSPA); swincaps deck rebuilt identical (44 slides: text, notes,
+  picture hashes); self-test PASS (8/8)
+  - timing.json: the bench rows' times restored from the clean run; a parity run under another program's ~99 % CPU
+    load timed everything ~4x slow; the pilot rows show "—" / "(not timed yet)" until a re-time on a quiet machine
+- `[x]` 6: gui-check: E9 550 records, R9 568; J9 PASS on numbers (538 match, 0 real mismatches), 8 findings;
+  fixed: stepper "Output" wording by readout and refinement, Caps MAP "why" (quoted Lite's 0 dB example), pilot
+  figures in each algorithm's colour + legends off the data, a typed tab link opens its tab, one-source fallback
+  line; R9b + J9b PASS; then the toggle's label on its own line ("as every deck" was wrong): R9c + J9c PASS
+  - kept: deployed fresh-scene runs are pairing baselines only (J9 row 4); variant names; marginal colour pairs
+- `[x]` 7: Explorer shots re-taken (+ cand_pilots, alg_pilot), explorer_check.json with rounds 9 and 9b; Swin/Caps
+  deck +2 slides (the pilot designs in the Explorer); the block-tab slide's wording; all decks rebuilt
+- `[ ]` 8: re-time the pilot rows (parity.py EXPLORER_PARITY_ALGS=swin,swin_a,swin_b,swin_c,caps) on a quiet machine
+- `[x]` 9: the Swin/Caps deck's wording (user: "fix the deck wording too"): the readout's settings are tuned on
+  validation (retrain_150.py), not re-tuned on dev scenes (slides 12, 25); export_blocks' GUI override for it dropped
+  (blocks.json: only source2_hash changed); self-test 9/9 PASS
+
 ## In Progress
 
 

@@ -62,7 +62,8 @@ App.M = c => App.reg.scenarios[c.split("|")[0]].M;
 
 // Unicode glyph of each Plotly marker, filled and hollow: the algorithm list shows the plots' shapes, not colour alone
 App.GLYPH = { circle: "●○", x: "✕✕", cross: "✚✚", square: "■□", diamond: "◆◇", "triangle-up": "▲△", hexagon: "⬢⬡",
-              "triangle-down": "▼▽", "triangle-left": "◀◁", pentagon: "⬟⬠" };
+              "triangle-down": "▼▽", "triangle-left": "◀◁", pentagon: "⬟⬠",
+              "triangle-right": "▶▷", "triangle-ne": "◥◹", star: "★☆", bowtie: "⧓⋈", hourglass: "⧗⧖" };   // the pilot designs
 App.glyph = (k, filled = true) => { const g = App.GLYPH[(App.reg.algorithms[k] || {}).marker] || App.GLYPH.circle;
   return `<span class="glyph" style="color:${App.color(k)}">${g[filled ? 0 : 1]}</span>`; };
 
@@ -123,7 +124,8 @@ App.baseRun = function (alg, s, cell) {
 };
 App.defaultSel = function () {
   const C = App.reg.candidates, ch = App.reg.chosen;
-  const rest = Object.keys(C).filter(k => k !== ch).sort((a, b) => C[a].pair[0] - C[b].pair[0]);
+  const rest = Object.keys(C).filter(k => k !== ch && !App.reg.algorithms[k].pilot)   // the deployed ones (Task 67)
+    .sort((a, b) => C[a].pair[0] - C[b].pair[0]);
   return [ch, ...rest].slice(0, App.DEFAULT_SEL_N);
 };
 
@@ -237,6 +239,8 @@ App.readHash = function () {
   s.mode = p.get("mode") === "cdf" ? "cdf" : "seed";
   s.dbg = p.get("dbg"); s.i = p.get("i") ? +p.get("i") : null; s.step = +(p.get("step") || 0);
   App.open = (p.get("open") || "").split(",").filter(k => k && App.blocks.algorithms[k]);
+  const ta = s.tab.startsWith("alg:") && s.tab.slice(4);          // a typed link may name the tab alone
+  if (ta && App.blocks.algorithms[ta] && !App.open.includes(ta)) App.open.push(ta);
   s.blk = Object.fromEntries((p.get("blk") || "").split(",").filter(Boolean).map(t => t.split(":")).map(([k, v]) => [k, Math.max(0, +v - 1)]));
 };
 App.renderTabs = function () {
@@ -297,6 +301,8 @@ App.selftest = async function () {
     for (const b of a.blocks) for (const e of b.eqs) parts.push(Tex.html(e, true));
   }
   for (const y of Object.values(App.blocks.symbols)) parts.push(Tex.sym(y.tex), Tex.html(y.meaning), Tex.html(y.units));
+  for (const a of Object.values(App.blocks.algorithms))              // a tab's own redefinitions (the pilot designs')
+    for (const y of Object.values(a.symbols || {})) parts.push(Tex.sym(y.tex), Tex.html(y.meaning), Tex.html(y.units));
   box.innerHTML = parts.join("<br>");
   const errs = document.querySelectorAll(".katex-error").length;
   document.title = `SELFTEST katex_errors=${errs} strings=${parts.length} tabs=${document.querySelectorAll("section.tab").length}`;

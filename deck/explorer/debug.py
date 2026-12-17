@@ -123,10 +123,11 @@ def item(jid, cell, i):
             spec = spectrum(st, x, M, dom)
             net = X.ALGOS[st["alg"]].get("net")
             if net:                                     # the network's own mu and sigma, and the curve MAP reads
-                m = E.LEARNED[dom][net]
+                m = X.NETS[dom][net]
                 mu = E.md_raw(m, x, M)
                 sig = np.rad2deg(m.last_sigma[0].detach().cpu().numpy()).ravel()
                 spec["mu"], spec["sigma"] = _r(mu), _r(sig)
+                spec["readout"] = st["params"]["readout"]     # map: MAP maximises this fit; raw: the picks skip it
             est = np.atleast_1d(np.asarray(X.refine(st, x, raw, M, dom), float))
             ref = refine_trace(st, x, raw, M, dom)
     sc = X.score(est, gt, x, M)
@@ -161,6 +162,8 @@ def block_figs(alg, cell=None, i=None, jid=None):
     """The deck's block figures of `alg` on scene i of a cell (default: the deck's own example scenes), under run
     jid's setup if given (else the deployed one). Returns {figure name: {url, vals}} and which scenes were used."""
     AF = _af()
+    if X.ALGOS.get(alg, {}).get("pilot"):
+        return pilot_block_figs(alg, cell, i, jid)
     if alg not in FIG_FUNCS:
         raise ValueError(f"no block figures for {alg!r}")
     st = X.load(jid).setup if jid else X.normalize(dict(alg=alg if alg in X.ALGOS else "music"))
@@ -210,6 +213,46 @@ def block_figs(alg, cell=None, i=None, jid=None):
     # scene) shows the deck's figure, on the deck's example scene: deck_url, and the page says so.
     figs = {n: dict(url=f"/x/fig/{key}/{n}.png", vals=m["vals"].get(n, {}), present=(folder / f"{n}.png").exists(),
                     deck_url=f"/x/deckfig/{n}.png", deck_vals=deck_vals.get(n, {})) for n in names}
+    return dict(alg=alg, cell=cell, i=i, used=m["used"], figs=figs)
+
+
+PILOT_CODE = (X.ROOT / "deck/explorer/pilot_figs.py", X.ROOT / "deck/swincaps_data.py")   # a change redraws
+
+
+def pilot_block_figs(alg, cell=None, i=None, jid=None):
+    """A pilot design's tab (Task 67): every block figure drawn live with the TRAINED network of the scene's domain
+    (deck/explorer/pilot_figs.py), on a pair scene: the chosen one, else the algorithm deck's example pair (also when a
+    one-source scene is chosen: these figures need two sources)."""
+    import deck.explorer.pilot_figs as PF
+    AF = _af()
+    _, i_p = AF.pick_scenes()
+    st = X.load(jid).setup if jid else X.normalize(dict(alg=alg))
+    asked = None if cell is None else f"{cell} scene {i}"
+    if cell is None or E.SCEN[cell.split("|")[0]][0] != 2:
+        cell, i, st = f"multipath15|{AF.COL}", i_p + 1, X.normalize(dict(alg=alg))
+    dom = X.COLS[cell.split("|")[1]][1]
+    gt, x, snr, parts = scene_of(st, cell, i)
+    stamp = [f.stat().st_mtime_ns for f in PILOT_CODE]
+    key = hashlib.sha1(json.dumps([alg, cell, i, X.run_id(st) if jid else "deployed", stamp]).encode()).hexdigest()[:12]
+    folder = FIGS / key
+    names = [b["fig"] for b in json.loads((X.ROOT / "deck/explorer/blocks.json").read_text(encoding="utf-8"))
+             ["algorithms"][alg]["blocks"] if b.get("fig")]
+    used = dict(pair=f"{cell} scene {i}" + (" (the deck's example)" if asked is None else "")
+                + (f" (the deck's example: {asked} has one source, and these figures need two)"
+                   if asked and asked != f"{cell} scene {i}" else ""))
+    meta = folder / "vals.json"
+    if not meta.exists():
+        folder.mkdir(parents=True, exist_ok=True)
+        with X.LOCK:
+            with X.applied(st, dom):
+                import matplotlib.pyplot as plt
+                with plt.rc_context({"text.usetex": False}):
+                    vals = PF.draw(alg, names, dict(gt=gt, x=x, snr=snr, dom=dom, cell=cell, i=i, setup=st,
+                                                    parts=parts), folder)
+        meta.write_text(json.dumps(X.clean(dict(vals=vals, used=used)), ensure_ascii=False), encoding="utf-8")
+    m = json.loads(meta.read_text(encoding="utf-8"))
+    figs = {n: dict(url=f"/x/fig/{key}/{n}.png", vals=m["vals"].get(n, {}), present=(folder / f"{n}.png").exists(),
+                    deck_url=None, deck_vals={}) for n in names}
     return dict(alg=alg, cell=cell, i=i, used=m["used"], figs=figs)
 
 

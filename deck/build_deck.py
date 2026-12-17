@@ -9350,10 +9350,10 @@ def add_explorer_alg_slide():
     w, h = _x_shot(sl, "alg", 0.4, 1.2, h=6.0, marks=[".diagram", ".demo"])
     x = 0.4 + w + 0.4
     bullets(sl, x, 1.2, SLIDE_W - 0.4 - x, 5.9, [
-        f"{len(algs)} block diagrams, {nb} blocks: the algorithm deck's own.",
+        f"{len(algs)} block diagrams, {nb} blocks: the algorithm deck's and the Swin/Caps design deck's.",
         "① The block diagram: click any block.",
         "② Its demo: equations, a symbol legend with this scene's values, and the block's figure.",
-        "Figures are drawn live on the chosen scene, by the deck's own figure code.",
+        "Figures are drawn live on the chosen scene: the deck's figure code, or the trained pilot network.",
         "Back and Next walk the blocks; the last step is the pseudocode.",
         f"Shown: {du['name']}, block 1, {du['blocks'][0]['title']}.",
     ], size=14)

@@ -1,11 +1,14 @@
 """Parity of the DoA Explorer's runs with the bench, and each algorithm's time per scene (Task 63, 2026-12-09).
 
     python deck/explorer/parity.py            (env EXPLORER_PARITY_N: scenes per cell, default 20;
-                                               EXPLORER_PARITY_SENS_ONLY=1: rerun part 2, keep part 1 and timing)
+                                               EXPLORER_PARITY_SENS_ONLY=1: rerun part 2, keep part 1 and timing;
+                                               EXPLORER_PARITY_ALGS=a,b: part 1 for these algorithms only, the
+                                               others' rows and times kept from the last parity.json, timing.json)
 
 1. Every algorithm at its deployed setting, RECOMPUTED (not read as a preset) on the first scenes of all 15 cells,
    must give the bench's stored estimates (eval_150_traces.npz) to MATCH_TOL_DEG: so a preset and a fresh run are the
-   same thing, and the explorer runs the bench's own code path.
+   same thing, and the explorer runs the bench's own code path. The pilot designs (Task 67) against the pilot's own
+   bench run (swincaps_pilot_bench.npz, computed on the CPU; the runner uses the GPU).
 2. A changed parameter must change some estimates (the setting reaches the code), and afterwards the bench's state
    (HofDOA instances, module constants, network buffers) must be exactly as before (it is restored).
 3. Writes data/simulations/explorer/timing.json (seconds per scene per algorithm) and parity.json.
@@ -22,6 +25,7 @@ E = X.E
 
 K = int(os.environ.get("EXPLORER_PARITY_N", "20"))
 SENS_ONLY = os.environ.get("EXPLORER_PARITY_SENS_ONLY") == "1"
+ONLY = [a for a in os.environ.get("EXPLORER_PARITY_ALGS", "").split(",") if a]
 MATCH_TOL_DEG = 2e-3                      # as seed_server --verify: float noise passes, a one-step move does not
 SENS_CELL = "multipath15|Synth→Synth"
 SENS_N = 20
@@ -38,6 +42,11 @@ SENSITIVITY = [                           # (alg, params, refine, refine_params)
     ("ssn", {}, "none", None),
     ("dfm", {"readout": "raw"}, None, None),
     ("lite", {"map_beta_pair_inc": 0.0, "map_beta_pair_coh": 0.0}, None, None),
+    ("swin", {"readout": "raw"}, None, None),                      # the pilot designs (Task 67)
+    ("swin_a", {}, "none", None),
+    ("swin_b", {"map_beta_pair_inc": 0.0, "map_beta_pair_coh": 0.0}, None, None),
+    ("swin_c", {"readout": "raw"}, None, None),
+    ("caps", {"readout": "raw"}, None, None),
 ]
 
 
@@ -45,10 +54,11 @@ def state():
     """What a run may change and must restore: HofDOA objects, module constants, network buffers."""
     names = [s["name"] for specs in list(X.PARAMS.values()) + list(X.REFINE_SPEC.values()) for s in specs
              if s["apply"] == "global"]
-    nets = {f"{d}.{k}.{b}": float(getattr(E.LEARNED[d][k], b).item())
-            for d in E.LEARNED for k in ("dfm", "lite")
+    nets = {f"{d}.{k}.{b}": float(getattr(X.NETS[d][k], b).item())
+            for d in X.NETS for k in X.NETS[d]
             for b in ("map_beta_single", "map_beta_pair_inc", "map_beta_pair_coh", "map_kappa")}
-    nets.update({f"{d}.{k}.map_win": E.LEARNED[d][k].map_win for d in E.LEARNED for k in ("dfm", "lite")})
+    nets.update({f"{d}.{k}.map_win": X.NETS[d][k].map_win for d in X.NETS for k in X.NETS[d]})
+    nets.update({f"{d}.{k}.use_map": X.NETS[d][k].use_map for d in X.NETS for k in X.NETS[d]})
     return dict(hof={k: id(v) for k, v in E.HOF.items()}, glob={n: getattr(E, n) for n in names}, nets=nets)
 
 
@@ -69,12 +79,18 @@ def main():
         report.update({k: last[k] for k in ("n_per_cell", "tol_deg", "algorithms")})
         timing = json.loads(X.TIMING.read_text(encoding="utf-8"))
         bad = sum(a["mismatches"] for a in report["algorithms"].values())
-    for alg, a in ({} if SENS_ONLY else X.ALGOS).items():
+    elif ONLY:                            # part 1 for ONLY; the other algorithms' rows as the last full run left them
+        last = json.loads((X.OUT / "parity.json").read_text(encoding="utf-8"))
+        assert last["n_per_cell"] == K, f"the kept rows used {last['n_per_cell']} scenes per cell, not {K}"
+        report["algorithms"] = {k: v for k, v in last["algorithms"].items() if k not in ONLY}
+        timing = {k: v for k, v in json.loads(X.TIMING.read_text(encoding="utf-8")).items() if k not in ONLY}
+        bad = sum(a["mismatches"] for a in report["algorithms"].values())
+    for alg, a in ({} if SENS_ONLY else {k: v for k, v in X.ALGOS.items() if not ONLY or k in ONLY}).items():
         t0 = time.time()
         j = run(dict(alg=alg, cells=X.CELLS, first=1, n=K))
         worst, n_bad, ts, tw = 0.0, 0, {"pair": [], "single": []}, {"pair": [], "single": []}
         for cell, recs in j.records.items():
-            stored = tr[X._npz(cell, f"est__{a['row']}")]
+            stored = X.stored_est(alg, cell)
             for r in recs:
                 s = np.sort(stored[r["i"] - 1][np.isfinite(stored[r["i"] - 1])])
                 e = np.asarray(r["est"], float)
@@ -100,6 +116,8 @@ def main():
     base = {}
     sens = []
     for alg, p, rf, rp in SENSITIVITY:
+        if ONLY and alg not in ONLY:
+            continue
         if alg not in base:
             base[alg] = run(dict(alg=alg, cells=[SENS_CELL], first=1, n=SENS_N)).records[SENS_CELL]
         ref = (base[alg] if not p else
