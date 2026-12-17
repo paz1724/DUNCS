@@ -1292,6 +1292,24 @@ Status: Done, committed 2026-12-17 (gui-check PASS; decks rebuilt); item 8 open:
   validation (retrain_150.py), not re-tuned on dev scenes (slides 12, 25); export_blocks' GUI override for it dropped
   (blocks.json: only source2_hash changed); self-test 9/9 PASS
 
+## Task 68: Progress presentation, one batch per major progress
+Date: 2026-12-17
+Request: "summarize in a progress presentation the bottom line, the considerations that led you to the bottom line,
+performance comparison tables and the date of today. And from now on each major progress you will wrap up in a batch
+of slides in this presentation. Make it easy and clear to follow"; design approved ("Yes, implement the progress deck
+as designed").
+Status: Done, committed 2026-12-17 with the frozen batch file (verifier: 10 of 10 claims confirmed)
+- `[x]` 1: deck/build_progress_deck.py -> G:/My Drive/DOA_AI/DOA_AI_Progress.pptx: title, how to read, bottom line now,
+  then each batch (divider, bottom line unless newest, considerations, tables, open items)
+- `[x]` 2: batch 1 (17 Dec 2026, "Where we stand"): how we compare; what moved the numbers; Lite over DoAFormer; why
+  the pilots stop; Table 1 ranking, Table 2 GOSPA per cell, Table 3 the pilots on the bench; open items
+- `[x]` 3: numbers frozen once in data/simulations/results/progress/2026-12-17.json (from build_impl_deck and
+  build_swincaps_deck); the slides read only that file
+- `[x]` 4: rendered all 12 slides and looked; one-source card reworded (the rows tie at 1.15-1.16 deg, the bound
+  0.87 deg); Table 2 notes why trained rows can go below the bound
+- `[x]` 5: independent verifier (self-verify): 10 of 10 claims CONFIRMED (numbers re-derived from the bench and
+  pilot files; Tables 1-2 equal the impl deck's, slide 8 the Swin/Caps verdict slide); fixed its two cosmetic notes
+
 ## In Progress
 
 

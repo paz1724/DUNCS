@@ -1,0 +1,696 @@
+{
+ "date": "2026-12-17",
+ "commit": "e575a9d",
+ "setup": {
+  "n_el": 5,
+  "t_snap": 8,
+  "n_scenes": 400,
+  "scen": [
+   "one source",
+   "reuse ≥15°",
+   "reuse ≥25°",
+   "multipath ≥15°",
+   "multipath ≥25°"
+  ],
+  "cols": [
+   "Synth→Synth",
+   "Synth→Sim",
+   "Sim→Sim"
+  ],
+  "col_txt": [
+   "trained on synthetic scenes, tested on synthetic scenes",
+   "trained on synthetic scenes, tested on DataSim scenes",
+   "trained on DataSim scenes, tested on DataSim scenes"
+  ],
+  "gaps": [
+   15.0,
+   25.0
+  ],
+  "boot": 2000,
+  "ci": [
+   2.5,
+   97.5
+  ],
+  "seeds": 21,
+  "gospa_c": 10.0,
+  "top3_stable": true
+ },
+ "rank": [
+  {
+   "name": "DoAFormer",
+   "kind": "network + likelihood",
+   "won": 102,
+   "lost": 0,
+   "lo": 1,
+   "hi": 1,
+   "pair": 3.1341666666666668,
+   "single": 1.1533333333333333,
+   "weights": 451876,
+   "chosen": false,
+   "baseline": false
+  },
+  {
+   "name": "DoAFormer-Lite",
+   "kind": "network + likelihood",
+   "won": 99,
+   "lost": 3,
+   "lo": 2,
+   "hi": 2,
+   "pair": 3.1958333333333333,
+   "single": 1.1533333333333333,
+   "weights": 39492,
+   "chosen": true,
+   "baseline": false
+  },
+  {
+   "name": "DU-MFOCUSS + prior refine",
+   "kind": "unfolded MFOCUSS",
+   "won": 67,
+   "lost": 24,
+   "lo": 3,
+   "hi": 3,
+   "pair": 4.0825000000000005,
+   "single": 1.1500000000000001,
+   "weights": 24,
+   "chosen": false,
+   "baseline": false
+  },
+  {
+   "name": "SubspaceNet + ML refine",
+   "kind": "network + MUSIC + ML refine",
+   "won": 47,
+   "lost": 31,
+   "lo": 4,
+   "hi": 4,
+   "pair": 4.215833333333332,
+   "single": 1.1600000000000001,
+   "weights": 43493,
+   "chosen": false,
+   "baseline": false
+  },
+  {
+   "name": "MFOCUSS + ML refine",
+   "kind": "classical",
+   "won": 38,
+   "lost": 38,
+   "lo": 5,
+   "hi": 5,
+   "pair": 4.3500000000000005,
+   "single": 1.1500000000000001,
+   "weights": null,
+   "chosen": false,
+   "baseline": false
+  },
+  {
+   "name": "ML-2D (joint)",
+   "kind": "classical, joint",
+   "won": 29,
+   "lost": 38,
+   "lo": 6,
+   "hi": 7,
+   "pair": 4.390000000000001,
+   "single": 1.1533333333333333,
+   "weights": null,
+   "chosen": false,
+   "baseline": false
+  },
+  {
+   "name": "IAA + ML refine",
+   "kind": "classical",
+   "won": 28,
+   "lost": 40,
+   "lo": 6,
+   "hi": 7,
+   "pair": 4.401666666666666,
+   "single": 1.1500000000000001,
+   "weights": null,
+   "chosen": false,
+   "baseline": false
+  },
+  {
+   "name": "MUSIC + ML refine",
+   "kind": "classical",
+   "won": 27,
+   "lost": 47,
+   "lo": 8,
+   "hi": 8,
+   "pair": 4.411666666666666,
+   "single": 1.1533333333333333,
+   "weights": null,
+   "chosen": false,
+   "baseline": false
+  },
+  {
+   "name": "ML (beamscan)",
+   "kind": "classical",
+   "won": 3,
+   "lost": 108,
+   "lo": 9,
+   "hi": 9,
+   "pair": 11.484166666666665,
+   "single": 1.1533333333333333,
+   "weights": null,
+   "chosen": false,
+   "baseline": false
+  },
+  {
+   "name": "MFOCUSS (Hof raw)",
+   "kind": "classical, the baseline",
+   "won": 12,
+   "lost": 123,
+   "lo": 10,
+   "hi": 10,
+   "pair": 6.837500000000001,
+   "single": 1.4799999999999998,
+   "weights": null,
+   "chosen": false,
+   "baseline": true
+  }
+ ],
+ "n_cmp": 135,
+ "lite": {
+  "name": "DoAFormer-Lite",
+  "weights": 39492,
+  "kb": 157.968,
+  "ms_pair": 2.829,
+  "ms_single": 1.872,
+  "pair": 3.1958333333333333,
+  "single": 1.1533333333333333
+ },
+ "dfm": {
+  "name": "DoAFormer",
+  "weights": 451876,
+  "kb": 1807.504,
+  "ms_pair": 3.351,
+  "ms_single": 2.292,
+  "pair": 3.1341666666666668,
+  "single": 1.1533333333333333,
+  "won": 102,
+  "lost": 0
+ },
+ "lite_vs_dfm": {
+  "beats": 0,
+  "ties": 12,
+  "trails": 3
+ },
+ "cost_note": {
+  "device": "CPU, 1 thread(s)",
+  "column": "Synth→Synth"
+ },
+ "best_classical": {
+  "name": "MFOCUSS + ML refine",
+  "pair": 4.3500000000000005,
+  "single": 1.1500000000000001
+ },
+ "single_bound": 0.8666666666666667,
+ "cells": {
+  "algs": [
+   "DoAFormer-Lite",
+   "DoAFormer",
+   "DU-MFOCUSS + prior refine",
+   "MFOCUSS + ML refine",
+   "MFOCUSS (Hof raw)",
+   "ML (beamscan)",
+   "ML-2D (joint)"
+  ],
+  "chosen": "DoAFormer-Lite",
+  "rows": [
+   [
+    "one source",
+    "Synth→Synth",
+    [
+     0.81,
+     0.81,
+     0.81,
+     0.81,
+     1.22,
+     0.81,
+     0.81
+    ],
+    0.8
+   ],
+   [
+    "one source",
+    "Synth→Sim",
+    [
+     1.37,
+     1.37,
+     1.36,
+     1.36,
+     1.68,
+     1.37,
+     1.37
+    ],
+    0.91
+   ],
+   [
+    "one source",
+    "Sim→Sim",
+    [
+     1.28,
+     1.28,
+     1.28,
+     1.28,
+     1.54,
+     1.28,
+     1.28
+    ],
+    0.89
+   ],
+   [
+    "reuse ≥15°",
+    "Synth→Synth",
+    [
+     2.78,
+     2.73,
+     3.36,
+     3.65,
+     6.06,
+     10.83,
+     3.45
+    ],
+    3.5638181771801998
+   ],
+   [
+    "reuse ≥15°",
+    "Synth→Sim",
+    [
+     3.63,
+     3.51,
+     4.59,
+     4.7,
+     6.6,
+     10.91,
+     4.75
+    ],
+    4.285067093990478
+   ],
+   [
+    "reuse ≥15°",
+    "Sim→Sim",
+    [
+     3.65,
+     3.79,
+     4.82,
+     5.07,
+     6.74,
+     10.76,
+     5.19
+    ],
+    4.1012193308819755
+   ],
+   [
+    "reuse ≥25°",
+    "Synth→Synth",
+    [
+     2.74,
+     2.52,
+     3.22,
+     3.36,
+     5.59,
+     10.83,
+     3.3
+    ],
+    3.12541197284454
+   ],
+   [
+    "reuse ≥25°",
+    "Synth→Sim",
+    [
+     3.32,
+     3.31,
+     3.75,
+     3.8,
+     6.07,
+     10.77,
+     3.77
+    ],
+    3.1819805153394642
+   ],
+   [
+    "reuse ≥25°",
+    "Sim→Sim",
+    [
+     3.15,
+     3.14,
+     3.7,
+     3.85,
+     6.04,
+     10.75,
+     3.82
+    ],
+    3.0122748878546926
+   ],
+   [
+    "multipath ≥15°",
+    "Synth→Synth",
+    [
+     2.76,
+     2.57,
+     3.81,
+     4.43,
+     7.71,
+     12.09,
+     4.55
+    ],
+    4.61033621333629
+   ],
+   [
+    "multipath ≥15°",
+    "Synth→Sim",
+    [
+     3.66,
+     3.61,
+     5.01,
+     5.28,
+     7.67,
+     11.91,
+     5.39
+    ],
+    4.355777772109133
+   ],
+   [
+    "multipath ≥15°",
+    "Sim→Sim",
+    [
+     3.7,
+     3.73,
+     4.96,
+     5.43,
+     7.61,
+     11.99,
+     5.59
+    ],
+    4.4264884502277875
+   ],
+   [
+    "multipath ≥25°",
+    "Synth→Synth",
+    [
+     2.44,
+     2.35,
+     3.2,
+     3.52,
+     7.09,
+     12.36,
+     3.68
+    ],
+    3.521391770309007
+   ],
+   [
+    "multipath ≥25°",
+    "Synth→Sim",
+    [
+     3.35,
+     3.13,
+     4.23,
+     4.54,
+     7.4,
+     12.3,
+     4.53
+    ],
+    3.6769552621700474
+   ],
+   [
+    "multipath ≥25°",
+    "Sim→Sim",
+    [
+     3.17,
+     3.22,
+     4.34,
+     4.57,
+     7.47,
+     12.31,
+     4.66
+    ],
+    3.691097397793778
+   ]
+  ],
+  "mean_pair": [
+   3.1958333333333333,
+   3.1341666666666668,
+   4.0825000000000005,
+   4.3500000000000005,
+   6.837500000000001,
+   11.484166666666665,
+   4.390000000000001
+  ],
+  "mean_pair_bound": 3.795984903669783,
+  "mean_single": [
+   1.1533333333333333,
+   1.1533333333333333,
+   1.1500000000000001,
+   1.1500000000000001,
+   1.4799999999999998,
+   1.1533333333333333,
+   1.1533333333333333
+  ],
+  "mean_single_bound": 0.8666666666666667
+ },
+ "pilots": {
+  "mem_cap": 2.0,
+  "n_pair_cells": 12,
+  "designs": [
+   {
+    "short": "Swin",
+    "name": "DoA-Swin",
+    "dev": {
+     "beats": 0,
+     "ties": 0,
+     "trails": 12
+    },
+    "held": {
+     "beats": 0,
+     "ties": 0,
+     "trails": 12
+    },
+    "bench": {
+     "beats": 0,
+     "ties": 0,
+     "trails": 12
+    },
+    "mem": 1.4304922515952598,
+    "go": false,
+    "weights": 56493,
+    "pair_dev": 4.618333333333332
+   },
+   {
+    "short": "Swin A",
+    "name": "DoA-Swin + ML refine",
+    "dev": {
+     "beats": 0,
+     "ties": 0,
+     "trails": 12
+    },
+    "held": {
+     "beats": 0,
+     "ties": 0,
+     "trails": 12
+    },
+    "bench": {
+     "beats": 0,
+     "ties": 0,
+     "trails": 12
+    },
+    "mem": 1.4304922515952598,
+    "go": false,
+    "weights": 56493,
+    "pair_dev": 4.216
+   },
+   {
+    "short": "Swin B",
+    "name": "DoA-Swin-Cov",
+    "dev": {
+     "beats": 0,
+     "ties": 1,
+     "trails": 11
+    },
+    "held": {
+     "beats": 0,
+     "ties": 0,
+     "trails": 12
+    },
+    "bench": {
+     "beats": 0,
+     "ties": 1,
+     "trails": 11
+    },
+    "mem": 1.4385951585131165,
+    "go": false,
+    "weights": 56813,
+    "pair_dev": 3.738583333333333
+   },
+   {
+    "short": "Swin C",
+    "name": "DoA-Swin-Tok",
+    "dev": {
+     "beats": 0,
+     "ties": 4,
+     "trails": 8
+    },
+    "held": {
+     "beats": 0,
+     "ties": 3,
+     "trails": 9
+    },
+    "bench": {
+     "beats": 0,
+     "ties": 3,
+     "trails": 9
+    },
+    "mem": 1.4629038792666869,
+    "go": false,
+    "weights": 57773,
+    "pair_dev": 3.4473333333333334
+   },
+   {
+    "short": "Caps",
+    "name": "DoA-Caps",
+    "dev": {
+     "beats": 1,
+     "ties": 9,
+     "trails": 2
+    },
+    "held": {
+     "beats": 0,
+     "ties": 7,
+     "trails": 5
+    },
+    "bench": {
+     "beats": 1,
+     "ties": 9,
+     "trails": 2
+    },
+    "mem": 1.0390965258786589,
+    "go": false,
+    "weights": 41036,
+    "pair_dev": 3.2245833333333334
+   }
+  ],
+  "lite_pair_dev": 3.150083333333333,
+  "bench": {
+   "cols": [
+    "DoAFormer-Lite",
+    "DoAFormer",
+    "Swin",
+    "Swin A",
+    "Swin B",
+    "Swin C",
+    "Caps"
+   ],
+   "scen": [
+    "one source",
+    "reuse ≥15°",
+    "reuse ≥25°",
+    "multipath ≥15°",
+    "multipath ≥25°"
+   ],
+   "vals": [
+    [
+     1.1533333333333333,
+     1.1533333333333333,
+     1.1500884879274282,
+     1.1499934707392605,
+     1.1498215772877394,
+     1.1502771630318886,
+     1.150600426340704
+    ],
+    [
+     3.3533333333333335,
+     3.3433333333333337,
+     4.4458662824330775,
+     4.416248361580585,
+     4.0982275924403275,
+     3.729317161792887,
+     3.554907966216827
+    ],
+    [
+     3.0700000000000003,
+     2.99,
+     3.7382791227153525,
+     3.654256670010868,
+     3.563865101742667,
+     3.3573158845598265,
+     3.0996701573999914
+    ],
+    [
+     3.3733333333333335,
+     3.3033333333333332,
+     5.685823037559568,
+     5.044499391191995,
+     4.080743931647084,
+     3.656999106849701,
+     3.444362591486904
+    ],
+    [
+     2.986666666666667,
+     2.9000000000000004,
+     5.0652364178098885,
+     4.17062718189739,
+     3.4677990003840695,
+     3.237937397337472,
+     2.912668999920669
+    ]
+   ],
+   "pair": [
+    3.1958333333333333,
+    3.1341666666666668,
+    4.733801215129471,
+    4.321407901170209,
+    3.8026589065535377,
+    3.4953923876349715,
+    3.2529024287560984
+   ]
+  }
+ },
+ "explorer": {
+  "n_algs": 15,
+  "parity": "PASS",
+  "parity_algs": 15,
+  "selftest": "9 of 9",
+  "selftest_ok": true,
+  "reference": "MATCH",
+  "rounds": [
+   [
+    "J",
+    "PASS"
+   ],
+   [
+    "J2",
+    "PASS"
+   ],
+   [
+    "J5",
+    "PASS"
+   ],
+   [
+    "J7",
+    "FAIL"
+   ],
+   [
+    "J7b",
+    "PASS"
+   ],
+   [
+    "J8",
+    "PASS"
+   ],
+   [
+    "J8b",
+    "PASS"
+   ],
+   [
+    "J9",
+    "PASS"
+   ],
+   [
+    "J9b",
+    "PASS"
+   ],
+   [
+    "J9c",
+    "PASS"
+   ]
+  ]
+ }
+}
