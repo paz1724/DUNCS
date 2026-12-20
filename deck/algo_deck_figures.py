@@ -52,6 +52,8 @@ VALS = {}                                          # figure name -> legend value
 LEG_ABOVE = dict(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2, frameon=False)
 END_LABEL_PAD = 1.25                               # a line-end label sits this factor above/below its line (log)
 END_LABEL_X = 0.98                                 # ... and this far along the layer axis
+DU_ONE_LAM0 = 0.01                                 # du_2 draws one source's schedule at this lambda^0: the
+                                                  # Lambda stage's usual pick (train_du_hof.WARM_ANCHOR)
 LOG_HEADROOM = 3.0                                 # y spans whole decades at least this factor past the values
 
 
@@ -618,18 +620,26 @@ def figs_du(P):
     axs[1].set_xlabel(r"layer $k$"); axs[1].set_ylabel(r"$\lambda^0_k,\ p^0_k$ (log)")
     axs[1].set_title(r"MFOCUSS's own schedule (pair)")
     save(fig, "du_1", {r"\lambda^0": f"{lam0[0]:g}", r"p^0": f"{p0[0]:g}", "SNR": f"{snr:.1f} dB"})
+    # DU's schedule: MFOCUSS's own (lambda, p) shifted in log-odds, so both stay inside (0, 1) (bound dotted at 1)
     fig, axs = plt.subplots(1, 2, figsize=(FIG_W, FIG_H), sharex=True)
+    base = {2: (lam0, p0), 1: H.schedules(DU_ONE_LAM0)}            # one source: the Lambda stage's usual pick
+    out = {}
     for j, M in enumerate((2, 1)):
-        fl, fp = du.factors(M)
-        k = np.arange(1, len(fl) + 1)
-        axs[0].semilogy(k, fl, "-" + MK[j], ms=5, markevery=5, color=PAL[j], label=("pair" if M == 2 else "one source"))
-        axs[1].semilogy(k, fp, "-" + MK[j], ms=5, markevery=5, color=PAL[j], label=("pair" if M == 2 else "one source"))
-    axs[0].set_title(r"$f^\lambda_k$"); axs[1].set_title(r"$f^p_k$")
+        d_lam, d_p = du.shifts(M)
+        out[M] = (du.bounded(base[M][0], d_lam), du.bounded(base[M][1], d_p))
+        lab = "pair" if M == 2 else rf"one source ($\lambda^0={DU_ONE_LAM0:g}$)"
+        k = np.arange(1, len(d_lam) + 1)
+        for a, v, v0 in ((axs[0], out[M][0], base[M][0]), (axs[1], out[M][1], base[M][1])):
+            a.semilogy(k, v, "-" + MK[j], ms=5, markevery=5, color=PAL[j], label=lab)
+            a.semilogy(k, v0, ":", lw=1.2, color=PAL[j])
+    axs[0].set_title(r"$\lambda_k$ (dotted colour: $\lambda^0_k$)"); axs[1].set_title(r"$p_k$ (dotted colour: $p^0_k$)")
     for a in axs:
-        a.set_xlabel(r"layer $k$"); a.axhline(1, color=INK, lw=0.8, ls=":"); a.legend()
-    fl2, fp2 = du.factors(2)
-    save(fig, "du_2", {r"f^\lambda_k\ (pair)": f"{fl2.min():.2g} .. {fl2.max():.2g}",
-                       r"f^p_k\ (pair)": f"{fp2.min():.2g} .. {fp2.max():.2g}", "basis": "6 cosines, K = 50"})
+        a.set_xlabel(r"layer $k$"); a.axhline(1, color=INK, lw=1.0, ls=":"); a.legend(loc="lower left")
+        a.text(0.98, 0.97, r"bound 1", transform=a.transAxes, ha="right", va="top", color=INK)
+    lam2, p2 = out[2]
+    save(fig, "du_2", {r"\lambda_k\ (pair)": f"{lam2.min():.2g} .. {lam2.max():.3g}",
+                       r"p_k\ (pair)": f"{p2.min():.2g} .. {p2.max():.3g}", r"\Delta_{\max}": f"{du.s_max:g}",
+                       "basis": f"{du.n_basis} cosines, K = {du.K}"})
     lam, p = du.schedules(x, 2)
     mf_final = E.HOF["mfocuss"].mfocuss(x, 2); mf_spec = E.HOF["mfocuss"].last_spectrum
     raw, final = mf_layers_fig(H, x, gt, lam, p, "du_3", ref=mf_spec)

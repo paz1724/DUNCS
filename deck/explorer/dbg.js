@@ -102,8 +102,13 @@ Dbg.render = async function () {
 
 Dbg.STAGES = [["scene", "1 Scene"], ["cov", "2 Covariance"], ["output", "3 Output"], ["readout", "4 Readout"],
               ["refine", "5 Refinement"], ["score", "6 Score"]];
+Dbg.PARTS = [["schedule", "a λ, p per layer"], ["heat", "b spectrum per layer"], ["sparse", "c sparsity per layer"],
+             ["stems", "d last layer"]];             // the Output step of an algorithm whose layers are MFOCUSS iterations
 Dbg.buildSteps = function (it) {
-  const st = [{ stage: "scene", sub: 0 }, { stage: "cov", sub: 0 }, { stage: "output", sub: 0 }, { stage: "readout", sub: 0 }];
+  const st = [{ stage: "scene", sub: 0 }, { stage: "cov", sub: 0 }];
+  if (it.layers) Dbg.PARTS.forEach(([part], k) => st.push({ stage: "output", sub: k, part }));
+  else st.push({ stage: "output", sub: 0 });
+  st.push({ stage: "readout", sub: 0 });
   const rf = it.refine;
   if (rf.kind === "none") st.push({ stage: "refine", sub: 0, none: true });
   else {
@@ -126,9 +131,11 @@ Dbg.draw = function () {
   q("#d-pills").innerHTML = Dbg.STAGES.map(([k, l]) => `<span class="pill ${cur.stage === k ? "on" : ""}" data-stage="${k}">${l}</span>`).join("");
   for (const p of q("#d-pills").children) p.addEventListener("click", () => {
     App.st.step = Dbg.steps.findIndex(t => t.stage === p.dataset.stage); App.saveHash(); Dbg.draw(); });
-  const subs = Dbg.steps.map((t, k) => [t, k]).filter(([t]) => t.stage === "refine" && !t.none);
-  q("#d-sub").innerHTML = cur.stage === "refine" && subs.length > 1 ? subs.map(([t, k]) =>
-    `<span class="pill sub ${k === App.st.step ? "on" : ""}" data-k="${k}">${t.result ? "result" : `${it.refine.climbs.length > 1 ? "abc"[t.climb] : ""}${t.k + 1}`}</span>`).join("") : "";
+  const subs = Dbg.steps.map((t, k) => [t, k]).filter(([t]) => t.stage === cur.stage && !t.none);
+  const subLabel = t => t.part ? Dbg.PARTS.find(([k]) => k === t.part)[1]
+    : t.result ? "result" : `${it.refine.climbs.length > 1 ? "abc"[t.climb] : ""}${t.k + 1}`;
+  q("#d-sub").innerHTML = subs.length > 1 ? subs.map(([t, k]) =>
+    `<span class="pill sub ${k === App.st.step ? "on" : ""}" data-k="${k}">${subLabel(t)}</span>`).join("") : "";
   for (const p of q("#d-sub").children) p.addEventListener("click", () => { App.st.step = +p.dataset.k; App.saveHash(); Dbg.draw(); });
   Dbg[cur.stage](q("#d-plot"), it, cur);
   Dbg.chain(cur);
@@ -144,6 +151,8 @@ Dbg.truth = (it, lay) => { for (const g of it.gt) lay.shapes.push({ type: "line"
 Dbg.say = html => { Dbg.host.querySelector("#d-explain").innerHTML = html; };
 Dbg.at = (grid, db, a) => { let k = 0; for (let j = 1; j < grid.length; j++) if (Math.abs(grid[j] - a) < Math.abs(grid[k] - a)) k = j; return db[k]; };
 Dbg.algColor = it => App.color(it.alg);
+Dbg.SKIP_INK = "#9a9a9a";                             // a curve that is not the algorithm's own (Hof's edge rule)
+Dbg.FIT_INK = "#4d4d4d";                              // the refinement's ML fit: not the algorithm's spectrum
 Dbg.mark = (it, deployed = true) => ({ symbol: App.symbol(it.alg, deployed), size: 12, color: Dbg.algColor(it), line: { color: "#fff", width: 1.5 } });
 
 Dbg.plotScene = function (div, it) {
@@ -179,11 +188,14 @@ Dbg.cov = function (div, it) {
 };
 Dbg.curve = function (it, extraTraces = [], lay = null, curveName = null) {
   const o = it.output;
-  const tr = [{ type: "scatter", mode: "lines", name: curveName || o.label, x: o.grid, y: o.db, line: { color: Dbg.algColor(it), width: 2 },
+  const tr = [{ type: "scatter", mode: "lines", name: curveName || o.label, x: o.grid, y: o.db,
+                line: { color: o.kind === "skipped" ? Dbg.SKIP_INK : Dbg.algColor(it), width: 2 },
                 hovertemplate: "%{x:.1f}°: %{y:.2f} dB<extra></extra>" }];
   return [tr.concat(extraTraces), Dbg.truth(it, lay || Dbg.lay({ yaxis: { title: { text: "dB re. max" }, gridcolor: Mc.GRID } }))];
 };
-Dbg.output = function (div, it) {
+Dbg.output = function (div, it, cur) {
+  if (it.output.kind === "skipped") return Dbg.skipped(div, it);
+  if (cur && cur.part) return Dbg[cur.part](div, it);
   const o = it.output, extra = [];
   const [tr, lay] = Dbg.curve(it, extra);
   if (o.mu) {
@@ -200,6 +212,108 @@ Dbg.output = function (div, it) {
         : it.refine.kind === "none" ? "for reference only: this setting keeps the network's own picks"
         : "the fit the refinement climbs, from the network's own picks"}.</li>
       ${o.mu ? `<li>The network proposes μ = ${o.mu.map(v => App.fmt(v, 2) + "°").join(", ")} with σ = ${o.sigma.map(v => App.fmt(v, 2) + "°").join(", ")}.</li>` : ""}</ul>`);
+};
+// ---------------------------------------------------------------- MFOCUSS's layers (DU-MFOCUSS, MFOCUSS): Output sub-steps
+Dbg.skipped = function (div, it) {
+  const [tr, lay] = Dbg.curve(it);
+  Plotly.react(div, tr, lay, Mc.CFG);
+  Dbg.say(`<ul class="b"><li><b>No ${Tex.esc(App.name(it.alg))} ran on this scene.</b> Hof's edge rule: the beamscan's maximum is on the
+      dictionary's end atom (${App.fmt(it.output.edge, 1)}°), so it returns no angle.</li>
+    <li>Grey: that beamscan, not ${Tex.esc(App.name(it.alg))}'s spectrum.</li></ul>`);
+};
+Dbg.layerShade = (L, yref) => L.run < L.K ? [{ type: "rect", xref: "x", yref, x0: L.run + 0.5, x1: L.K + 0.5, y0: 0, y1: 1,
+  fillcolor: "#f1f1f1", line: { width: 0 }, layer: "below" }] : [];
+Dbg.strongest = M => M > 1 ? `${M} strongest peaks` : "strongest peak";   // "the 2 strongest peaks", "the strongest peak"
+Dbg.schedule = function (div, it) {
+  const L = it.layers, k = L.sched.lam.map((_, j) => j + 1), du = it.alg === "du";
+  const ax = (t, dom) => ({ title: { text: t }, type: "log", domain: dom, gridcolor: Mc.GRID, zeroline: false, linecolor: "#bbb",
+                            ticks: "outside", tickcolor: "#bbb", exponentformat: "power" });
+  const line = (name, y, yaxis, alg, deployed) => ({ type: "scatter", mode: "lines+markers", name, x: k, y, yaxis,
+    line: { color: App.color(alg), width: 2 }, legendgroup: name,
+    marker: { symbol: App.symbol(alg, deployed), size: 8, color: App.color(alg), line: { color: App.color(alg), width: 1.5 } },
+    hovertemplate: `layer %{x}: %{y:.3g}<extra>${Tex.esc(name)}</extra>` });
+  const own = du ? "DU-MFOCUSS" : "MFOCUSS";
+  const tr = [line(`${own} λ<sub>k</sub>`, L.sched.lam, "y", it.alg, true), line(`${own} p<sub>k</sub>`, L.sched.p, "y2", it.alg, true)];
+  if (L.base) tr.push(Object.assign(line("MFOCUSS's own λ", L.base.lam, "y", "mfocuss", false), { line: { color: App.color("mfocuss"), width: 1.5, dash: "dot" } }),
+                      Object.assign(line("MFOCUSS's own p", L.base.p, "y2", "mfocuss", false), { line: { color: App.color("mfocuss"), width: 1.5, dash: "dot" } }));
+  const bound = yref => ({ type: "line", xref: "paper", yref, x0: 0, x1: 1, y0: 1, y1: 1, line: { color: Mc.INK, width: 1.5, dash: "dot" } });
+  const lay = Mc.layout({ title: { text: "layer k (one MFOCUSS iteration)" }, range: [0.5, L.K + 0.5], anchor: "y2" }, {}, {
+    yaxis: ax("λ<sub>k</sub> (log)", [0.54, 1]), yaxis2: ax("p<sub>k</sub> (log)", [0, 0.46]),
+    shapes: [...Dbg.layerShade(L, "paper"), bound("y"), bound("y2")],
+    annotations: [{ xref: "paper", yref: "y", x: 1, y: 0, text: [...L.sched.lam, ...L.sched.p].some(v => v >= 1) ? "upper bound 1 (dotted): reached" : "upper bound 1 (dotted), never reached", showarrow: false,
+                    xanchor: "right", yanchor: "bottom", font: { size: 11, color: Mc.INK } }],
+    margin: { l: 64, r: 12, t: 26, b: 44 } });
+  Plotly.react(div, tr, lay, Mc.CFG);
+  // one format for every value: 1 − x near the upper bound, else 2 significant digits (exponent below 0.1)
+  const fv = v => v >= 0.999 ? "1 − " + (1 - v).toExponential(1) : v < 0.1 ? v.toExponential(1) : v.toPrecision(2);
+  const rng = v => { const lo = fv(Math.min(...v)), hi = fv(Math.max(...v));   // equal once shown: float32 noise is not a range
+    return lo === hi ? `${lo} in every layer` : `${lo} to ${hi}`; };
+  const inside = [...L.sched.lam, ...L.sched.p].every(v => v > 0 && v < 1);
+  Dbg.say(`<ul class="b"><li><b>${own}'s λ<sub>k</sub> and p<sub>k</sub></b> on this scene: λ ${rng(L.sched.lam)}, p ${rng(L.sched.p)}.
+      ${inside ? "Both stay strictly inside (0, 1)." : "<b>Not inside (0, 1) on every layer.</b>"}</li>
+    ${du ? `<li>${Tex.html("$v_k=\\sigma(\\mathrm{logit}\\,v^{0}_k+\\Delta_k)$")}: DU shifts MFOCUSS's own value (hollow diamonds) in log-odds; |Δ<sub>k</sub>| ≤ ${L.s_max}.</li>` : ""}
+    <li>It ran ${L.run} of ${L.K} layers${L.run < L.K ? "; grey: after Hof's stop rule" : ""}. MCP: none in this ${own}.</li></ul>`);
+};
+Dbg.heat = function (div, it) {
+  const L = it.layers, y = L.heat.map((_, j) => j + 1);
+  const px = [], py = [];
+  L.peaks.forEach((pk, j) => pk.forEach(a => { px.push(a); py.push(j + 1); }));
+  const tr = [{ type: "heatmap", x: L.grid, y, z: L.heat, zmin: L.floor, zmax: 0, name: "spectrum per layer",
+                colorscale: [[0, "#ffffff"], [0.5, "#a9a9b8"], [1, "#1f1f3a"]],
+                colorbar: { title: { text: "dB re. the layer's max", side: "right" }, thickness: 12, len: 0.9 },
+                hovertemplate: "layer %{y}, %{x:.1f}°: %{z:.1f} dB<extra></extra>" },
+              { type: "scatter", mode: "markers", name: `the ${Dbg.strongest(it.M)} per layer`, x: px, y: py,
+                marker: Object.assign(Dbg.mark(it, true), { size: 7, line: { color: "#fff", width: 1 } }),
+                hovertemplate: "layer %{y}: peak at %{x:.2f}°<extra></extra>" }];
+  const lay = Dbg.truth(it, Dbg.lay({ yaxis: { title: { text: "layer k" }, range: [L.run + 0.5, 0.5], gridcolor: Mc.GRID } }));
+  lay.legend = { orientation: "h", y: 1.02, yanchor: "bottom", x: 0, font: { size: 11 } };
+  lay.showlegend = true;
+  Plotly.react(div, tr, lay, Mc.CFG);
+  const runs = ok => {                               // the layers where ok(j) holds, as "layer a" / "layers a–b, c"
+    const r = [];
+    L.peaks.forEach((_, j) => { if (ok(j)) { const t = r[r.length - 1]; if (t && t[1] === j) t[1] = j + 1; else r.push([j + 1, j + 1]); } });
+    return !r.length ? "" : `layer${r.length > 1 || r[0][0] !== r[0][1] ? "s" : ""} ${r.map(([a, b]) => a === b ? a : `${a}–${b}`).join(", ")}`;
+  };
+  const few = runs(j => L.peaks[j].length < it.M), weak = runs(j => L.peak_db[j].some(v => v < L.weak_db));
+  Dbg.say(`<ul class="b"><li><b>Each row is one layer's power spectrum</b>, in dB re. that layer's maximum (floor ${L.floor} dB),
+      max-pooled to ${App.fmt(L.grid[1] - L.grid[0], 1)}°. Layer 1 is at the top.</li>
+    <li>Markers: the ${Dbg.strongest(it.M)} per layer. Dashed: the truth.${few ? ` Fewer than ${it.M} peak${it.M > 1 ? "s" : ""} on ${few}.` : ""}</li>
+    ${weak ? `<li>On ${weak}, a marked peak is under ${L.weak_db} dB: a weak side lobe, not a second path.</li>` : ""}</ul>`);
+};
+Dbg.sparse = function (div, it) {
+  const L = it.layers, k = L.atoms.map((_, j) => j + 1);
+  const tr = [{ type: "scatter", mode: "lines+markers", name: "atoms kept (not pruned)", x: k, y: L.atoms, line: { color: Dbg.algColor(it), width: 2 },
+                marker: { symbol: App.symbol(it.alg, true), size: 8, color: Dbg.algColor(it) }, hovertemplate: "layer %{x}: %{y} atoms kept<extra></extra>" },
+              { type: "scatter", mode: "lines+markers", name: `atoms within ${-L.floor} dB of the layer's max`, x: k, y: L.above,
+                line: { color: Mc.INK, width: 2, dash: "dash" }, marker: { symbol: "circle-open", size: 8, color: Mc.INK },
+                hovertemplate: "layer %{x}: %{y} atoms above the floor<extra></extra>" }];
+  const lay = Mc.layout({ title: { text: "layer k" }, range: [0.5, L.K + 0.5] },
+                        { title: { text: "atoms (log)" }, type: "log", dtick: 1, range: [-0.1, Math.log10(L.G) + 0.15] },
+                        { shapes: [...Dbg.layerShade(L, "paper"),
+                                   { type: "line", xref: "paper", yref: "y", x0: 0, x1: 1, y0: it.M, y1: it.M, line: { color: Mc.INK, width: 1, dash: "dot" } }],
+                          annotations: [{ xref: "paper", yref: "y", x: 1, y: Math.log10(it.M), text: `M = ${it.M} source${it.M > 1 ? "s" : ""}`, showarrow: false,
+                                          xanchor: "right", yanchor: "bottom", font: { size: 11, color: Mc.INK } }],
+                          margin: { l: 56, r: 12, t: 26, b: 44 } });
+  Plotly.react(div, tr, lay, Mc.CFG);
+  const last = L.above[L.above.length - 1];
+  Dbg.say(`<ul class="b"><li><b>How sparse each layer is:</b> ${L.G} atoms at the start; ${L.atoms[L.atoms.length - 1]} kept at the last layer,
+      ${last} of them within ${-L.floor} dB of its maximum.</li>
+    <li>A sparse last layer keeps about M = ${it.M} atom${it.M > 1 ? "s" : ""} above the floor.</li></ul>`);
+};
+Dbg.stems = function (div, it) {
+  const o = it.output, L = it.layers, xs = [], ys = [], tx = [], ty = [];
+  o.grid.forEach((g, j) => { if (o.db[j] > L.floor) { xs.push(g, g, null); ys.push(L.floor, o.db[j], null); tx.push(g); ty.push(o.db[j]); } });
+  const tr = [{ type: "scatter", mode: "lines", name: "last layer: atoms above the floor", x: xs, y: ys, line: { color: Dbg.algColor(it), width: 2 }, hoverinfo: "skip" },
+              { type: "scatter", mode: "markers", name: "atom power", x: tx, y: ty, showlegend: false,
+                marker: { symbol: "circle", size: 8, color: Dbg.algColor(it), line: { color: "#fff", width: 1.5 } },
+                hovertemplate: "%{x:.1f}°: %{y:.2f} dB<extra></extra>" },
+              { type: "scatter", mode: "markers", name: `raw angles (${it.raw.length} of ${it.M})`, x: it.raw, y: it.raw.map(a => Dbg.at(o.grid, o.db, a)),
+                marker: Object.assign(Dbg.mark(it, false), { size: 13 }), hovertemplate: "%{x:.3f}°<extra></extra>" }];
+  const lay = Dbg.truth(it, Dbg.lay({ yaxis: { title: { text: "dB re. max" }, range: [L.floor - 1, 2], gridcolor: Mc.GRID } }));
+  Plotly.react(div, tr, lay, Mc.CFG);
+  Dbg.say(`<ul class="b"><li><b>${Tex.esc(o.label)}</b>, as stems: ${tx.length} atom${tx.length === 1 ? "" : "s"} above ${L.floor} dB
+      (${tx.map(v => App.fmt(v, 1) + "°").join(", ")}).</li>
+    <li>The readout picks the ${Dbg.strongest(it.M)} (M = ${it.M}): ${it.raw.map(v => App.fmt(v, 2) + "°").join(", ") || "none"}.</li></ul>`);
 };
 Dbg.readout = function (div, it) {
   const o = it.output;
@@ -222,7 +336,8 @@ Dbg.refine = function (div, it, cur) {
   const c = rf.climbs[cur.climb], u = c.steps[cur.k];
   const lay = Dbg.truth(it, Dbg.lay({ yaxis: { title: { text: "1-D fit with the others projected out [dB]" }, gridcolor: Mc.GRID } }));
   for (const o of u.others) lay.shapes.push({ type: "line", xref: "x", yref: "paper", x0: o, x1: o, y0: 0, y1: 1, line: { color: "#9a9a9a", width: 2, dash: "dot" } });
-  const tr = [{ type: "scatter", mode: "lines", name: "objective of this update", x: rf.grid, y: u.f, line: { color: Dbg.algColor(it), width: 2 },
+  const tr = [{ type: "scatter", mode: "lines", name: `ML fit, 1-D (not ${App.name(it.alg)}'s spectrum)`, x: rf.grid, y: u.f,
+                line: { color: Dbg.FIT_INK, width: 2 },
                 hovertemplate: "%{x:.1f}°: %{y:.2f} dB<extra></extra>" }];
   if (u.frm !== null) tr.push({ type: "scatter", mode: "markers", name: "from", x: [u.frm], y: [Dbg.at(rf.grid, u.f, u.frm)], marker: Dbg.mark(it, false) });
   tr.push({ type: "scatter", mode: "markers", name: "to", x: [u.to], y: [Dbg.at(rf.grid, u.f, u.to)], marker: Dbg.mark(it, true) });
@@ -231,7 +346,8 @@ Dbg.refine = function (div, it, cur) {
   Plotly.react(div, tr, lay, Mc.CFG);
   Dbg.say(`<ul class="b"><li><b>${rf.climbs.length > 1 ? `Start ${"abc"[cur.climb]} (${Tex.esc(c.start)}), ` : ""}update ${cur.k + 1} of ${c.steps.length}</b>:
       ${u.step === "add" ? "a missing source is added at the fit's best angle" : `sweep ${u.sweep}, angle ${u.k + 1} climbs its own lobe`}.</li>
-    <li>${u.frm === null ? "" : `${App.fmt(u.frm, 2)}° → `}${App.fmt(u.to, 2)}°; dotted grey: the other angles, projected out.</li></ul>`);
+    <li>${u.frm === null ? "" : `${App.fmt(u.frm, 2)}° → `}${App.fmt(u.to, 2)}°; dotted grey: the other angles, projected out.</li>
+    <li>The curve is the ML fit this update climbs, not ${Tex.esc(App.name(it.alg))}'s spectrum (step 3).</li></ul>`);
 };
 Dbg.refineResult = function (div, it) {
   const rf = it.refine;

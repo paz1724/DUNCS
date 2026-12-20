@@ -625,13 +625,13 @@ def add_unfold_slide():
     g1 = {m: _E150_CELLS[f"single|{_E150_C0}|{m}"][4] for m in ("MFOCUSS", "DU-MFOCUSS")}
     L_du, X_du, n_du, parts_du = _du_size()
     sl = add_blank("6 · From MFOCUSS to DU-MFOCUSS — deep unfolding", theme="DUNCS",
-                   subtitle="Unroll the MFOCUSS row into K layers; every layer scales that row's own λ and p by a learned factor.")
+                   subtitle="Unroll the MFOCUSS row into K layers; every layer shifts that row's own λ and p, inside (0, 1).")
     _add_card(sl, 0.4, 1.15, 6.1, 5.75)
     _add_text(sl, 0.6, 1.28, 5.7, 0.35, "Classical vs learned", size=14, bold=True, color=THEMES["DUNCS"][1])
     rows = [
         ("Iterations", "≤ 50, Hof's stop rule", f"{L_du} unrolled layers, same rule"),
-        ("λ (reg.)", f"Lambda stage; pairs {_PAIR_LAM:g}", "λ_MF × learned factor per layer"),
-        ("p (ℓp)", "0.01, fixed", "p_MF × learned factor per layer"),
+        ("λ (reg.)", f"Lambda stage; pairs {_PAIR_LAM:g}", "λ_MF, learned log-odds shift per layer"),
+        ("p (ℓp)", "0.01, fixed", "p_MF, learned log-odds shift per layer"),
         ("Schedules", "one", "one for M = 1, one for M ≥ 2"),
         ("Training", "none", "CMA-ES, GOSPA ratio to MFOCUSS"),
         ("Params", "0", f"{n_du} ({parts_du})"),
@@ -645,9 +645,9 @@ def add_unfold_slide():
         _add_text(sl, 2.3, yy, 2.0, 0.5, b, size=11, color=COL_SUB)
         _add_text(sl, 4.4, yy, 2.0, 0.5, c, size=11, color=THEMES["DUNCS"][1])
     _add_text(sl, 0.6, 5.55, 5.7, 1.3,
-              "Every layer is one iteration of Hof's MFOCUSS_Core, unchanged. log(λ_k/λ_MF) and log(p_k/p_MF) are cosine series "
-              "in k; λ_MF, p_MF are what the MFOCUSS row uses on the scene. All coefficients zero IS the MFOCUSS row: "
-              "checked against MATLAB scene by scene.",
+              "Every layer is one iteration of Hof's MFOCUSS_Core, unchanged. logit λ_k − logit λ_MF and the same for p are "
+              "bounded cosine series in k, so λ_k, p_k stay inside (0, 1); λ_MF, p_MF are what the MFOCUSS row uses on the "
+              "scene. All coefficients zero IS the MFOCUSS row: checked against MATLAB scene by scene.",
               size=11.5, color=COL_SUB)
     _add_card(sl, 6.65, 1.15, 6.25, 5.75, fill=COL_CARD_BG2)
     _add_text(sl, 6.85, 1.25, 5.9, 0.35, "The deep-unfolding gain (measured)", size=14,
@@ -1184,7 +1184,7 @@ def add_iaa_flow_slide():
 
 def add_dumfocuss_flow_slide():
     """Detailed hierarchical block diagram of one DU-MFOCUSS pass (the MFOCUSS row's MFOCUSS_Core, unrolled)."""
-    subtitle = ("The MFOCUSS row unrolled into K layers; each layer scales that row's own (λ, p) by a learned factor. "
+    subtitle = ("The MFOCUSS row unrolled into K layers; each layer shifts that row's own (λ, p) in log-odds, inside (0, 1). "
                 "Zero coefficients reproduce the MFOCUSS row exactly.")
     phases = [
         ("A · Schedule", "DUHofMFOCUSS.__call__()   [du_hof_mfocuss.py]", [
@@ -1552,7 +1552,7 @@ def add_conclusions_slide():
           f"{_words_txt(mu_raw)} on their own outputs.",
         f"Deep-unfolding the baseline: DU-MFOCUSS beats MFOCUSS in {du_b} of {len(words)} pair cells, {du_bm} of them coherent. "
         f"It trails in {du_t} and ties in {len(words) - du_b - du_t} (paired bootstrap, 95\u202f%). Its own output against MFOCUSS's, "
-        f"all {len(raw_words)} cells: {_words_txt(raw_words)}. It is MFOCUSS with learned factors on MFOCUSS's own \u03bb and p; "
+        f"all {len(raw_words)} cells: {_words_txt(raw_words)}. It is MFOCUSS with learned shifts on MFOCUSS's own \u03bb and p; "
         "two independent agents (Python, Hof's MATLAB) found no other difference.",
     ]
     if _FULLPERF.exists() and _E150_FULLPERF1.exists() and _E150_FULLPERF2.exists():
@@ -2151,7 +2151,7 @@ def add_dumfocuss_deriv2_slide():
         'Row reweighting': 'One weight per GRID ROW (not per entry) enforces the shared support - a direction is either active for all T snapshots or dies for all of them.',
         'Regularized layer (Hof)': "Hof's regularized pseudo-inverse in SVD form, weighting each singular value by sqrt(s)/(s+sqrt(lambda_k)); rows below -150 dB are pruned first. lambda_k trades data fit against sparsity.",
         'Spectrum & readout': "The recovered row powers form the spatial spectrum, and MATLAB findpeaks reads the M largest peaks off it - Hof's own readout. With pruning it is a hard, non-differentiable choice.",
-        'Unfolding (learned)': "K iterations become K layers; each layer scales the MFOCUSS row's own (λ, p) by a learned factor, found by CMA-ES on the bench score. Zero coefficients give factor 1, so the untrained network IS the MFOCUSS row, its Lambda stage and pair λ included.",
+        'Unfolding (learned)': "K iterations become K layers; each layer shifts the MFOCUSS row's own (λ, p) in log-odds, inside (0, 1), by an amount CMA-ES learns on the bench score. Zero coefficients give no shift, so the untrained network IS the MFOCUSS row, its Lambda stage and pair λ included.",
     }
     y = 1.16
     for i, (name, eq) in enumerate(rows):
@@ -2218,11 +2218,11 @@ def add_dumfocuss_training_slide():
     gens = len(lg["regimes"]["1"]["history"]) - 1 if lg else None
     nb = lg["n_basis"] if lg else None
     sl = add_blank("DU-MFOCUSS — how it trains: CMA-ES on the per-layer λ_k, p_k", theme="DUNCS",
-                   subtitle=f"Every operation is the MFOCUSS row's. ONLY {n_du} coefficients are learned: factors on that row's own λ and p, gradient-free, on the bench's own score.")
+                   subtitle=f"Every operation is the MFOCUSS row's. ONLY {n_du} coefficients are learned: shifts on that row's own λ and p, inside (0, 1), gradient-free, on the bench's own score.")
     T = THEMES["DUNCS"][1]
     rows = [
         ("Schedules (one per regime: M = 1, M ≥ 2)",
-         r"\lambda_k=\lambda_{\mathrm{MF}}(x)\,e^{\sum_j c^{\lambda}_j\cos(\pi jk/(K-1))},\qquad p_k=\min\!\big(p_{\mathrm{MF}}\,e^{\sum_j c^{p}_j\cos(\pi jk/(K-1))},\,1\big)"),
+         r"\mathrm{logit}\,\lambda_k=\mathrm{logit}\,\lambda_{\mathrm{MF}}(x)+\Delta_{\max}\tanh\!\Big(\tfrac{1}{\Delta_{\max}}\sum_j c^{\lambda}_j\cos\tfrac{\pi jk}{K-1}\Big),\quad p_k\ \mathrm{likewise}"),
         ("Layer k — Hof's update with λ_k",
          r"\mu=\mathrm{diag}(\sqrt{\gamma})\,V\,\mathrm{diag}\!\big(\tfrac{\sqrt{s}}{s+\sqrt{\lambda_k}}\big)U^{H}Y,\qquad A_{\mathcal{I}}\mathrm{diag}(\sqrt{\gamma})=U\mathrm{diag}(s)V^{H}"),
         ("Layer k — reweight with p_k",
@@ -2244,7 +2244,9 @@ def add_dumfocuss_training_slide():
               "Why not backprop: pruning removes atoms for good, and once one atom is left the peak-normalized spectrum is one-hot, so every "
               f"gradient is zero. CMA-ES needs only the score. {L_du} layers, " + (f"{nb} cosine terms per schedule, {gens} generations per regime, " if lg else "")
               + "on retrain_150's 5,000 training scenes and 3,000 validation scenes (34\u202f% single, 33\u202f% independent, 33\u202f% coherent pairs). "
-              "λ_MF, p_MF: what the MFOCUSS row uses on this scene. t: scene type (single, reuse / multipath ≥15° and ≥25°); r: raw or refined row. "
+              "λ_MF, p_MF: what the MFOCUSS row uses on this scene. "
+              f"Δ_max = {_json.loads((_DU_W / 'du_hof_150MHz_synth.json').read_text(encoding='utf-8')).get('s_max', 'n/a')} bounds the "
+              "log-odds shift, so λ_k, p_k never reach 0 or 1. t: scene type (single, reuse / multipath ≥15° and ≥25°); r: raw or refined row. "
               "c = 0 is MFOCUSS itself, and a pick may not lose to it on any validation type, so it never ends worse than MFOCUSS there.",
               size=11, italic=True, color=COL_SUB)
     return sl
@@ -4518,7 +4520,7 @@ def add_e150_table_slide(scen, title, subtitle, metric="gospa"):
     # it is converted: the MAP an estimator would score if EVERY source landed exactly on the median
     # bound -- a reference, not a bound on MAP, and the legend says so.
     crb_lab = ("CRLB (MAP at the bound)" if metric == "map" else
-               "CRLB\u00b7\u221aM (RMS bound, \u00b0)" if metric == "gospa" else "CRLB (RMS bound)")
+               "CRLB\u00b7\u221aM (RMS reference, \u00b0)" if metric == "gospa" else "CRLB (RMS reference)")
     _add_card(sl, cx, y, mw - 0.07, 0.34, fill=_HEAT_CRB)
     _add_text(sl, cx + 0.08, y, mw - 0.2, 0.34, crb_lab, size=8.8, bold=True, color=COL_TEXT,
               anchor=MSO_ANCHOR.MIDDLE)
@@ -4607,7 +4609,7 @@ def add_e150_table_slide(scen, title, subtitle, metric="gospa"):
               "detection threshold \u2264 half the source separation  \u00b7  " +
               ("the CRLB row is the MAP an estimator would score if every source landed exactly on the median bound \u2014 a reference, not a bound on MAP  \u00b7  "
                if metric == "map" else
-               "the CRLB row is the bound on GOSPA\u2019s scale: GOSPA adds a scene\u2019s M sources, so the RMS bound \u00d7 \u221aM  \u00b7  " if metric == "gospa" else "") +
+               "the CRLB row is a reference on GOSPA\u2019s scale: GOSPA adds a scene\u2019s M sources, so the RMS CRLB \u00d7 \u221aM  \u00b7  " if metric == "gospa" else "") +
               ("CRLB = MEDIAN per-scene deterministic conditional bound (plug-in \u03c3\u0302\u00b2, P\u0302s)  \u00b7  " if metric == "map" else
                "CRLB = RMS over the scenes of the per-scene deterministic conditional bound (plug-in \u03c3\u0302\u00b2, P\u0302s)  \u00b7  ") +
               "It binds UNBIASED estimators; a learned row, biased toward its training prior, may sit below it at low SNR." +
@@ -4858,7 +4860,7 @@ _TRADEOFF_ROWS = [   # (row title, colour, methods summarized, what the method I
      "Transformer set predictor: an angle and a spread per source, then a MAP search with the ML fit "
      "(DoAFormer-Lite's design, at DoAFormer's own size)."),
     ("DU-MFOCUSS", THEMES["DUNCS"][1], ("DU-MFOCUSS",),
-     "The MFOCUSS row unrolled, with a learned factor on its own \u03bb and p per layer; zero coefficients reproduce the MFOCUSS row exactly. It ends in a MAP search near its own angles: the pair within 6° of them, its own pair or MFOCUSS's ML refinement, whichever fits best for its move."),
+     "The MFOCUSS row unrolled, with a learned shift on its own \u03bb and p per layer, both kept inside (0, 1); zero coefficients reproduce the MFOCUSS row exactly. It ends in a MAP search near its own angles: the pair within 6° of them, its own pair or MFOCUSS's ML refinement, whichever fits best for its move."),
     ("DU-MFOCUSS-guarded", THEMES["DUNCS"][1], ("DU-MFOCUSS-guarded",),
      "Per-sample better-of(always-refined DU, MFOCUSS) by reconstruction residual: no ground truth needed. It predates DU's gate and does not use it."),
 ]
@@ -6492,6 +6494,7 @@ _DU_W = _E150.parents[2] / "weights"                   # data/weights: the DU lo
 _DU_W_1121 = _DU_W / "pre_dugate"       # the retrain on Hof's ML grid (2026-11-21), backed up before 11-22's
 _DU_W_1122 = _DU_W / "pre_gen1130"      # the retrain against the re-tuned gate (2026-11-22), backed up before 11-30's
 _DU_W_1130 = _DU_W / "pre_dec02"        # the generator-fix retrain (2026-11-30), backed up before 12-02's
+_DU_W_1202 = _DU_W / "pre_bounds"       # the retrain against the deployed row (2026-12-02), backed up before 12-18's
 
 
 def add_du_gate2_slide():
@@ -7195,6 +7198,7 @@ def add_gen_fix_slide():
 _DU_PRIOR_J = _E150.with_name("du_prior_refine.json")            # deck/du_prior_refine.py's pick, on dev scenes
 _DU_EDGE_J = _E150.with_name("du_edge_check.json")               # deck/du_edge_check.py, on dev scenes
 _PRE_DEC02 = _E150.parent / "pre_dec02"                          # results of 2026-12-01, before DU's retrain
+_E150_1202 = _E150.parent / "pre_bounds" / _E150.name             # results of 2026-12-02..17, before 12-18's DU rerun
 _DU_DEC02_REF = _E150.with_name("du_dec02_refcheck.json")        # the MATLAB reference agent's verdicts (12-02)
 _SHIFT_J = _E150.with_name("shift_cells.json")                   # deck/shift_cells.py
 _SHIFT_WIDE_J = _E150.with_name("shift_cells_nets_wide.json")    # deck/shift_cells.py --suffix _wide
@@ -7234,7 +7238,8 @@ def _shift_label(key):
 def add_dec02_du_slide():
     """2026-12-02 (D1, D4): DU retrained against its deployed row, the prior re-tuned once, its cone-edge angles."""
     title = "DU retrained against its deployed row; its cone-edge angles"
-    logs = {d: _du_log(d) for d in ("synth", "datasim")}
+    logs = {d: _du_log(d, _DU_W_1202) for d in ("synth", "datasim")}         # 12-02's own logs, not today's
+    new_run = _E150_1202 if _E150_1202.exists() else _E150                    # 12-02's bench, before 12-18's DU rerun
     old_prior, old_run = _PRE_DEC02 / _DU_PRIOR_J.name, _PRE_DEC02 / _E150.name
     if not (all(logs.values()) and _DU_PRIOR_J.exists() and old_prior.exists() and _DU_EDGE_J.exists()
             and old_run.exists()):
@@ -7244,22 +7249,23 @@ def add_dec02_du_slide():
     def trained(d):
         r = logs[d]["regimes"]["2"]
         name = _SET_WORD[d][0].upper() + _SET_WORD[d][1:]          # a sentence's first word ("Synthetic", "DataSim")
-        if w(_DU_W, d) == w(_DU_W_1130, d):
+        if w(_DU_W_1202, d) == w(_DU_W_1130, d):
             return f"{name}: nothing beat the deployed coefficients without losing a scene type, so they stay."
         return (f"{name}: new coefficients at generation {r['best_gen']}. Validation {r['best_val_objective']:.3f}× "
                 f"MFOCUSS; worst type {max(r['best_val_ratios'].values()):.3f}×.")
-    pr, po = (_json.loads(p_.read_text(encoding="utf-8")) for p_ in (_DU_PRIOR_J, old_prior))
+    pr_j = _E150_1202.parent / _DU_PRIOR_J.name                              # 12-02's re-tune, before 12-18's
+    pr, po = (_json.loads(p_.read_text(encoding="utf-8")) for p_ in ((pr_j if pr_j.exists() else _DU_PRIOR_J), old_prior))
     sn, so = pr["settings"][pr["picked"]], po["settings"][po["picked"]]
     same = (pr["picked"], sn["w_inc"], sn["w_coh"]) == (po["picked"], so["w_inc"], so["w_coh"])
     ed = _json.loads(_DU_EDGE_J.read_text(encoding="utf-8"))
     em, ev = ed["meta"], ed["variants"]
     cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
-    old_cells = _run_cells(old_run)
+    old_cells, new_cells = _run_cells(old_run), _run_cells(new_run)
     du = "DU-MFOCUSS"
     moved = [(s_, c_) for s_ in _E150_SOURCES for c_ in cols
-             if old_cells[f"{s_}|{c_}|{du}"][4] != _E150_CELLS[f"{s_}|{c_}|{du}"][4]]
-    words = [_run_word(s_, c_, du, old_run, _E150) for s_, c_ in moved]
-    bench = ("; ".join(f"{_SCEN_LAB[s_]} {c_} {old_cells[f'{s_}|{c_}|{du}'][4]:.2f} → {_E150_CELLS[f'{s_}|{c_}|{du}'][4]:.2f}°"
+             if old_cells[f"{s_}|{c_}|{du}"][4] != new_cells[f"{s_}|{c_}|{du}"][4]]
+    words = [_run_word(s_, c_, du, old_run, new_run) for s_, c_ in moved]
+    bench = ("; ".join(f"{_SCEN_LAB[s_]} {c_} {old_cells[f'{s_}|{c_}|{du}'][4]:.2f} → {new_cells[f'{s_}|{c_}|{du}'][4]:.2f}°"
                        for s_, c_ in moved)
              + f". Against 1 Dec on the same scenes: {words.count('beats')} beat, {words.count('ties with')} tie, "
                f"{words.count('trails')} trail.") if moved else "No DU cell moved."
@@ -7289,6 +7295,235 @@ def add_dec02_du_slide():
                            else f"Adopted: {ed['adopted']}."), COL_OK, 0.4),
             (f"⑥ Bench — {_shown(du)}, GOSPA", bench, COL_OK, 0.75),
         ])
+
+
+_DU_BOUNDS_J = _E150.with_name("du_bounds_check.json")         # deck/du_bounds_check.py: lambda, p against (0, 1)
+_DU_BOUNDS_REF = _E150.with_name("du_bounds_refcheck.json")     # the MATLAB reference agent's record (2026-12-18)
+_DU_ROWS = ("DU-MFOCUSS", "DU-MFOCUSS (raw)")                    # DU's deployed row and its own output
+_MF_OF = {"DU-MFOCUSS": "MFOCUSS", "DU-MFOCUSS (raw)": "MFOCUSS (Hof raw)"}   # the MFOCUSS row each is held against
+
+
+def add_du_bounds_slide():
+    """2026-12-18: DU's lambda and p kept strictly inside (0, 1), the user's rule; DU retrained, both regimes."""
+    title = "DU-MFOCUSS's λ and p kept inside (0, 1)"
+    logs = {d: _du_log(d) for d in ("synth", "datasim")}
+    if not (_DU_BOUNDS_J.exists() and _E150_1202.exists() and all(logs.values())
+            and all(lg.get("form") == "logodds" for lg in logs.values())):
+        return _journey_slide(title, "DUNCS", "[run train_du_hof.py (both domains), du_bounds_check.py, eval_150.py]", [])
+    bc = _json.loads(_DU_BOUNDS_J.read_text(encoding="utf-8"))
+    rows = [v for r in bc["domains"].values() for v in r.values()]
+    o, n = [v["old"] for v in rows], [v["new"] for v in rows]
+    rt = bc["random_theta"]
+    cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
+    cells = [(s_, c_) for s_ in _E150_SOURCES for c_ in cols]
+
+    def tally(words):
+        return f"beats {words.count('beats')}, ties {words.count('ties with')}, trails {words.count('trails')}"
+    vs_old = {r: tally([_run_word(s_, c_, r, _E150_1202, _E150) for s_, c_ in cells]) for r in _DU_ROWS}
+    vs_mf = {r: tally([_pair_word(s_, c_, r, _MF_OF[r]) for s_, c_ in cells]) for r in _DU_ROWS}
+    import numpy as _np
+    old_c, new_c = _run_cells(_E150_1202), _run_cells(_E150)
+    pair = lambda cc, r: float(_np.mean([cc[f"{s_}|{c_}|{r}"][4] for s_, c_ in cells if s_ != "single"]))
+    one = lambda cc, r: float(_np.mean([cc[f"{s_}|{c_}|{r}"][4] for s_, c_ in cells if s_ == "single"]))
+
+    def picks(d):
+        r = logs[d]["regimes"]
+        src = lambda pk: pk if pk.startswith("gen") else "the warm start itself"   # the log names a non-CMA pick by its file
+        return ", ".join(f"{'one source' if M == '1' else 'pairs'} {r[M]['best_val_objective']:.3f}× ({src(r[M]['pick'])})"
+                         for M in ("1", "2"))
+    ref = ""
+    if _DU_BOUNDS_REF.exists():
+        rc = _json.loads(_DU_BOUNDS_REF.read_text(encoding="utf-8"))
+        ref = f" Hof's MATLAB with the new schedules: {rc['summary'].rstrip('.')}."
+    n_cells = len(cells)
+    return _journey_slide(
+        title, "DUNCS",
+        "The user's rule (18 Dec): 0 < λ_k < 1 and 0 < p_k < 1 in every layer, never exactly 0 or 1.",
+        [
+            ("① What broke it", "DU set λ_k = λ⁰_k·e^(cosine series), with no ceiling, and p_k = min(p⁰·e^(series), 1). "
+             f"The 2 Dec DU: λ up to {max(v['lam_max'] for v in o):.1e} (one source); p exactly 1 on up to "
+             f"{max(v['p_eq1_layers'] for v in o)} of {rows[0]['K']} layers; p down to {min(v['p_min'] for v in o):.0e}.",
+             COL_WARN, 0.6),
+            ("② The fix: a log-odds shift", f"logit λ_k = logit λ⁰_k + Δ_k, Δ_k = Δ_max·tanh(series/Δ_max), "
+             f"Δ_max = {rows[0]['s_max']:g}; p_k likewise. Inside (0, 1) for any coefficients; zero coefficients are "
+             f"MFOCUSS exactly. {rt['draws']:,} random coefficient sets: {rt['violations']} outside.",
+             THEMES["DUNCS"][1], 0.6),
+            ("③ Retrained, both regimes", "Warm start: the best of four earlier DUs (27 Oct – 2 Dec), pulled inside (0, 1); zero coefficients "
+             f"always qualify. Validation vs MFOCUSS: synthetic {picks('synth')}; DataSim {picks('datasim')}.",
+             THEMES["DUNCS"][1], 0.6),
+            ("④ Now", f"Every layer, regime, domain and start λ⁰: λ_k, p_k from {min(min(v['lam_min'], v['p_min']) for v in n):.0e} "
+             f"to 1 − {min(v['one_minus_max'] for v in n):.0e}. Inside (0, 1): "
+             f"{'yes, everywhere' if all(v['inside'] for v in n) else 'NO'}.", COL_OK, 0.45),
+            (f"⑤ Bench vs the 2 Dec DU, GOSPA", f"Same scenes, paired bootstrap, {n_cells} cells. "
+             f"{_shown('DU-MFOCUSS')}: {vs_old['DU-MFOCUSS']}; own output: {vs_old['DU-MFOCUSS (raw)']}. "
+             f"Mean over pair cells {pair(old_c, 'DU-MFOCUSS'):.2f} → {pair(new_c, 'DU-MFOCUSS'):.2f}°; "
+             f"one source {one(old_c, 'DU-MFOCUSS (raw)'):.2f} → {one(new_c, 'DU-MFOCUSS (raw)'):.2f}° (own output). "
+             + (f"The cost of the rule: the 2 Dec DU reached its one-source output with λ up to "
+                f"{max(r_['1']['old']['lam_max'] for r_ in bc['domains'].values()):.0e}, which makes MFOCUSS a "
+                f"beamscan; inside (0, 1) it cannot. The deployed one-source row ends in the ML refine: unchanged."
+                if one(new_c, 'DU-MFOCUSS (raw)') > one(old_c, 'DU-MFOCUSS (raw)') else ""),
+             COL_OK, 0.75),
+            ("⑥ Against MFOCUSS", f"{_shown('DU-MFOCUSS')} vs {_shown('MFOCUSS')}: {vs_mf['DU-MFOCUSS']}. "
+             f"Own outputs: {vs_mf['DU-MFOCUSS (raw)']}.{ref}", COL_OK, 0.55),
+        ])
+
+
+
+# 2026-12-18: why each lambda_k and p_k (deck/du_layer_sweep.py, figures deck/du_layer_sweep_plot.py), and the
+# converging schedule the user asked for (option B, deck/du_converge_compare.py) with a penalty (option A)
+_SWEEP_FIG = Path(r"C:/GitHub/DUNCS/data/simulations/Plots/du_layer_sweep")
+_SWEEP_J = {M: _E150.with_name(f"du_layer_sweep_m{M}.json") for M in (1, 2)}
+_CONV_CMP = _E150.with_name("du_converge_compare_synth.json")
+# The sweep facts each slide states: (blocks, as 0-based block indices; grid values kept by the test)
+_SWEEP_EARLY_BLOCKS_1 = (0, 1)          # one source: layers 1-10, where lambda matters
+_SWEEP_EARLY_P_BLOCKS_1 = (0, 1, 2)     # one source: layers 1-15, where p matters
+_SWEEP_LOW_LAM = 3e-4                   # "small lambda": at or below the pair lambda's order
+_SWEEP_HIGH_P = 0.6                     # "large p"
+_SWEEP_MID_P_BLOCKS_2 = (1, 2, 3)       # pairs: layers 6-20, where p must stay large
+_SWEEP_LOW_P = 0.1                      # "small p"
+
+
+def _sweep(M):
+    import du_layer_sweep_plot as _SP
+    return _SP.summary(_SWEEP_J[M]), _SP
+
+
+def _sweep_range(s, which, blocks, keep):
+    """'+99 to +147 %': the score change over the given blocks and the grid values keep() accepts, worse cells only."""
+    z = [s["change"][which][i][j] for i, v in enumerate(s["grid"][which]) if keep(v) for j in blocks
+         if s["verdict"][which][i][j] == "worse"]
+    return f"+{min(z):.0f} to +{max(z):.0f} %" if z else "no significant change"
+
+
+def _sweep_layers(s, blocks):
+    b = s["block"]
+    return f"layers {blocks[0] * b + 1}–{(blocks[-1] + 1) * b}"
+
+
+def _sweep_counts_txt(s, SP):
+    c = SP.counts(s)["blocks"]
+    n = sum(c.values())
+    return (f"Of {n} single-block changes, {c['better']} beat DU as trained, {c['worse']} are worse, "
+            f"{c['tie']} tie (paired bootstrap, {s['boot']:,} resamples, 95 %).")
+
+
+def add_du_sweep_slide(M):
+    reg = "one source" if M == 1 else "two sources"
+    title = f"Why each λ and p — one block of layers at a time, {reg}"
+    sl = add_blank(title, theme="DUNCS",
+                   subtitle="Set λ (left) or p (right) of ONE block of 5 layers to a value; keep the rest as trained. "
+                            "Score: RMS GOSPA over MFOCUSS's, DU's own output.")
+    png = _SWEEP_FIG / f"sweep_heat_m{M}.png"
+    if not (_SWEEP_J[M].exists() and png.exists()):
+        _add_text(sl, 0.5, 2.0, 12, 1, "[run deck/du_layer_sweep.py, then deck/du_layer_sweep_plot.py]", size=14)
+        return sl
+    s, SP = _sweep(M)
+    w = 12.4
+    from PIL import Image as _Im
+    with _Im.open(png) as im:
+        h = w * im.size[1] / im.size[0]
+    sl.shapes.add_picture(str(png), Inches((SLIDE_W - w) / 2), Inches(1.1), Inches(w), Inches(h))
+    y = 1.15 + h
+    if M == 1:
+        items = [
+            _sweep_counts_txt(s, SP),
+            f"λ matters early: in {_sweep_layers(s, _SWEEP_EARLY_BLOCKS_1)}, λ ≤ {_SWEEP_LOW_LAM:g} costs "
+            f"{_sweep_range(s, 'lam', _SWEEP_EARLY_BLOCKS_1, lambda v: v <= _SWEEP_LOW_LAM)}. DU keeps λ near 1 there.",
+            f"p matters early too: in {_sweep_layers(s, _SWEEP_EARLY_P_BLOCKS_1)}, p ≥ {_SWEEP_HIGH_P:g} costs "
+            f"{_sweep_range(s, 'p', _SWEEP_EARLY_P_BLOCKS_1, lambda v: v >= _SWEEP_HIGH_P)}.",
+            "Later layers barely matter: most values tie. The swings there cost nothing, and gain nothing.",
+        ]
+    else:
+        last = (s["K"] // s["block"] - 1,)
+        items = [
+            _sweep_counts_txt(s, SP),
+            f"A small λ at the end hurts: in {_sweep_layers(s, last)}, λ ≤ {_SWEEP_LOW_LAM:g} costs "
+            f"{_sweep_range(s, 'lam', last, lambda v: v <= _SWEEP_LOW_LAM)}.",
+            f"p must stay large in {_sweep_layers(s, _SWEEP_MID_P_BLOCKS_2)}: p ≤ {_SWEEP_LOW_P:g} there costs "
+            f"{_sweep_range(s, 'p', _SWEEP_MID_P_BLOCKS_2, lambda v: v <= _SWEEP_LOW_P)}.",
+            "So the trained swings are chosen: each block sits at, or ties with, its best value.",
+        ]
+    bullets(sl, 0.5, y, 12.3, 7.35 - y, items, size=10.5, gap=0.02)
+    return sl
+
+
+def add_du_sweep_end_slide():
+    title = "What should the last layers converge to?"
+    sl = add_blank(title, theme="DUNCS",
+                   subtitle="The last 20 layers set to ONE value of λ (left) or p (right); every other layer as trained. "
+                            "Lower is better; 1 = MFOCUSS.")
+    png = _SWEEP_FIG / "sweep_end.png"
+    if not (all(f.exists() for f in _SWEEP_J.values()) and png.exists()):
+        _add_text(sl, 0.5, 2.0, 12, 1, "[run deck/du_layer_sweep.py 1 and 2, then deck/du_layer_sweep_plot.py]", size=14)
+        return sl
+    (s1, SP), (s2, _) = _sweep(1), _sweep(2)
+    w = 12.4
+    from PIL import Image as _Im
+    with _Im.open(png) as im:
+        h = w * im.size[1] / im.size[0]
+    sl.shapes.add_picture(str(png), Inches((SLIDE_W - w) / 2), Inches(1.1), Inches(w), Inches(h))
+    y = 1.15 + h
+
+    def best(s, which):
+        e = s["end"][which]
+        i = int(min(range(len(e["score"])), key=lambda k: e["score"][k]))
+        return s["grid"][which][i], e["score"][i], e["verdict"][i]
+
+    def tally(s):
+        c = SP.counts(s)["end"]
+        return f"{c['better']} better, {c['worse']} worse, {c['tie']} tie"
+    b2l, b1l = best(s2, "lam"), best(s1, "lam")
+    small1 = [sc for v, sc in zip(s1["grid"]["lam"], s1["end"]["lam"]["score"]) if v <= _SWEEP_LOW_LAM]
+    v1 = s1["end"]["lam"]["verdict"]
+    tie_from = s1["grid"]["lam"][max(i for i in range(len(v1)) if v1[i] != "tie") + 1]   # every larger end lambda ties
+    items = [
+        f"Two sources: no constant end wins. Best λ = {b2l[0]:g} scores {b2l[1]:.3f}; DU as trained {s2['s_tr']:.3f}. "
+        f"Of {sum(SP.counts(s2)['end'].values())} constant ends: {tally(s2)}.",
+        f"A small end λ (≤ {_SWEEP_LOW_LAM:g}) for pairs scores {min(v for g, v in zip(s2['grid']['lam'], s2['end']['lam']['score']) if g <= _SWEEP_LOW_LAM):.3f}"
+        f"–{max(v for g, v in zip(s2['grid']['lam'], s2['end']['lam']['score']) if g <= _SWEEP_LOW_LAM):.3f}: worse than MFOCUSS.",
+        f"One source: any end λ from {tie_from:g} up ties ({tally(s1)} overall); "
+        f"a tiny λ scores up to {max(small1):.3f} against {s1['s_tr']:.3f}.",
+    ]
+    bullets(sl, 0.5, y, 12.3, 7.35 - y, items, size=10.5, gap=0.02)
+    return sl
+
+
+def add_du_converge_slide():
+    """2026-12-18: the user's converging schedule (option B), and the same with a penalty toward MFOCUSS (option A)."""
+    title = "A converging λ, p schedule — tried, not adopted"
+    sl = add_blank(title, theme="DUNCS",
+                   subtitle="The user: λ high at the end for one source, small for two; converge, do not oscillate. "
+                            "Synthetic scenes, paired bootstrap per scene type.")
+    png = _SWEEP_FIG / "forms_synth.png"
+    logs = {k: (lambda f: _json.loads(f.read_text(encoding="utf-8")) if f.exists() else None)(
+        _DU_LOGS["synth"].with_name(f"du_hof_150MHz_synth_{k}_log.json")) for k in ("converge", "penalty")}
+    if not (_CONV_CMP.exists() and png.exists() and all(logs.values())):
+        _add_text(sl, 0.5, 2.0, 12, 1, "[run deck/train_du_hof.py --converge / --penalty, deck/du_converge_compare.py, "
+                                       "deck/du_converge_plot.py]", size=14)
+        return sl
+    cmp_ = _json.loads(_CONV_CMP.read_text(encoding="utf-8"))
+    w = 8.3
+    from PIL import Image as _Im
+    with _Im.open(png) as im:
+        h = w * im.size[1] / im.size[0]
+    sl.shapes.add_picture(str(png), Inches(0.25), Inches(1.15), Inches(w), Inches(h))
+    R, P = cmp_["regimes"], logs["penalty"]["regimes"]
+    obj = lambda M, k: R[M]["objective"][k]
+    trails = R["2"]["trails"]
+    items = [
+        ("Option B:", "λ_k, p_k move once from a start value to an end value (a smooth step, 4 coefficients each)."),
+        ("One source:", f"B ties the deployed DU on both rows; validation {obj('1', 'converge'):.3f} vs "
+                        f"{obj('1', 'cosine'):.3f} (× MFOCUSS)."),
+        ("Two sources:", f"no B schedule beat MFOCUSS on validation, so B fell back to MFOCUSS: "
+                         f"{obj('2', 'converge'):.3f} vs {obj('2', 'cosine'):.3f}. It trails on {len(trails)} rows."),
+        ("Option A:", f"the deployed form plus a penalty ({logs['penalty']['penalty']:g} × "
+                      f"mean squared shift). Both regimes kept the deployed DU (generation {P['1']['best_gen']}, "
+                      f"{P['2']['best_gen']})."),
+        ("Decision:", "keep the deployed form (the user, 20 Dec). The sweep on the previous slides shows why: "
+                      "its swings are where the score wants them."),
+    ]
+    bullets(sl, 8.7, 1.2, 4.4, 6.0, [f"{a} {b}" for a, b in items], size=12, gap=0.08)
+    return sl
 
 
 _E150_PRE_DEC07 = _E150.with_name("eval_150_pre_dec07.json")   # the bench before Task 62 (2026-12-07)
@@ -9337,6 +9572,26 @@ def add_explorer_debug_slide():
     ], size=14)
     return sl
 
+_X_LAYER_VIEWS = (("du_layers_a", "λ and p per layer, inside (0, 1)"), ("du_layers_b", "the spectrum per layer, peaks marked"),
+                  ("du_layers_c", "atoms kept per layer"), ("du_layers_d", "the last layer as stems"))
+
+
+def _explorer_layers_slide(k):
+    """2026-12-18: the Output step of DU-MFOCUSS and MFOCUSS shows every layer, in four sub-steps; one slide each."""
+    view, cap = _X_LAYER_VIEWS[k]
+    title = f"Explorer — MFOCUSS's layers, {chr(97 + k)}: {cap}"
+
+    def add():
+        shots = _x_json(_X_SHOTS) if _X_SHOTS.exists() else {}
+        if _x_missing() or view not in shots:
+            return _x_stub(title)
+        sl = add_blank(title, theme=_X_THEME, subtitle=f"DU-MFOCUSS as deployed, {shots[view].get('caption', '')}:"
+                                                       f" the Output step's sub-step {chr(97 + k)} of {len(_X_LAYER_VIEWS)}")
+        _x_shot(sl, view, 0.4, 1.2, w=12.5, h=5.9)
+        return sl
+    return title, add
+
+
 
 def add_explorer_alg_slide():
     """An algorithm tab: the clickable block diagram and one block's demo."""
@@ -9405,6 +9660,7 @@ EXPLORER_SLIDES = [
     ("Explorer — compare any algorithms on any cell", add_explorer_mc_slide),
     ("Explorer — per seed or CDF, on the same scenes", add_explorer_seed_slide),
     ("Explorer — one scene, step by step", add_explorer_debug_slide),
+    *[_explorer_layers_slide(k) for k in range(len(_X_LAYER_VIEWS))],
     ("Explorer — every algorithm as clickable blocks", add_explorer_alg_slide),
     ("Explorer — how it was checked", add_explorer_check_slide),
 ]
@@ -9588,6 +9844,11 @@ def main():
         ("SubspaceNet — why it dropped, and its fix", add_t62_ssn_slide),
         ("DoAFormer vs DoAFormer-Lite — the readout, not the network", add_t62_former_slide),
         *EXPLORER_SLIDES,
+        ("DU-MFOCUSS's λ and p kept inside (0, 1)", add_du_bounds_slide),
+        ("Why each λ and p — one block of layers at a time, one source", lambda: add_du_sweep_slide(1)),
+        ("Why each λ and p — one block of layers at a time, two sources", lambda: add_du_sweep_slide(2)),
+        ("What should the last layers converge to?", add_du_sweep_end_slide),
+        ("A converging λ, p schedule — tried, not adopted", add_du_converge_slide),
         ("Training order — single and pair batches, interleaved", add_batch_order_slide),
         ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
         ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -9809,6 +10070,11 @@ def main():
         ("SubspaceNet — why it dropped, and its fix", add_t62_ssn_slide),
         ("DoAFormer vs DoAFormer-Lite — the readout, not the network", add_t62_former_slide),
         *EXPLORER_SLIDES,
+        ("DU-MFOCUSS's λ and p kept inside (0, 1)", add_du_bounds_slide),
+        ("Why each λ and p — one block of layers at a time, one source", lambda: add_du_sweep_slide(1)),
+        ("Why each λ and p — one block of layers at a time, two sources", lambda: add_du_sweep_slide(2)),
+        ("What should the last layers converge to?", add_du_sweep_end_slide),
+        ("A converging λ, p schedule — tried, not adopted", add_du_converge_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -9939,6 +10205,11 @@ def main():
         ("SubspaceNet — why it dropped, and its fix", add_t62_ssn_slide),
         ("DoAFormer vs DoAFormer-Lite — the readout, not the network", add_t62_former_slide),
         *EXPLORER_SLIDES,
+        ("DU-MFOCUSS's λ and p kept inside (0, 1)", add_du_bounds_slide),
+        ("Why each λ and p — one block of layers at a time, one source", lambda: add_du_sweep_slide(1)),
+        ("Why each λ and p — one block of layers at a time, two sources", lambda: add_du_sweep_slide(2)),
+        ("What should the last layers converge to?", add_du_sweep_end_slide),
+        ("A converging λ, p schedule — tried, not adopted", add_du_converge_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),

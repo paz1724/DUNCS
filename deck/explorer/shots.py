@@ -22,7 +22,11 @@ READY_S, SETTLE_S, POLL_S = 120.0, 2.5, 0.5      # wait for the marked elements,
 CLIP_PAD = 8                                     # CSS px around a view's clip
 DEBUG_STEP = "output"                            # the debug view opens on the step whose pill names this
 STEP_S = 1.0                                     # seconds after each scripted control change
+AFTER_STEPS = ("#p-", "#d-sub")                  # elements that appear only once the scripted steps ran
 PILOT_TAB, PILOT_BLK = "swin_c", 5               # the pilot tab the decks show: DoA-Swin-Tok (C), its MAP block
+LAYER_ALG, LAYER_CELL, LAYER_SCENE = "du", "multipath15|Sim\u2192Sim", 1   # 2026-12-18: DU-MFOCUSS's layers, one scene
+LAYER_CELL_TEXT = "multipath \u2265 15\u00b0, Sim\u2192Sim"
+LAYER_PARTS = ("schedule", "heat", "sparse", "stems")    # the Output step's sub-steps, in dbg.js's Dbg.PARTS order
 
 
 def views():
@@ -41,7 +45,7 @@ def views():
             "[...document.querySelectorAll('button')].find(b => b.textContent === 'all pair cells').click()"]
     step = (f"[...document.querySelectorAll('#d-pills > *')].find(b => b.textContent.toLowerCase()"
             f".includes({json.dumps(DEBUG_STEP)})).click()")
-    # (view, hash, steps run first, the region to capture, the elements a slide marks);
+    # (view, hash, steps run first, the region to capture, the elements a slide marks[, the caption a slide states]);
     # "card:<title>" = the card with that heading
     return [
         ("flow", q(tab="flow"), [], ["header", "card:The processing chain"],
@@ -59,6 +63,11 @@ def views():
          ["#c-rankall", "#cand tr[data-k=caps]"]),
         ("alg_pilot", q(tab=f"alg:{PILOT_TAB}", open=PILOT_TAB, blk=f"{PILOT_TAB}:{PILOT_BLK}"), [], ["#main"],
          [".diagram", ".demo"]),
+        # 2026-12-18: the Output step's four sub-steps for DU-MFOCUSS as deployed, on one scene
+        *[(f"du_layers_{chr(97 + k)}", q(tab="estimator", cell=LAYER_CELL, sel=LAYER_ALG, dbg=LAYER_ALG, i=LAYER_SCENE),
+           [f"Dbg.steps.length && (App.st.step = Dbg.steps.findIndex(t => t.part === {json.dumps(part)}), Dbg.draw())"],
+           ["#d-pills", "#d-sub", "#d-plot"], ["#d-plot .main-svg"], f"{LAYER_CELL_TEXT}, scene {LAYER_SCENE}")
+          for k, part in enumerate(LAYER_PARTS)],
     ]
 
 
@@ -130,10 +139,10 @@ def main():
     try:
         pg = Page(port)
         pg.call("Emulation.setDeviceMetricsOverride", width=VIEW_W, height=VIEW_H, deviceScaleFactor=SCALE, mobile=False)
-        for name, h, steps, clip_sels, marks in views():
+        for name, h, steps, clip_sels, marks, *cap in views():
             pg.call("Page.navigate", url="about:blank")
             pg.call("Page.navigate", url=URL + h)
-            wait_for(pg, clip_sels + [m for m in marks if not m.startswith("#p-")])
+            wait_for(pg, [m for m in clip_sels + marks if not m.startswith(AFTER_STEPS)])
             for js in steps:
                 pg.js(js)
                 time.sleep(STEP_S)
@@ -151,7 +160,7 @@ def main():
             for s in marks:
                 r = pg.js(f"__rect({json.dumps(s)})")
                 mk[s] = [round((r[0] - x0) / w, 4), round((r[1] - y0) / hh, 4), round(r[2] / w, 4), round(r[3] / hh, 4)]
-            meta[name] = dict(w=round(w * SCALE), h=round(hh * SCALE), hash=h, marks=mk)
+            meta[name] = dict(w=round(w * SCALE), h=round(hh * SCALE), hash=h, marks=mk, **({"caption": cap[0]} if cap else {}))
             print("shot", name, meta[name]["w"], "x", meta[name]["h"], flush=True)
     finally:
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(edge.pid)], capture_output=True)

@@ -79,7 +79,7 @@ def _du(E, F, np, bf, x, M):
     du = E.LEARNED[F.DOM]["du"]
     H = du.hof
     lam0, p0 = H.mfocuss_schedules(x, M)
-    fl, fp = du.factors(M)
+    dl, dp = du.shifts(M)
     lam, p = du.schedules(x, M)
     raw = du(x, M)
     spec = H.last_spectrum.copy()
@@ -135,8 +135,8 @@ def _du(E, F, np, bf, x, M):
     a1, a2 = E.MG[i1][:, None], E.MG[i2][None, :]
     Lg = x.size * np.log(np.maximum(t - E.fit_pairs(E.A[:, i1], E.A[:, i2], R), E.DU_PRIOR_POWER_FLOOR * t))
     ok = (a1 < a2) & E.apart(a1, a2)
-    return dict(lam0=lam0, p0=p0, fl=fl, fp=fp, lam=lam, p=p, theta=du.theta[du.regime(M)].copy(), basis=du.basis.copy(),
-                K=du.K, n_basis=du.n_basis, p_max=du.p_max, raw=np.sort(raw), spec=spec, K_run=K_run, s=s, g0=g0,
+    return dict(lam0=lam0, p0=p0, dl=dl, dp=dp, lam=lam, p=p, theta=du.theta[du.regime(M)].copy(), basis=du.basis.copy(),
+                K=du.K, n_basis=du.n_basis, s_max=du.s_max, raw=np.sort(raw), spec=spec, K_run=K_run, s=s, g0=g0,
                 nf=nf, nf_rms=H.nf_rms, idx=idx, m1=int(idx.sum()), U=U, sv=sv, om=om, Vh=Vh, B1=B1, gam1=gam1, pre=pre, pw=pw, live=live,
                 svd_floor=H.svd_floor, prune=H.prune_gamma_th, Af=H.Af.copy(), az=H.az.copy(), ref=np.sort(ref),
                 est=np.sort(est), w=ev["w"], coh=ev["coh_refined"], w_inc=E.DU_PRIOR_W_INC, w_coh=E.DU_PRIOR_W_COH,

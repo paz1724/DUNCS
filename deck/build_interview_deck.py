@@ -110,7 +110,7 @@ LITE_CPU = I.COST["cpu"]["ms_batch1"]["DoAFormer-Lite"]["reuse15"]          # sa
 BETA = {k: float(I._SD[f"map_{k}"].flatten()[0]) for k in ("beta_single", "beta_pair_inc", "beta_pair_coh", "kappa")}
 N_BASIS = I.DUH_D["n_basis"]
 N_REG = len(I.DUHofMFOCUSS.REGIMES)
-assert N_BASIS * 2 * N_REG == I.DU_PARAMS, "DU's learned-number count no longer matches basis x factors x regimes"
+assert N_BASIS * 2 * N_REG == I.DU_PARAMS, "DU's learned-number count no longer matches basis x shifts x regimes"
 MAX_IT = I.HOF_D["max_iters"]
 h2h = lambda a, b: I.H2H[(a, b)]                            # [beats, ties, trails] of 15 cells
 hold = lambda a, b: [len(I.HOLD["verdicts"][f"{a} vs {b}"][w]) for w in ("beats", "ties", "trails")]
@@ -783,18 +783,18 @@ def b_du():
                [r"$\gamma^{(0)}_g$", r"$\mathbf B$", None, None, r"$\mathbf B$", r"$\hat{\boldsymbol\theta}^{\mathrm{raw}}$"],
                col, y=2.1, h=0.95, x0=0.9, x1=12.2, gap=0.5, size=12)
     tex_label(sl, r"$\mathbf X$", 0.55, 2.35, 0.6, pt=16); B._arrow(sl, 0.7, 2.57, 0.88, 2.57, col)
-    B._box(sl, xs[1][0], 1.0, xs[4][0] + xs[4][1] - xs[1][0], 0.6, f"learned factors: {I.DU_PARAMS} numbers", col, size=12)
+    B._box(sl, xs[1][0], 1.0, xs[4][0] + xs[4][1] - xs[1][0], 0.6, f"learned λ, p shifts: {I.DU_PARAMS} numbers", col, size=12)
     for i in (1, 2, 4):
         B._arrow(sl, xs[i][0] + xs[i][1] / 2, 1.62, xs[i][0] + xs[i][1] / 2, 2.08, col)
     tex_label(sl, r"$(\lambda_k,\,p_k)$", xs[2][0] + xs[2][1] + 0.25, 1.65, 1.6, pt=12)
     b_cols(sl, "explain unfolding with an algorithm you can name.",
            ["X, start, a row of layers.", "the learned box on top, arrows down.", "peaks, then the readout."],
            ["Each layer is one MFOCUSS iteration.",
-            "Zero factors = MFOCUSS exactly: it starts at the baseline.",
+            "Zero shifts = MFOCUSS exactly: it starts at the baseline.",
             "Trained by CMA-ES: peak picking has no gradient."],
            "why not backprop? Pruning and hard peaks break gradients.",
            ["X", "gamma", "Bm", "k", "K", "lam", "p", "thraw"])
-    A.notes(sl, f"K = {I.K_DU} layers. Learned numbers: {N_BASIS} cosine coefficients x 2 factors x {N_REG} regimes "
+    A.notes(sl, f"K = {I.K_DU} layers. Learned numbers: {N_BASIS} cosine coefficients x 2 shifts (λ, p) x {N_REG} regimes "
                 f"= {I.DU_PARAMS} (du_params.json). Training: the DU training script (CMA-ES).")
 
 
@@ -975,17 +975,17 @@ def build_derivations():
        "herm"])
     d("D8", "D8. Deep unfolding: DU-MFOCUSS", "Iterations become layers; a few numbers are learned",
       [r"\textbf{1. Unroll.} One MFOCUSS iteration = one layer; $K=%d$ layers in a row." % I.K_DU,
-       r"\textbf{2. Learned schedule.} $\displaystyle\ln f^{\lambda}_k=\sum_{b=0}^{%d}\vartheta^{\lambda}_b\cos\frac{\pi bk}{K-1}$; the same form for $f^p_k$." % (N_BASIS - 1),
-       r"\textbf{3. Apply.} $\lambda_k=\lambda^0_kf^{\lambda}_k,\quad p_k=\min(p^0_kf^{p}_k,\,1)$",
-       r"\textbf{4. Zero start.} $\vartheta=0\Rightarrow f=1\Rightarrow$ exactly MFOCUSS: DU starts at its baseline.",
-       r"\textbf{5. Size.} %d coefficients $\times$ 2 factors $\times$ %d regimes $=%d$ numbers." % (N_BASIS, N_REG, I.DU_PARAMS),
+       r"\textbf{2. Learned shift.} $\displaystyle\Delta^{\lambda}_k=\Delta_{\max}\tanh\Big(\tfrac{1}{\Delta_{\max}}\sum_{b=0}^{%d}\vartheta^{\lambda}_b\cos\frac{\pi bk}{K-1}\Big)$; the same form for $\Delta^p_k$." % (N_BASIS - 1),
+       r"\textbf{3. Apply.} $\operatorname{logit}\lambda_k=\operatorname{logit}\lambda^0_k+\Delta^{\lambda}_k$, $p_k$ likewise: both stay inside $(0,1)$.",
+       r"\textbf{4. Zero start.} $\vartheta=0\Rightarrow\Delta=0\Rightarrow$ exactly MFOCUSS: DU starts at its baseline.",
+       r"\textbf{5. Size.} %d coefficients $\times$ 2 shifts $\times$ %d regimes $=%d$ numbers." % (N_BASIS, N_REG, I.DU_PARAMS),
        r"\textbf{6. Training.} Pruning and peak picking give no useful gradient: CMA-ES searches $\vartheta$.",
        r"\textbf{7. Objective.} Mean RMS-GOSPA ratio to MFOCUSS, plus the largest ratio's excess over 1."],
       ["Unfolding keeps the algorithm: every layer is still an MFOCUSS step.",
        f"Against MFOCUSS: beats {rb[0]}, ties {rb[1]}, trails {rb[2]} of {NCELL} cells.",
        "A candidate is kept only if it trails MFOCUSS nowhere on validation."],
-      ("Why a cosine basis?", f"A smooth schedule over {I.K_DU} layers from {N_BASIS} numbers per factor: little to overfit."),
-      ["k", "K", "lam", "p", "lam0", "flam", "vth", "pic"])
+      ("Why a cosine basis?", f"A smooth schedule over {I.K_DU} layers from {N_BASIS} numbers per shift: little to overfit."),
+      ["k", "K", "lam", "p", "lam0", "dlam", "dmax", "logit", "vth", "pic"])
     d("D9", "D9. The transformer (1 of 2): tokens and encoder", "From the snapshots to the encoder's memory",
       [r"\textbf{1. Tokens.} $\displaystyle\mathbf z_n=\frac{[\operatorname{Re}\hat{\mathbf R}_{n,:}\ \operatorname{Im}\hat{\mathbf R}_{n,:}]}{\lVert\hat{\mathbf R}\rVert_F},\ n\le N;\quad"
        r"\mathbf z_{N+t}=\frac{[\operatorname{Re}\mathbf x_t^T\ \operatorname{Im}\mathbf x_t^T]}{\lVert\mathbf X\rVert_F}$",
@@ -1107,7 +1107,7 @@ def e_table():
 
 
 def e_where():
-    sl = new("E2. Where the top 3 win", "Results", f"Per scenario and column, with the bound; {NSC} scenes per point",
+    sl = new("E2. Where the top 3 win", "Results", f"Per scenario and column, with the CRLB reference; {NSC} scenes per point",
              part="E")
     with plt.rc_context({"text.usetex": False}):
         png = I.chart_top3()
@@ -1117,7 +1117,7 @@ def e_where():
         "One source: all three equal.",
         f"Pairs: the two transformers lead; DoAFormer beats DU in {tb[0]} of {NCELL}.",
         f"Lite trails DoAFormer in {len(TRAIL_CELLS)} cells.",
-        "Dashed: CRLB × √M, the bound on GOSPA's scale (D6)."], size=14)
+        "Dashed: CRLB × √M, a reference on GOSPA's scale (D6)."], size=14)
     A.notes(sl, "Chart: build_impl_deck.chart_top3 (the implementation deck's figure).")
 
 

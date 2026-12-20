@@ -147,6 +147,7 @@ class HofDOA:
         self.lambda_bucket_medians = np.asarray(lambda_bucket_medians, float)
         self.last_spectrum = self.last_grid = None
         self.last_count = self.last_lambda = None
+        self.last_skipped = False
 
     def _peaks(self, y, valid, n, min_dist):
         """matlab_findpeaks over the cone, spaced on the azimuths as MATLAB stores them (az_matlab: a nominal 3.0
@@ -159,13 +160,16 @@ class HofDOA:
     # ---- ML: cArray.Calc_DOA_ML -> DOA_BF ----
     def _skip_edge_ml(self, x):
         """Calc_DOA_Core's Determine_skip_DOA (bSkipifEdgeML): True when the beamscan maximum is the
-        dictionary's first or last atom, in which case Hof runs no DF and returns no DOA."""
+        dictionary's first or last atom, in which case Hof runs no DF and returns no DOA. last_skipped says
+        which happened, so a viewer can tell this beamscan from the method's own spectrum."""
+        self.last_skipped = False
         if not self.skip_if_edge_ml:
             return False
         s = bf_spectrum(x, self.Af)
         if np.argmax(s) not in (0, len(s) - 1):
             return False
         self.last_spectrum, self.last_grid = 10 * np.log10(s), self.az
+        self.last_skipped = True
         return True
 
     def ml(self, x, M):
@@ -200,11 +204,13 @@ class HofDOA:
         nearest the scene's. It reads no SNR and no source count."""
         return float(self.lambda_buckets[np.argmin(np.abs(eig_entropy(x) - self.lambda_bucket_medians))])
 
-    def mfocuss_core(self, Y_in, Phi, gamma_init, lam_sched=None, p_sched=None):
+    def mfocuss_core(self, Y_in, Phi, gamma_init, lam_sched=None, p_sched=None, trace=None):
         """cArray.MFOCUSS_Core in the HH_DOA configuration (muMode "Power", bNormMu, no optimize).
 
         lam_sched / p_sched give iteration k its own lambda and p (default: Hof's schedule). Returns
         X (G x L, the recovered rows at the input's scale, zeros where pruned) and the iteration count.
+        trace: a list that receives, per iteration, the lambda and p it used, the atoms it kept, and its
+        power spectrum (G, at the input's scale, 0 where pruned); None records nothing.
         """
         if lam_sched is None or p_sched is None:
             lam_h, p_h = self.schedules()
@@ -238,6 +244,9 @@ class HofDOA:
             mu = np.zeros_like(mu_old)
             mu[index] = muGal
             gamma[index] = (np.sum(np.abs(muGal) ** 2, axis=1) / L) ** (1 - p / 2)  # muMode "Power"
+            if trace is not None:
+                trace.append({"lam": float(lam), "p": float(p), "atoms": m,
+                              "power": np.sum(np.abs(mu) ** 2, axis=1) / L / normFactor ** 2})
             count += 1
             if count >= self.max_iters:
                 break
@@ -343,10 +352,10 @@ class HofDOA:
             self.last_lambda = self.lambda_opt(x)
         return self.schedules(self.last_lambda)
 
-    def mfocuss(self, x, M, lam_sched=None, p_sched=None):
+    def mfocuss(self, x, M, lam_sched=None, p_sched=None, trace=None):
         """Hof MFOCUSS estimate: gamma starts from the normalized ML spectrum, the recovered rows
         give the power spectrum, and its M largest peaks in the cone are the DOAs. With no schedules
-        given, mfocuss_schedules picks them for this scene."""
+        given, mfocuss_schedules picks them for this scene. trace: see mfocuss_core."""
         self.last_lambda = None
         if self._skip_edge_ml(x):
             return np.array([])
@@ -354,7 +363,7 @@ class HofDOA:
             lam_sched, p_sched = self.mfocuss_schedules(x, M)
         s = bf_spectrum(x, self.Af)
         gamma_init = s / np.sqrt(np.sum(np.abs(s) ** 2))               # Determine_gamma_init(initByML)
-        X, self.last_count = self.mfocuss_core(x, self.Af, gamma_init, lam_sched, p_sched)
+        X, self.last_count = self.mfocuss_core(x, self.Af, gamma_init, lam_sched, p_sched, trace)
         pw = np.abs(np.sum(np.abs(X) ** 2, axis=1) / X.shape[1])         # Calc_power_spectrum
         pw[pw == 0] = EPS
         spec = 10 * np.log10(pw)

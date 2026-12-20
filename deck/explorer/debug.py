@@ -14,9 +14,14 @@ import numpy as np
 import torch
 
 import deck.explorer.engine as X
+from src.methods_pack.hof_doa import EPS as HOF_EPS     # MFOCUSS reads a pruned atom as this power
 E, D = X.E, X.D
 DB_FLOOR = -40.0                       # spectra are shown in dB re. their maximum, clipped here
 SPEC_DECIMALS = 3
+LAYER_POOL_DEG = 0.5                   # the per-layer heat map: max over each bin of this width (Hof's grid is 0.1 deg)
+LAYER_DECIMALS = 1                     # its dB values
+LAYERED = ("du", "mfocuss")            # algorithms whose layers (MFOCUSS iterations) the debug panel shows
+WEAK_PEAK_DB = -20.0                   # a layer's marked peak under this (dB re. its max) is called a weak side lobe
 FIGS = X.OUT / "figs"
 FIG_CODE = X.ROOT / "deck/algo_deck_figures.py"   # a change to the figure code redraws every cached block figure
 DECK_VALS = X.ROOT / "data/simulations/results/algo_deck_figures.json"   # the deck's figures' legend values
@@ -48,6 +53,11 @@ def spectrum(setup, x, M, dom):
     """The curve the algorithm read its angles from, right after raw_estimate() ran (inside applied())."""
     alg, L = setup["alg"], E.LEARNED[dom]
     hk = X.ALGOS[alg]["hof"]
+    h = E.HOF[hk] if hk else L["du"].hof if alg == "du" else None
+    if h is not None and h.last_skipped:          # Hof's edge rule: no DF ran; last_spectrum is the beamscan
+        return dict(kind="skipped", label="beamscan (no DF ran: Hof's edge rule)", grid=_r(h.last_grid, 2),
+                    db=_db(10 ** (np.asarray(h.last_spectrum) / 10)),
+                    edge=round(float(h.last_grid[int(np.argmax(h.last_spectrum))]), 2))
     if hk:
         h = E.HOF[hk]
         return dict(kind="spectrum", label=f"{X.ALGOS[alg]['name']} spectrum", grid=_r(h.last_grid, 2),
@@ -61,6 +71,51 @@ def spectrum(setup, x, M, dom):
                     grid=_r(np.rad2deg(dm.angels.detach().cpu().numpy()).ravel(), 2),
                     db=_db(dm.music_spectrum.detach().cpu().numpy().reshape(-1) ** 2))
     return likelihood(x, M)                      # ML-2D, ML-AP and the networks' MAP read the ML fit
+
+
+def layers(setup, x, M, dom, raw):
+    """MFOCUSS's iterations on this scene (DU-MFOCUSS's layers): the lambda and p each used, the atoms it kept, and its
+    spectrum, as HofDOA.mfocuss traces them (inside applied()). None for other algorithms and for a skipped scene."""
+    alg = setup["alg"]
+    if alg not in LAYERED:
+        return None
+    if alg == "du":
+        du = E.LEARNED[dom]["du"]
+        h = du.hof
+        lam, p = du.schedules(x, M)
+        base = h.mfocuss_schedules(x, M)                 # MFOCUSS's own schedule, which DU shifts
+        run = lambda tr: du(x, M, trace=tr)
+    else:
+        h = E.HOF["mfocuss"]
+        lam, p = h.mfocuss_schedules(x, M)
+        base = None
+        run = lambda tr: h.mfocuss(x, M, trace=tr)
+    tr = []
+    est = np.sort(np.atleast_1d(np.asarray(run(tr), float)))
+    if h.last_skipped:
+        return None
+    if not np.array_equal(est, np.sort(raw)):              # the traced run must be the run shown
+        raise RuntimeError(f"traced {alg} gave {est}, the run {raw}")
+    g = np.asarray(h.last_grid, float)
+    w = max(1, int(round(LAYER_POOL_DEG / float(g[1] - g[0]))))
+    n = len(g) // w * w
+    valid = np.abs(g) <= h.cone_deg
+    heat, above, peaks, peak_db = [], [], [], []
+    for t in tr:
+        pw = np.where(t["power"] > 0, t["power"], HOF_EPS)
+        db = 10 * np.log10(pw / pw.max())
+        heat.append(np.round(np.maximum(db[:n].reshape(-1, w).max(axis=1), DB_FLOOR), LAYER_DECIMALS).tolist())
+        above.append(int(np.sum(db >= DB_FLOOR)))
+        pk, loc = h._peaks(db[valid], valid, M, h.min_dist)
+        peaks.append(_r(loc, 2))
+        peak_db.append(_r(pk, LAYER_DECIMALS))
+    sched = lambda l_, p_: dict(lam=[float(v) for v in l_], p=[float(v) for v in p_])
+    return dict(K=len(lam), run=len(tr), sched=sched(lam, p), base=None if base is None else sched(*base),
+                lam_used=[t["lam"] for t in tr], p_used=[t["p"] for t in tr],
+                grid=_r(g[:n].reshape(-1, w).mean(axis=1), 2), heat=heat, atoms=[t["atoms"] for t in tr],
+                above=above, peaks=peaks, peak_db=peak_db, weak_db=WEAK_PEAK_DB, G=len(g), floor=DB_FLOOR, bounds=[0.0, 1.0],
+                form=E.LEARNED[dom]["du"].form if alg == "du" else None,
+                s_max=E.LEARNED[dom]["du"].s_max if alg == "du" else None, mcp=False)
 
 
 def likelihood(x, M):
@@ -121,6 +176,7 @@ def item(jid, cell, i):
         with X.applied(st, dom):
             raw = np.atleast_1d(np.asarray(X.raw_estimate(st, x, M, dom), float))
             spec = spectrum(st, x, M, dom)
+            lay = layers(st, x, M, dom, raw)
             net = X.ALGOS[st["alg"]].get("net")
             if net:                                     # the network's own mu and sigma, and the curve MAP reads
                 m = X.NETS[dom][net]
@@ -143,7 +199,7 @@ def item(jid, cell, i):
                    path_phase_deg=round(float(np.rad2deg(parts.get("path_phase", 0.0))), 2),
                    datasim=X.COLS[cell.split("|")[1]][2]),
         eig=_r(eig, 9), beamscan=dict(grid=_r(E.MG, 2), db=_db(E.beamscan(x))),
-        output=spec, raw=_r(raw), refine=ref, est=sc["est"], score=sc))
+        output=spec, layers=lay, raw=_r(raw), refine=ref, est=sc["est"], score=sc))
 
 
 # ---------------------------------------------------------------- block figures

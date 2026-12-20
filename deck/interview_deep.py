@@ -8,6 +8,7 @@ Numbers come from the data, never typed; sizes from interview_sizes.py. The buil
 each parent slide, then finish() before it resolves its links.
 """
 import hashlib
+import re
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -635,15 +636,19 @@ def fig_factors(path):
     ax.axhline(0, color=INK, lw=0.8); ax.set_xticks(range(nb)); ax.set_xlabel(r"$b$"); ax.legend(fontsize=7)
     ax.set_title(r"learned coefficients (pair)")
     ax = axs[1, 0]
-    ax.plot(k, np.log(u["fl"]), "-o", color=PAL[0], ms=4, markevery=5, label=r"$\ln f^\lambda_k$")
-    ax.plot(k, np.log(u["fp"]), "-s", color=PAL[1], ms=4, markevery=5, label=r"$\ln f^p_k$")
-    ax.axhline(0, color=INK, lw=0.8, ls=":"); ax.set_xlabel(r"layer $k$"); ax.legend(fontsize=7); ax.set_title(r"$\mathcal B\boldsymbol\vartheta$")
+    ax.plot(k, u["dl"], "-o", color=PAL[0], ms=4, markevery=5, label=r"$\Delta^\lambda_k$")
+    ax.plot(k, u["dp"], "-s", color=PAL[1], ms=4, markevery=5, label=r"$\Delta^p_k$")
+    for v in (-u["s_max"], 0, u["s_max"]):
+        ax.axhline(v, color=INK, lw=0.8, ls=":")
+    ax.set_xlabel(r"layer $k$"); ax.legend(fontsize=7)
+    ax.set_title(r"$\Delta_{\max}\tanh(\mathcal B\boldsymbol\vartheta/\Delta_{\max})$, bounds $\pm\Delta_{\max}$ dotted")
     ax = axs[1, 1]
     ax.semilogy(k, u["lam0"], ":o", color=PAL[0], mfc="white", ms=4, markevery=5, label=r"$\lambda^0_k$")
     ax.semilogy(k, u["lam"], "-o", color=PAL[0], ms=4, markevery=5, label=r"$\lambda_k$")
     ax.semilogy(k, u["p0"], ":s", color=PAL[1], mfc="white", ms=4, markevery=5, label=r"$p^0_k$")
     ax.semilogy(k, u["p"], "-s", color=PAL[1], ms=4, markevery=5, label=r"$p_k$")
-    ax.set_xlabel(r"layer $k$"); ax.legend(fontsize=7, ncol=2); ax.set_title(r"schedule: MFOCUSS's (hollow) and DU's")
+    ax.axhline(1, color=INK, lw=0.8, ls=":")
+    ax.set_xlabel(r"layer $k$"); ax.legend(fontsize=7, ncol=2); ax.set_title(r"schedule: MFOCUSS's (hollow), DU's; bound 1 dotted")
     _save(fig, path)
 
 
@@ -946,7 +951,30 @@ def _scene():
             f"truth {', '.join(f'{t:.1f}°' for t in np.sort(m['gt']))}.")
 
 
+CODE_ROOT = Path(__file__).resolve().parents[1]      # the repo: code references are relative to it
+CODE_REF = re.compile(r"([A-Za-z_][\w.]*) \((?:([\w/]+\.py))?:(\d+)\)")   # "name (file:line)" or "name (:line)"
+
+
+def _code_lines(code):
+    """Each 'name (file:line)' and 'name (:line)' of a code reference, with the line read from the source now: typed
+    by hand they went stale when the files grew (2026-12-20)."""
+    cur = [None]
+
+    def fix(m):
+        name, f = m[1], m[2] or cur[0]
+        cur[0] = f
+        short = name.split(".")[-1]
+        lines = (CODE_ROOT / f).read_text(encoding="utf-8").splitlines()
+        defs = [i for i, l in enumerate(lines, 1) if re.search(rf"^\s*(def|class)\s+{re.escape(short)}\b", l)]
+        hit = defs or [i for i, l in enumerate(lines, 1) if re.search(rf"^\s*{re.escape(short)}\s*=", l)]
+        if not hit:
+            raise KeyError(f"{name}: no definition in {f}")
+        return f"{name} ({m[2] or ''}:{min(hit, key=lambda i: abs(i - int(m[3])))})"   # several: the nearest
+    return CODE_REF.sub(fix, code)
+
+
 def _notes(code, data):
+    code = _code_lines(code)
     return (f"Code: {code}\nData: deck/interview_deep_data.py ({data}), cached in data/simulations/results/interview_deep.pkl; "
             f"each array is asserted equal to the production code's.\n{_scene()}")
 
@@ -962,7 +990,7 @@ USES = {
     "lite5": {1: ["m"], 2: ["A", "herm"], 3: ["Pp", "PA"], 4: ["Pp", "R", "dp_tr", "thv"], 5: ["M", "thv"],
               6: ["mu", "sig", "thv", "m"], 7: ["thv"]},
     "du1": {2: ["T", "herm", "ag"], 3: ["s", "g"]},
-    "du2": {1: ["pic"], 2: ["dp_Bcos"], 3: ["flam"], 4: ["vth", "flam"]},
+    "du2": {1: ["pic"], 2: ["dp_Bcos"], 3: ["dlam"], 4: ["vth", "dlam", "lam", "p", "lam0"]},
     "du3": {1: ["X"], 2: ["gamma", "g"], 3: ["Ad", "dp_I", "Dg", "dp_diag", "herm"], 4: ["vs", "lam"],
             5: ["Dg", "UV", "om", "herm", "dp_Y", "dp_I"], 6: ["Bm", "dp_Y", "Ad", "dp_I"], 7: ["Bm", "T"], 8: ["lam", "p"]},
     "du4": {1: ["dp_chi", "T"]},
@@ -1188,7 +1216,7 @@ def _specs():
             r"MFOCUSS's own schedule for this scene: DU's starting point.", ["lam0", "k", "K"],
             {"lam0": "%g, %g (constant)" % (du["lam0"][0], du["p0"][0]) if np.allclose(du["lam0"], du["lam0"][0]) else "%g, %g" % (du["lam0"][0], du["p0"][0]),
              "K": str(du["K"])}),
-    ], "HofDOA.mfocuss_schedules (src/methods_pack/hof_doa.py:335); bf_spectrum (src/methods_pack/hof_doa.py:89)", "_du"))
+    ], "HofDOA.mfocuss_schedules (src/methods_pack/hof_doa.py:344); bf_spectrum (src/methods_pack/hof_doa.py:89)", "_du"))
     out.append(_form("du1", "du1", "C", du_t, "C2.1 MFOCUSS front end", "dict",
                      [("Top:", "the dictionary's phases: each column is one direction."),
                       ("Bottom left:", "each snapshot's beamscan, and their mean."),
@@ -1196,26 +1224,32 @@ def _specs():
                      [r"\gamma^{(0)}_g=\frac{s(\theta_g)}{\lVert s\rVert_2}"], ["Ad", "ag", "s", "gamma", "thg"],
                      "bf_spectrum (src/methods_pack/hof_doa.py:89)", "_du"))
 
-    out.append(_steps("du2", "du2", "C", du_t, "C2.2 Learned layer factors", [
+    out.append(_steps("du2", "du2", "C", du_t, "C2.2 Learned layer shifts", [
         _st(U(r"\mathcal B", sz(du["K"], du["n_basis"])) + r",\quad\mathcal B_{kb}=\cos\frac{\pi b(k-1)}{K-1}",
             r"%d smooth cosines over %d layers. The code counts layers from 0." % (du["n_basis"], du["K"]),
             ["dp_Bcos", "dp_b", "k", "K"]),
-        _st(U(r"\ln\mathbf f^{\lambda}", sz(du["K"], 1)) + r"=\mathcal B\," + U(r"\boldsymbol\vartheta^{\lambda}", sz(du["n_basis"], 1))
-            + r",\quad\ln\mathbf f^{p}=\mathcal B\,\boldsymbol\vartheta^{p}",
-            r"A smooth log-factor per layer from %d numbers per factor; one set per regime." % du["n_basis"], ["flam", "vth"],
-            {"vth": r"$\vartheta^\lambda_0=%.2f$, $\vartheta^p_0=%.2f$" % (du["theta"][0][0], du["theta"][1][0])}),
-        _st(r"\lambda_k=\lambda^0_kf^{\lambda}_k,\qquad p_k=\min(p^0_kf^{p}_k,\,%g)" % du["p_max"],
-            r"Scale MFOCUSS's schedule. $p$ stays at most 1, where FOCUSS's measure is defined.", ["lam", "p", "lam0"],
-            {"lam": "%.2g .. %.2g" % (du["lam"][0], du["lam"][-1])}),
-        _st(txt=r"$\boldsymbol\vartheta=\mathbf 0\Rightarrow f^\lambda_k=f^p_k=1$ in every layer.",
+        _st(U(r"\boldsymbol\Delta^{\lambda}", sz(du["K"], 1)) + r"=\Delta_{\max}\tanh\big(\mathcal B\,"
+            + U(r"\boldsymbol\vartheta^{\lambda}", sz(du["n_basis"], 1)) + r"/\Delta_{\max}\big)"
+            + r",\quad\boldsymbol\Delta^{p}\ \text{likewise}",
+            r"A smooth log-odds shift per layer from %d numbers per shift; one set per regime." % du["n_basis"],
+            ["dlam", "dmax", "vth"],
+            {"vth": r"$\vartheta^\lambda_0=%.2f$, $\vartheta^p_0=%.2f$" % (du["theta"][0][0], du["theta"][1][0]),
+             "dmax": "%g" % du["s_max"]}),
+        _st(r"\operatorname{logit}\lambda_k=\operatorname{logit}\lambda^0_k+\Delta^{\lambda}_k,\qquad"
+            r"\operatorname{logit}p_k=\operatorname{logit}p^0_k+\Delta^{p}_k",
+            r"Shift MFOCUSS's schedule in log-odds: $\lambda_k$ and $p_k$ stay strictly inside $(0,1)$.",
+            ["lam", "p", "lam0", "logit"],
+            {"lam": "%.2g .. %.2g" % (du["lam"].min(), du["lam"].max()), "p": "%.2g .. %.2g" % (du["p"].min(), du["p"].max())}),
+        _st(txt=r"$\boldsymbol\vartheta=\mathbf 0\Rightarrow\Delta^\lambda_k=\Delta^p_k=0$: $\lambda_k=\lambda^0_k$, $p_k=p^0_k$ in every layer.",
             why=r"DU starts exactly at MFOCUSS, its classical special case."),
-    ], "DUHofMFOCUSS.factors (src/models_pack/du_hof_mfocuss.py:42), schedules (:47)", "_du"))
-    out.append(_form("du2", "du2", "C", du_t, "C2.2 Learned layer factors", "factors",
+    ], "DUHofMFOCUSS.shifts (src/models_pack/du_hof_mfocuss.py:78), bounded (:84), schedules (:91)", "_du"))
+    out.append(_form("du2", "du2", "C", du_t, "C2.2 Learned layer shifts", "factors",
                      [("Top:", "the six basis columns and the learned coefficients."),
-                      ("Bottom left:", "their products: one log-factor per layer."),
-                      ("Bottom right:", "MFOCUSS's schedule (hollow) and DU's (filled).")],
-                     [r"\ln\mathbf f^{\lambda}=\mathcal B\,\boldsymbol\vartheta^{\lambda}"], ["dp_Bcos", "vth", "flam", "lam0", "lam", "p", "k"],
-                     "DUHofMFOCUSS.factors (src/models_pack/du_hof_mfocuss.py:42)", "_du"))
+                      ("Bottom left:", "the bounded shifts: one log-odds shift per layer."),
+                      ("Bottom right:", "MFOCUSS's schedule (hollow) and DU's (filled), below 1.")],
+                     [r"\Delta^{\lambda}_k=\Delta_{\max}\tanh\big((\mathcal B\boldsymbol\vartheta^{\lambda})_k/\Delta_{\max}\big)"],
+                     ["dp_Bcos", "vth", "dlam", "dmax", "lam0", "lam", "p", "k"],
+                     "DUHofMFOCUSS.shifts (src/models_pack/du_hof_mfocuss.py:78)", "_du"))
 
     out.append(_steps("du3", "du3", "C", du_t, "C2.3 Unrolled MFOCUSS layers", [
         _st(U(r"\mathbf Y", NT) + r"=\chi\,\mathbf X,\quad\chi=\frac{c_{\mathrm{rms}}}{\mathrm{rms}(\mathbf X)}",
@@ -1239,7 +1273,7 @@ def _specs():
             r"New weights from each atom's power: strong atoms grow, weak ones fade.", ["gamma", "p"]),
         _st(txt=r"Repeat, layer $k+1$ with $(\lambda_{k+1},p_{k+1})$: here all %d layers run." % du["K_run"],
             why=r"The code also stops early once $\mathbf B$ stops changing."),
-    ], "HofDOA.mfocuss_core (src/methods_pack/hof_doa.py:203); layer 1 rebuilt by hand and asserted equal", "_du"))
+    ], "HofDOA.mfocuss_core (src/methods_pack/hof_doa.py:207); layer 1 rebuilt by hand and asserted equal", "_du"))
     out.append(_form("du3", "du3", "C", du_t, "C2.3 Unrolled MFOCUSS layers", "layer",
                      [("Top:", "layer 1: weights before and after, the SVD and its filter, and U."),
                       ("Bottom left:", "the waveform estimate per atom after layer 1."),
@@ -1247,7 +1281,7 @@ def _specs():
                       ("Bottom right:", "kept atoms per layer: they die until a few remain.")],
                      [r"\mathbf B_{\mathcal I}=\mathbf D\mathbf V\operatorname{diag}(\omega_i)\mathbf U^H\mathbf Y"],
                      ["gamma", "dp_gth", "vs", "om", "UV", "Bm", "SMF", "dp_mk"],
-                     "HofDOA.mfocuss_core (src/methods_pack/hof_doa.py:203)", "_du",
+                     "HofDOA.mfocuss_core (src/methods_pack/hof_doa.py:207)", "_du",
                      ex={"dp_mk": ", ".join(str(v) for v in du["live"][-3:]) + " (last layers)"}))
 
     out.append(_steps("du4", "du4", "C", du_t, "C2.4 Power spectrum + peaks", [
@@ -1256,7 +1290,7 @@ def _specs():
         _st(r"\operatorname{findpeaks}_M^{\,\delta_{\min}}\big(S_{\mathrm{MF}}:|\theta_g|\le%g^\circ\big)" % mu_["cone"],
             r"The $M$ largest local maxima in the cone, at least $\delta_{\min}$ apart.", ["fp", "dmin", "thraw"],
             {"dmin": dg(mu_["min_dist"], 0), "thraw": th(du["raw"])}),
-    ], "HofDOA.mfocuss (src/methods_pack/hof_doa.py:346)", "_du"))
+    ], "HofDOA.mfocuss (src/methods_pack/hof_doa.py:355)", "_du"))
 
     w0 = du
     out.append(_steps("du6", "du6", "C", du_t, "C2.6 Prior refine", [
@@ -1293,13 +1327,13 @@ def _specs():
             r"Split after the first $M$ columns: signal and noise subspaces.", ["dp_Es", "En", "e", "M"]),
         _st(U(r"\mathbf E_n\mathbf E_n^H", NN) + r"=\mathbf I-\mathbf E_s\mathbf E_s^H",
             r"The projector onto the noise subspace: MUSIC measures every direction against it.", ["Id"]),
-    ], "HofDOA.music (src/methods_pack/hof_doa.py:260): eigh, Calc_noise_subspace_En", "_music"))
+    ], "HofDOA.music (src/methods_pack/hof_doa.py:269): eigh, Calc_noise_subspace_En", "_music"))
     out.append(_form("music1", "music1", "C", mu_t, "C3.1 Noise subspace", "eig",
                      [("Top:", "the covariance's magnitude and phase, and its sorted eigenvalues."),
                       ("Bottom:", "the eigenvectors, then the two projectors."),
                       ("Read:", "one large eigenvalue: the coherent pair fills one direction.")],
                      [r"\mathbf E_s\mathbf E_s^H+\mathbf E_n\mathbf E_n^H=\mathbf I"], ["R", "nu", "dp_E", "dp_Es", "En", "Id"],
-                     "HofDOA.music (src/methods_pack/hof_doa.py:260)", "_music",
+                     "HofDOA.music (src/methods_pack/hof_doa.py:269)", "_music",
                      ex={"nu": ", ".join("%.2g" % v for v in nu) + r" ($\times\nu_1$)"}))
 
     out.append(_steps("music2", "music2", "C", mu_t, "C3.2 MUSIC spectrum", [
@@ -1311,13 +1345,13 @@ def _specs():
             r"Invert: small leakage becomes a tall peak.", []),
         _st(U(r"S_{\mathrm{MU}}(\theta_g)", r"%s\ \mathrm{values}" % f"{G:,}".replace(",", "{,}")) + r"=(\cdot)-\max_g(\cdot)+\max_g10\log_{10}s(\theta_g)",
             r"Shifted to the beamscan's peak level, as the reference code does. The shape is unchanged.", ["SMU", "s"]),
-    ], "HofDOA.music (src/methods_pack/hof_doa.py:260)", "_music"))
+    ], "HofDOA.music (src/methods_pack/hof_doa.py:269)", "_music"))
     out.append(_form("music2", "music2", "C", mu_t, "C3.2 MUSIC spectrum", "music_terms",
                      [("Left:", "each noise eigenvector's leakage over the grid, and their sum."),
                       ("Right:", "the inverse in dB, shifted: one peak between the two sources."),
                       ("Why:", "coherence merges the pair into one signal direction.")],
                      [r"S^{\mathrm{lin}}\propto\frac{1}{\sum_{i>M}|\mathbf e_i^H\tilde{\mathbf a}_g|^2}"], ["e", "ag", "En", "SMU", "s", "Slin"],
-                     "HofDOA.music (src/methods_pack/hof_doa.py:260)", "_music", ex={"SMU": "peak " + th(mu_["raw"])}))
+                     "HofDOA.music (src/methods_pack/hof_doa.py:269)", "_music", ex={"SMU": "peak " + th(mu_["raw"])}))
 
     out.append(_steps("music3", "music3", "C", mu_t, "C3.3 Edge-skip + peak search", [
         _st(r"g^\ast=\arg\max_g s(\theta_g),\qquad\text{report nothing if }g^\ast\in\{1,G\}",
@@ -1325,7 +1359,7 @@ def _specs():
         _st(r"\{\hat\theta_m\}=\operatorname{findpeaks}_{M}^{\,\delta_{\min}}\big(S_{\mathrm{MU}}:\ |\theta_g|\le%g^\circ\big)" % mu_["cone"],
             r"At most $M$ local maxima in the cone, largest first, $\delta_{\min}$ apart.", ["fp", "that", "dmin", "SMU"],
             {"dmin": dg(mu_["min_dist"], 0)}),
-    ], "HofDOA._skip_edge_ml (src/methods_pack/hof_doa.py:160), _read_db (:313)", "_music"))
+    ], "HofDOA._skip_edge_ml (src/methods_pack/hof_doa.py:161), _read_db (:322)", "_music"))
 
     S = mu_["spec"]
     Sl = 10 ** (S / 10)
@@ -1337,7 +1371,7 @@ def _specs():
             r"%.0f\,\%% of the spectrum's range, in dB." % (100 * mu_["wp"]), ["dp_tau"], {"dp_tau": "%.1f dB" % tau}),
         _st(r"\text{drop }\hat\theta_m\ \text{if}\ S_{\mathrm{MU}}(\hat\theta_m)<\tau_{\mathrm{wp}}",
             r"Weak peaks are noise. MUSIC's output here: one angle.", ["that"], {"that": th(mu_["raw"])}),
-    ], "HofDOA._read_db (src/methods_pack/hof_doa.py:313)", "_music"))
+    ], "HofDOA._read_db (src/methods_pack/hof_doa.py:322)", "_music"))
 
     # ----------------------------------------------------------------- C4: the ML refinement
     add = rf["steps"][0]
@@ -1554,15 +1588,18 @@ def _specs():
     ], "mfocuss_core: the reference code's MFOCUSS, ported exactly", "_du"))
     out.append(_steps("D8", "D8", "D", th_, "D8. Deep unfolding", [
         _st(txt=r"One MFOCUSS iteration is one layer: $K=%d$ layers." % du["K"], why=r"The algorithm stays; only its schedule learns."),
-        _st(U(r"\ln\mathbf f^{\lambda}", sz(du["K"], 1)) + r"=" + U(r"\mathcal B", sz(du["K"], du["n_basis"])) + r"\;" + U(r"\boldsymbol\vartheta^{\lambda}", sz(du["n_basis"], 1)),
-            r"A smooth per-layer factor from %d numbers. Plots: C2.2." % du["n_basis"], ["flam", "dp_Bcos", "vth"]),
-        _st(r"\lambda_k=\lambda^0_kf^{\lambda}_k,\quad p_k=\min(p^0_kf^{p}_k,1)", r"Scale MFOCUSS's own schedule.", ["lam", "p", "lam0"]),
-        _st(r"\boldsymbol\vartheta=\mathbf 0\Rightarrow f=1", r"DU starts exactly at MFOCUSS.", []),
+        _st(U(r"\boldsymbol\Delta^{\lambda}", sz(du["K"], 1)) + r"=\Delta_{\max}\tanh\big("
+            + U(r"\mathcal B", sz(du["K"], du["n_basis"])) + r"\;" + U(r"\boldsymbol\vartheta^{\lambda}", sz(du["n_basis"], 1))
+            + r"/\Delta_{\max}\big)",
+            r"A smooth, bounded per-layer shift from %d numbers. Plots: C2.2." % du["n_basis"], ["dlam", "dmax", "dp_Bcos", "vth"]),
+        _st(r"\operatorname{logit}\lambda_k=\operatorname{logit}\lambda^0_k+\Delta^{\lambda}_k,\quad p_k\ \text{likewise}",
+            r"Shift MFOCUSS's own schedule; $\lambda_k,p_k$ stay inside $(0,1)$.", ["lam", "p", "lam0", "logit"]),
+        _st(r"\boldsymbol\vartheta=\mathbf 0\Rightarrow\boldsymbol\Delta=\mathbf 0", r"DU starts exactly at MFOCUSS.", []),
         _st(txt=r"$%d\times2\times%d=%d$ learned numbers." % (IV.N_BASIS, IV.N_REG, IV.I.DU_PARAMS),
-            why=r"Coefficients, times two factors, times the regimes (one source, pair)."),
+            why=r"Coefficients, times two shifts, times the regimes (one source, pair)."),
         _st(txt=r"CMA-ES searches $\boldsymbol\vartheta$: peak picking gives no gradient.",
             why=r"Objective: mean RMS-GOSPA ratio to MFOCUSS, plus the worst ratio's excess."),
-    ], "the DU model's factors() and schedules() (src/models_pack)", "_du"))
+    ], "the DU model's shifts(), bounded() and schedules() (src/models_pack)", "_du"))
     out.append(_steps("D9", "D9", "D", th_, "D9. Tokens and encoder", [
         _st(U(r"\mathbf Z", TOK) + r"=[\operatorname{Re}\,|\,\operatorname{Im}]\begin{bmatrix}\check{\mathbf R}\\ \check{\mathbf X}^T\end{bmatrix}",
             r"%d covariance rows and %d snapshots, real and imaginary parts. Plots: C1.1." % (N, T), ["Z", "dp_Rn", "dp_Xn"]),

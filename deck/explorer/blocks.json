@@ -1,6 +1,6 @@
 {
  "source": "deck\\build_algo_deck.py",
- "source_hash": "5d41efe668ac",
+ "source_hash": "18876d84865e",
  "source2": "deck\\build_swincaps_deck.py",
  "source2_hash": "137f8c44972c",
  "order": [
@@ -80,7 +80,7 @@
       "theta",
       "tstar"
      ],
-     "code": "bf_spectrum (src/methods_pack/hof_doa.py:89), called by HofDOA.ml (src/methods_pack/hof_doa.py:171)"
+     "code": "bf_spectrum (src/methods_pack/hof_doa.py:89), called by HofDOA.ml (src/methods_pack/hof_doa.py:175)"
     },
     {
      "title": "Edge-skip guard",
@@ -104,7 +104,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA._skip_edge_ml (src/methods_pack/hof_doa.py:160)"
+     "code": "HofDOA._skip_edge_ml (src/methods_pack/hof_doa.py:161)"
     },
     {
      "title": "Peak search",
@@ -131,7 +131,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA._peaks (src/methods_pack/hof_doa.py:151) -> matlab_findpeaks (src/methods_pack/hof_doa.py:51)"
+     "code": "HofDOA._peaks (src/methods_pack/hof_doa.py:152) -> matlab_findpeaks (src/methods_pack/hof_doa.py:51)"
     },
     {
      "title": "Weak-peak filter",
@@ -154,7 +154,7 @@
       "thatv",
       "theta"
      ],
-     "code": "HofDOA.ml (src/methods_pack/hof_doa.py:171), its last lines"
+     "code": "HofDOA.ml (src/methods_pack/hof_doa.py:175), its last lines"
     }
    ],
    "pseudo": [
@@ -789,7 +789,7 @@
       "N",
       "M"
      ],
-     "code": "HofDOA.music (src/methods_pack/hof_doa.py:260)"
+     "code": "HofDOA.music (src/methods_pack/hof_doa.py:269)"
     },
     {
      "title": "MUSIC spectrum",
@@ -814,7 +814,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.music (src/methods_pack/hof_doa.py:260)"
+     "code": "HofDOA.music (src/methods_pack/hof_doa.py:269)"
     },
     {
      "title": "Edge-skip + peak search",
@@ -843,7 +843,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA._skip_edge_ml (src/methods_pack/hof_doa.py:160), HofDOA._read_db (src/methods_pack/hof_doa.py:313)"
+     "code": "HofDOA._skip_edge_ml (src/methods_pack/hof_doa.py:161), HofDOA._read_db (src/methods_pack/hof_doa.py:322)"
     },
     {
      "title": "Weak-peak filter",
@@ -867,7 +867,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA._read_db (src/methods_pack/hof_doa.py:313)"
+     "code": "HofDOA._read_db (src/methods_pack/hof_doa.py:322)"
     },
     {
      "title": "Count-aware ML refinement",
@@ -1012,7 +1012,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.mfocuss (src/methods_pack/hof_doa.py:346)"
+     "code": "HofDOA.mfocuss (src/methods_pack/hof_doa.py:355)"
     },
     {
      "title": "Regularisation schedule",
@@ -1040,7 +1040,7 @@
       "nu",
       "M"
      ],
-     "code": "HofDOA.mfocuss_schedules (src/methods_pack/hof_doa.py:335), lambda_opt (src/methods_pack/hof_doa.py:197), eig_entropy (src/methods_pack/hof_doa.py:41), schedules (src/methods_pack/hof_doa.py:186)"
+     "code": "HofDOA.mfocuss_schedules (src/methods_pack/hof_doa.py:344), lambda_opt (src/methods_pack/hof_doa.py:201), eig_entropy (src/methods_pack/hof_doa.py:41), schedules (src/methods_pack/hof_doa.py:190)"
     },
     {
      "title": "MFOCUSS layers",
@@ -1077,7 +1077,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.mfocuss_core (src/methods_pack/hof_doa.py:203)"
+     "code": "HofDOA.mfocuss_core (src/methods_pack/hof_doa.py:207)"
     },
     {
      "title": "Power spectrum + peaks",
@@ -1105,7 +1105,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.mfocuss (src/methods_pack/hof_doa.py:346)"
+     "code": "HofDOA.mfocuss (src/methods_pack/hof_doa.py:355)"
     },
     {
      "title": "Count-aware ML refinement",
@@ -1264,7 +1264,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.iaa (src/methods_pack/hof_doa.py:273)"
+     "code": "HofDOA.iaa (src/methods_pack/hof_doa.py:282)"
     },
     {
      "title": "IAA passes",
@@ -1291,7 +1291,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.iaa (src/methods_pack/hof_doa.py:273)"
+     "code": "HofDOA.iaa (src/methods_pack/hof_doa.py:282)"
     },
     {
      "title": "Spectrum at the beamscan level",
@@ -1314,7 +1314,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.iaa (src/methods_pack/hof_doa.py:273)"
+     "code": "HofDOA.iaa (src/methods_pack/hof_doa.py:282)"
     },
     {
      "title": "Peaks + one per cluster",
@@ -1340,7 +1340,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA._read_db (src/methods_pack/hof_doa.py:313), _one_per_cluster (src/methods_pack/hof_doa.py:323)"
+     "code": "HofDOA._read_db (src/methods_pack/hof_doa.py:322), _one_per_cluster (src/methods_pack/hof_doa.py:332)"
     },
     {
      "title": "Count-aware ML refinement",
@@ -1432,13 +1432,13 @@
   },
   "du": {
    "name": "DU-MFOCUSS + prior refine",
-   "sub": "Bench row “DU-MFOCUSS + prior refine”: MFOCUSS unrolled with learned per-layer factors",
+   "sub": "Bench row “DU-MFOCUSS + prior refine”: MFOCUSS unrolled with learned per-layer shifts on λ and p",
    "inp": "$\\mathbf X$ \\small($N\\times T$)",
    "out": "$\\hat{\\boldsymbol\\theta}$ \\small($M$)",
    "intro": [
     [
      "What:",
-     "MFOCUSS's own layers with learned factors on λ and p. Then a MAP refinement near its angles."
+     "MFOCUSS's own layers with learned shifts on λ and p, both inside (0, 1). Then a MAP refinement."
     ],
     [
      "Special case:",
@@ -1454,7 +1454,7 @@
     "N",
     "T",
     "lam0",
-    "flam",
+    "dlam",
     "lam",
     "p",
     "Bm",
@@ -1486,25 +1486,28 @@
       "theta",
       "tstar"
      ],
-     "code": "DUHofMFOCUSS.schedules (src/models_pack/du_hof_mfocuss.py:47) -> HofDOA.mfocuss_schedules (src/methods_pack/hof_doa.py:335)"
+     "code": "DUHofMFOCUSS.schedules (src/models_pack/du_hof_mfocuss.py:91) -> HofDOA.mfocuss_schedules (src/methods_pack/hof_doa.py:344)"
     },
     {
-     "title": "Learned layer factors",
+     "title": "Learned layer shifts",
      "arrow": "$(\\lambda_k,p_k)$",
      "fig": "du_2",
-     "scene": "learned weights (Synth); no scene: the trained factors themselves",
+     "scene": "learned weights (Synth); pair: the example scene's schedule",
      "eqs": [
-      "$\\displaystyle \\ln f^{\\lambda}_k=\\sum_{b=0}^{5}\\vartheta^{\\lambda}_b\\cos\\frac{\\pi bk}{K-1},\\quad\\ln f^{p}_k\\ \\text{likewise}$",
-      "$\\displaystyle \\lambda_k=\\lambda^0_k f^{\\lambda}_k,\\qquad p_k=\\min(p^0_kf^{p}_k,\\,1)$"
+      "$\\displaystyle \\Delta^{\\lambda}_k=\\Delta_{\\max}\\tanh\\Big(\\frac{1}{\\Delta_{\\max}}\\sum_{b=0}^{5}\\vartheta^{\\lambda}_b\\cos\\frac{\\pi bk}{K-1}\\Big),\\quad\\Delta^{p}_k\\ \\text{likewise}$",
+      "$\\displaystyle \\operatorname{logit}\\lambda_k=\\operatorname{logit}\\lambda^0_k+\\Delta^{\\lambda}_k,\\qquad\\operatorname{logit}p_k=\\operatorname{logit}p^0_k+\\Delta^{p}_k$"
      ],
-     "does": "scales each layer's λ and p by a smooth learned factor.",
-     "io": "MFOCUSS's schedule in; DU's schedule out.",
+     "does": "shifts each layer's λ and p in log-odds by a smooth learned amount.",
+     "io": "MFOCUSS's schedule in; DU's schedule out, both strictly inside (0, 1).",
      "why": [
-      "six cosines per factor: few weights, smooth over the 50 layers.",
+      "six cosines per shift: few weights, smooth over the 50 layers.",
+      "the log-odds map keeps λ and p inside (0, 1); Δ = 0 gives MFOCUSS exactly.",
       "DU's own output vs MFOCUSS's: beats/ties/trails 13/2/0 of 15 cells."
      ],
      "syms": [
-      "flam",
+      "dlam",
+      "dmax",
+      "logit",
       "vth",
       "lam0",
       "lam",
@@ -1512,7 +1515,7 @@
       "k",
       "K"
      ],
-     "code": "DUHofMFOCUSS.factors (src/models_pack/du_hof_mfocuss.py:42), schedules (src/models_pack/du_hof_mfocuss.py:47)"
+     "code": "DUHofMFOCUSS.shifts (src/models_pack/du_hof_mfocuss.py:78), bounded (src/models_pack/du_hof_mfocuss.py:84), schedules (src/models_pack/du_hof_mfocuss.py:91)"
     },
     {
      "title": "Unrolled MFOCUSS layers",
@@ -1541,7 +1544,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.mfocuss_core (src/methods_pack/hof_doa.py:203) via HofDOA.mfocuss (src/methods_pack/hof_doa.py:346)"
+     "code": "HofDOA.mfocuss_core (src/methods_pack/hof_doa.py:207) via HofDOA.mfocuss (src/methods_pack/hof_doa.py:355)"
     },
     {
      "title": "Power spectrum + peaks",
@@ -1567,7 +1570,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.mfocuss (src/methods_pack/hof_doa.py:346)"
+     "code": "HofDOA.mfocuss (src/methods_pack/hof_doa.py:355)"
     },
     {
      "title": "ML refine, edge angles kept",
@@ -1635,10 +1638,10 @@
      "code": "DUHofMFOCUSS.schedules"
     },
     {
-     "step": "$\\lambda_k\\leftarrow\\lambda^0_kf^{\\lambda}_k$, $p_k\\leftarrow\\min(p^0_kf^{p}_k,1)$",
-     "purpose": "learned schedule",
+     "step": "$\\operatorname{logit}\\lambda_k\\leftarrow\\operatorname{logit}\\lambda^0_k+\\Delta^{\\lambda}_k$, $p_k$ likewise",
+     "purpose": "learned schedule, inside (0, 1)",
      "block": 2,
-     "code": "factors"
+     "code": "DUHofMFOCUSS.shifts, bounded"
     },
     {
      "step": "run MFOCUSS's layers with $(\\lambda_k,p_k)$ $\\to\\mathbf B$",
@@ -1679,7 +1682,8 @@
    ],
    "pseudo_syms": [
     "lam0",
-    "flam",
+    "dlam",
+    "logit",
     "lam",
     "p",
     "gamma",
@@ -4302,14 +4306,24 @@
    "meaning": "MFOCUSS's own schedule (what DU starts from)",
    "units": "--"
   },
-  "flam": {
-   "tex": "f^{\\lambda}_k,\\ f^{p}_k",
-   "meaning": "DU's learned factors on $\\lambda$ and $p$ in layer $k$",
+  "dlam": {
+   "tex": "\\Delta^{\\lambda}_k,\\ \\Delta^{p}_k",
+   "meaning": "DU's learned log-odds shifts on $\\lambda$ and $p$ in layer $k$",
+   "units": "--"
+  },
+  "dmax": {
+   "tex": "\\Delta_{\\max}",
+   "meaning": "bound on $|\\Delta_k|$: keeps $\\lambda_k,p_k$ strictly inside $(0,1)$",
+   "units": "--"
+  },
+  "logit": {
+   "tex": "\\operatorname{logit}v",
+   "meaning": "$\\ln\\frac{v}{1-v}$: maps $(0,1)$ onto the real line",
    "units": "--"
   },
   "vth": {
    "tex": "\\vartheta_b",
-   "meaning": "learned cosine coefficients, $b=0,\\dots,5$ (one set per factor)",
+   "meaning": "learned cosine coefficients, $b=0,\\dots,5$ (one set per shift)",
    "units": "--"
   },
   "thraw": {

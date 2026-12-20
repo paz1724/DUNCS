@@ -229,7 +229,7 @@ ALGOS = {
                 why="iterative adaptive spectrum: few snapshots, no subspace split, no tuning"),
     "du": dict(name="DU-MFOCUSS", row="DU-MFOCUSS", raw="DU-MFOCUSS (raw)", kind="learned", hof=None,
                color="#8970CE", marker="hexagon", refines=["none", "ml_refine", "prior"], refine="prior",
-               params=lambda: [], why="MFOCUSS unrolled, with learned factors on its own λ and p"),
+               params=lambda: [], why="MFOCUSS unrolled, with learned shifts on its own λ and p, both kept inside (0, 1)"),
     "ssn": dict(name="SubspaceNet", row="SubspaceNet-MUSIC", raw="SubspaceNet-MUSIC (raw)", kind="learned", hof=None,
                 color="#CC8317", marker="triangle-down", refines=["deployed", "none", "ml_refine", "two_start"],
                 refine="deployed", params=lambda: [],

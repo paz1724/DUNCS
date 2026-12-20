@@ -1192,7 +1192,7 @@ Request: per algorithm, run any parameter setup and see Monte Carlo and debug pl
 tabs opened by buttons; clickable blocks open a demo (LaTeX + plots); the user must understand the flow; purpose: see
 each algorithm's performance and why one is best. Design approved: the new page REPLACES doa_verify.html (archived
 outside the served folder); seed runner endpoints, check_hard_seed and the export stay.
-Status: In progress
+Status: Done (open items below)
 - `[x]` 1: registry (generated from code defaults), run endpoints, per-algorithm timing, parity vs bench traces
   - deck/explorer/engine.py + api.py, served by seed_server :8790; parity.py: 10 algorithms recomputed = stored
     (max 5e-7 deg, 0 mismatches on 300 scenes each); 10 sensitivity setups move estimates, state restored
@@ -1309,6 +1309,47 @@ Status: Done, committed 2026-12-17 with the frozen batch file (verifier: 10 of 1
   0.87 deg); Table 2 notes why trained rows can go below the bound
 - `[x]` 5: independent verifier (self-verify): 10 of 10 claims CONFIRMED (numbers re-derived from the bench and
   pilot files; Tables 1-2 equal the impl deck's, slide 8 the Swin/Caps verdict slide); fixed its two cosmetic notes
+
+## Task 69: DU-MFOCUSS's λ and p inside (0, 1); per-layer views in the Explorer
+Date: 2026-12-18 to 2026-12-20
+Request: "du mfocuss should get sparse spectrum at the last step ... check what is the lambda and p and the mcp ...
+i want to see it in graphs in the gui"; "P is between 0 and 1 but not exactly 0 and 1 / And lambda is also the same
+borders"; design approved ("Yes, implement as designed"); then "lambda and p are oscillating ... verify me with graphs";
+"implement option B with the penalty"; "keep today's form and resume the pipeline".
+Status: Done (open items below)
+- `[x]` A: GUI fixes: edge-skipped scenes show the beamscan in grey ("skipped"); the refine objective in neutral ink
+- `[x]` B: Explorer Output sub-steps a–d (λ/p per layer, spectrum heat map with peaks, atoms per layer, last-layer
+  stems); "MCP: none"; weak side lobes (< −20 dB) flagged
+- `[x]` C: bounded log-odds map v_k = σ(logit v⁰_k + Δ_k), |Δ_k| ≤ 20; retrained both regimes, both domains;
+  deck/du_bounds_check.py: every λ_k, p_k inside (0, 1)
+- `[x]` Why each value: deck/du_layer_sweep.py (one block of 5 layers at a time, 200 synthetic validation scenes per
+  regime): 0 of 360 single-block changes beat the trained schedule; a small end λ for pairs is worse than MFOCUSS
+- `[x]` Option B (converging start → end schedule, train_du_hof.py --converge) lost on pairs (fell back to MFOCUSS);
+  option A (penalty toward MFOCUSS, --penalty) kept the deployed schedule; the user kept today's form (12-20)
+- `[x]` Prior re-tune (du_prior_refine.py): same pick (coh_ref, ±6°, w_inc 10^(17/8), w_coh 10^(13/8))
+- `[x]` Bench DU rows (--add "DU-MFOCUSS (raw)", --add-count): only DU rows changed; deployed vs 2 Dec 0/14/1
+  (beats/ties/trails), own output 1/11/3 (one-source cost of the bound: the 2 Dec DU used λ up to ~1e9); vs MFOCUSS
+  unchanged (deployed 9/6/0, own 13/2/0)
+- `[x]` MATLAB reference check: 150 of 150 scenes equal in estimates, support and iterations
+  (du_bounds_refcheck.json); 8790 restarted on the final code (user-approved)
+- `[x]` gui-check round 10: J10 PASS (162 of 162), 4 wording rows fixed in dbg.js, J10b PASS (16 of 16)
+- `[x]` Verifier batch 1 (bounds, bench rows, tallies, sweep counts, prior, holdout): all CONFIRMED; the deployed
+  row's one "trails" (multipath25 Synth→Synth) is marginal (CI [0.008, 0.201], a tie under another seed)
+- `[x]` build_progress_deck.py: a stale ~$ lock file no longer diverts the save to preview.pptx
+- `[x]` Regeneration: seed_verify PASS (5400, 0 mismatches), shift cells (only DU rows moved), DOA plots, MATLAB
+  render, Hof parity PASS; Explorer parity PASS (15 algorithms, 15 sensitivity cases), explorer_check.json refreshed
+- `[x]` timing.json: DU and MFOCUSS times kept from 12-17 (a re-timing under MATLAB load read 3–6× slower; reverted)
+- `[x]` Every deck rebuilt; progress batch 2026-12-20 (slides 14–20); the algo deck went to
+  data/simulations/Plots/algo/preview.pptx (DOA_Algorithms_Block_by_Block.pptx open in the user's PowerPoint)
+- `[x]` interview_sizes.py: sizes for the new DU symbols; interview wording "shifts", not "factors"
+- `[x]` Verifier batch 2 (deck numbers, timing, wording): all CONFIRMED after the interview wording fix
+- `[x]` 2026-12-20, the user's decisions: the algo preview copied over Block_by_Block (closed); old decks
+  DOA_Algorithms_for_Implementation_new/_rms and ReuseVsMultipath_V3_AllBullets_2 deleted (Drive trash)
+- `[x]` CRLB wording (the user chose "reference"): the CRLB row and dashed line are a reference, not "the bound";
+  the proper name and the unbiased-estimator math keep "bound" (impl, compact, interview, long deck); decks rebuilt
+- `[x]` The peer session's engine.py provenance fix (K1–K4): approved by the user; the peer applies it
+- `[x]` Committed only this task's hunks; the peer's hunks stay uncommitted (blocks.json exported for the commit)
+- `[ ]` Open: re-time all algorithms on a quiet machine (with the five pilots)
 
 ## In Progress
 

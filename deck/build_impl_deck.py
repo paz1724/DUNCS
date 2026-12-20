@@ -210,7 +210,7 @@ def chart_top3():
         for j, m in enumerate(TOP):
             C.mk(ax, x + off[j], [C.g4(s, col, m) for s in C.SCEN], m, ls="-", lw=1.1)
         ax.plot(x, [bound(s, col) for s in C.SCEN], ls="--", color="#999999", lw=1.3, marker="x",
-                ms=6, label="CRLB·√M: the bound on GOSPA's scale")
+                ms=6, label="CRLB·√M: the reference on GOSPA's scale")
         ax.set_xticks(x, [C.SCEN_LAB[s].replace(" ", "\n", 1).replace("multipath", "multi-\npath") for s in C.SCEN],
                       fontsize=8)
         ax.set_title(col, fontsize=10.5)
@@ -229,7 +229,7 @@ def chart_lite_dfm():
         for m in (DFM, LITE):
             C.mk(ax, x, [C.g4(s, col, m) for s in C.SCEN], m, ls="-", lw=1.1)
         ax.plot(x, [bound(s, col) for s in C.SCEN], ls="--", color="#999999", lw=1.3, marker="x", ms=6,
-                label="CRLB·√M (bound)")
+                label="CRLB·√M (reference)")
         ax.set_title(col, fontsize=10)
         C.style_ax(ax)
     axes[-1].set_xticks(x, [C.SCEN_LAB[s].replace(" ", "\n", 1) for s in C.SCEN], fontsize=8.5)
@@ -348,7 +348,7 @@ def s_top3():
             (DFM, ["x → 13 tokens", f"transformer\n{DF_ENC} + {DF_DEC} layers, d = {DF_D}",
                    "per source:\nangle μ, spread σ", "MAP search:\nlikelihood + prior", "M angles"],
              f"{DF_PARAMS:,} weights\n({kb(DF_PARAMS) / 1e3:.1f} MB)\nnetwork + search"),
-            (DU, ["x", f"MFOCUSS, up to {K_DU}\niterations; learned\nfactors on λ, p", "ML refinement\nto exactly M angles",
+            (DU, ["x", f"MFOCUSS, up to {K_DU}\niterations; learned\nshifts on λ, p in (0, 1)", "ML refinement\nto exactly M angles",
                   f"MAP search\nwithin ±{C.META['du_deploy']['win_deg']:g}°, prior\non DU's angles", "M angles"],
              f"{DU_PARAMS} learned numbers\nno network")]
     rows.sort(key=lambda r: RANK.index(r[0]))                # in rank order, as slide 7 ranks them
@@ -495,7 +495,7 @@ def s_perf(col):
                  f"GOSPA [deg], {C.META['N']} scenes per scenario; lower is better (green); bold = lowest in its column")
     rows = [["Algorithm"] + [C.SCEN_LAB[s] for s in C.SCEN]]
     rows += [[shown(m)] + [f"{C.g4(s, col, m):.2f}" for s in C.SCEN] for m in RANK]
-    rows.append(["CRLB·√M (bound)"] + [f"{bound(s, col):.2f}" for s in C.SCEN])
+    rows.append(["CRLB·√M (reference)"] + [f"{bound(s, col):.2f}" for s in C.SCEN])
     t = C.table(sl, 0.5, 1.25, 12.3, rows, [3.8] + [8.5 / len(C.SCEN)] * len(C.SCEN), size=14,
                 head_fill=B.THEMES["Results"][0])
     for j, s in enumerate(C.SCEN, 1):                       # bold the lowest of each column; colour it
@@ -530,7 +530,7 @@ def s_perf_rms_md(col):
                  "scenario; lower is better (green); bold = lowest in its column")
     body = [[shown(m)] + [v for s in C.SCEN for v in (f"{rms_of(s, col, m):.2f}", f"{md_of(s, col, m):.0f}")]
             for m in RANK]
-    body.append(["CRLB (bound)"] + [v for s in C.SCEN for v in (f"{crlb_of(s, col):.2f}", "—")])
+    body.append(["CRLB (reference)"] + [v for s in C.SCEN for v in (f"{crlb_of(s, col):.2f}", "—")])
     n_sub = len(RMS_MD) * len(C.SCEN)
     t = rms_md_table(sl, 0.5, 1.25, 12.3, ["Algorithm"], [C.SCEN_LAB[s] for s in C.SCEN], [], body,
                      [ALG_W] + [(12.3 - ALG_W) / n_sub] * n_sub, size=13)
@@ -1242,7 +1242,7 @@ def s_eq_music_iaa():
 
 def s_eq_mfocuss_du():
     sl = C.slide("MFOCUSS and DU-MFOCUSS", EQ_THEME,
-                 "Hof's re-weighted sparse recovery; DU's learned factors on its λ and p, and its prior search")
+                 "Hof's re-weighted sparse recovery; DU's learned shifts on its λ and p, inside (0, 1), and its prior search")
     y = eq_block(sl, 1.2, shown(BASE),
                  [r"\tilde{A}=A\,\Gamma^{1/2}=U\,\mathrm{diag}(\sigma)\,V^{H},\quad "
                   r"\mu=\Gamma^{1/2}V\,\mathrm{diag}\left(\frac{\sigma_i^{1/2}}{\sigma_i+\sqrt{\lambda}}\right)U^{H}X",
@@ -1253,9 +1253,11 @@ def s_eq_mfocuss_du():
                   f"λ: Hof's Lambda stage (one source), {PAIR_LAMBDA:g} (pairs); p = {HOF_D['p_init']:g}",
                   "M largest peaks of ‖μᵢ‖²; then the ML refinement"])
     y = eq_block(sl, y + 0.12, shown(DU),
-                 [r"\lambda_k=\lambda\,e^{\sum_{j}\theta_{\lambda j}\cos(\pi jk/(K-1))},\quad "
-                  r"p_k=\min\left(p\,e^{\sum_{j}\theta_{pj}\cos(\pi jk/(K-1))},\,1\right)"],
-                 [f"K = {K_DU} unrolled iterations; j = 0 … {DUH_D['n_basis'] - 1}",
+                 [r"\lambda_k=\sigma\left(\mathrm{logit}\,\lambda^{0}_k+\Delta^{\lambda}_k\right),\quad "
+                  r"p_k=\sigma\left(\mathrm{logit}\,p^{0}_k+\Delta^{p}_k\right)",
+                  r"\Delta_k=\Delta_{\max}\tanh\left(\tfrac{1}{\Delta_{\max}}\sum_{j}\theta_{j}\cos(\pi jk/(K-1))\right)"],
+                 [f"K = {K_DU} unrolled iterations; j = 0 … {DUH_D['n_basis'] - 1}; λ⁰, p⁰: MFOCUSS's own",
+                  f"Δ_max = {DUH_D['s_max']:g}: λ_k and p_k stay strictly inside (0, 1)",
                   f"θ: {DU_PARAMS // len(DUHofMFOCUSS.REGIMES)} numbers per regime (one source, pairs), {DU_PARAMS} in all",
                   "θ = 0 is MFOCUSS itself"])
     eq_block(sl, y + 0.12, "DU's last step: a MAP search near its own angles (pairs)",
@@ -1948,7 +1950,7 @@ def s_memory():
     note = {LITE: f"+ {len(READOUT['synth'])} readout settings (β, κ)",
             DFM: f"{head_n(_DF):,} of them in an unused count head; + {len(READOUT['synth'])} readout settings",
             "SubspaceNet-MUSIC": f"{head_n(_SSN['synth']):,} of them in an unused count head",
-            DU: "factors on MFOCUSS's λ and p; a text file"}
+            DU: "shifts on MFOCUSS's λ and p; a text file"}
     rows = [["Model", "Parameters", "Memory (float32)", "File: " + " / ".join(SET_NAME[d] for d in SET_NAME), "Note"]]
     rows += [[shown(m), f"{n[m]:,}", fmt_bytes(n[m] * FLOAT_BYTES),
               " / ".join(fmt_bytes(size[m][d]) for d in SET_NAME), note[m]] for m in ms]
@@ -2106,7 +2108,7 @@ def chart_all_scen():
         for m in RANK:
             C.mk(ax, x, [C.g4(s, col, m) for s in C.SCEN], m, ls="-", lw=1.0, ms=7)
         ax.plot(x, [bound(s, col) for s in C.SCEN], ls="--", color="#999999", lw=1.2, marker="x", ms=6,
-                label="CRLB·√M (bound)")
+                label="CRLB·√M (reference)")
         ax.set_yscale("log")
         ax.set_xticks(x, [C.SCEN_LAB[s].replace(" ", "\n", 1).replace("multipath", "multi-\npath") for s in C.SCEN],
                       fontsize=8)
@@ -2285,7 +2287,7 @@ def s_ss_ml2d():
     mid = b[1]
     hi = [x for x in b if x["lo"] >= b[2]["lo"]]
     sl = C.slide(f"{SS}: why the networks beat ML-2D on two sources", "Results",
-                 "Each row's error per source against the SNR, with the bound; the bench's own scenes")
+                 "Each row's error per source against the SNR, with the CRLB reference; the bench's own scenes")
     y = pic_box(sl, SS_FIG["ml2d_learned_check"], 0.3, 1.1, 12.7, SS_TOP_H)
     C.pts(sl, 0.5, y + 0.1, 12.3, 7.05 - y - 0.1, [
         f"No bug in ML-2D: its pick fits at least as well as the truth in {n_all - fails:,} of {n_all:,} pair scenes; "
@@ -2320,7 +2322,7 @@ def s_ss_crlb():
     nets = [sm["gap_slope"][m] for m in (DFM, LITE)]
     C.pts(sl, 0.5, y + 0.1, 12.3, 7.05 - y - 0.1, [
         "The CRLB binds unbiased estimators that know only the data model; the networks are biased, and know the generator",
-        f"Below the bound on GOSPA's scale (CRLB·√2, paired test), of {sm['n_pair_cells']} pair cells: "
+        f"Below the CRLB·√2 reference on GOSPA's scale (paired test), of {sm['n_pair_cells']} pair cells: "
         f"{listed(sm['below'])}. No classical row",
         f"Only at low SNR. Top SNR third ({top[0]:.0f}–{top[1]:.0f} dB): "
         + (f"{listed(sm['below_top_third'])}" if sm["below_top_third"] else "no row below it in any cell")
@@ -2610,7 +2612,7 @@ def s_mf_raw():
              "a peak (or the beamscan's maximum) on the dictionary's end: no estimate"]]
     C.table(sl, 0.4, 1.2, 12.5, rows, [2.3, 3.6, 6.6], size=12, head_fill=B.THEMES["Results"][0])
     C.pts(sl, 0.5, 5.0, 12.3, 1.95, [
-        "Hof's production values (cArray HH_DOA defaults) except λ on pairs; DU-MFOCUSS learns factors on λ and p",
+        "Hof's production values (cArray HH_DOA defaults) except λ on pairs; DU-MFOCUSS learns shifts on λ and p, inside (0, 1)",
         "MFOCUSS + ML refine starts from these peaks; DU-MFOCUSS from its own",
         "Why it trails: next slide",
     ], size=13)

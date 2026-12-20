@@ -617,8 +617,8 @@ def build(mt, pr, wf=None):
             raise RuntimeError(f"{wf}: {len(r.missing_keys)} MISSING keys -> partially random model")
     return m
 
-# DU-MFOCUSS is the MFOCUSS row unrolled, with learned per-layer factors on that row's own (lambda, p), trained
-# by deck/train_du_hof.py; zero coefficients make it the MFOCUSS row exactly. SubspaceNet, DoAFormer and
+# DU-MFOCUSS is the MFOCUSS row unrolled, with learned per-layer log-odds shifts on that row's own (lambda, p), both
+# kept inside (0, 1) (since 2026-12-18), trained by deck/train_du_hof.py; zero coefficients make it the MFOCUSS row exactly. SubspaceNet, DoAFormer and
 # DoAFormer-Lite are the networks deck/retrain_150.py trains.
 # DoAFormer (since 2026-12-07): the DoAFormerLite class at DoAFormer's size (retrain_150 "doaformermap"): Lite's
 # sigma head and MAP readout on DoAFormer's d_model 96, 3 + 2 layers, FFN 192, so the two differ only in size. Its

@@ -432,9 +432,264 @@ def s_open_1217(b, d):
     C.label(sl, 7.0, 3.0, 5.9, 0.4, "The decks are in G:/My Drive/DOA_AI.", size=12, align=PP_ALIGN.LEFT)
 
 
+
+# ================================================================ batch 2: 20 Dec 2026, DU-MFOCUSS's lambda and p
+WEIGHTS = REPO / "data/weights"
+PRE_BOUNDS = "pre_bounds"                      # backups of 12-02..17: weights and bench (data/.../pre_bounds)
+DU_ROWS = ("DU-MFOCUSS", "DU-MFOCUSS (raw)")   # DU's deployed row and its own output
+DU_MF_OF = {"DU-MFOCUSS": "MFOCUSS", "DU-MFOCUSS (raw)": "MFOCUSS (Hof raw)"}   # the MFOCUSS row each is held against
+GUI_ROUNDS_1220 = "J10"                        # this batch's gui-check judges: J10, J10b, ...
+
+
+def data_1220():
+    """The numbers: the bounds check, the training logs, the per-block sweep, options B and A, the bench's DU rows
+    against the 2 Dec run, and the checks."""
+    import du_layer_sweep_plot as SP
+    import build_impl_deck as I                # the array and snapshot count, as batch 1 records them
+    bc = json.loads((RES / "du_bounds_check.json").read_text(encoding="utf-8"))
+    log = lambda dom, folder=None: json.loads(((WEIGHTS / folder) if folder else WEIGHTS).joinpath(
+        f"du_hof_150MHz_{dom}_log.json").read_text(encoding="utf-8"))
+    obj = lambda lg: {M: lg["regimes"][M]["best_val_objective"] for M in ("1", "2")}
+    old_run, new_run = RES / PRE_BOUNDS / "eval_150.json", RES / "eval_150.json"
+    old_c, new_c = B._run_cells(old_run), B._run_cells(new_run)
+    cols = json.loads(new_run.read_text(encoding="utf-8"))["columns"]
+    cells = []
+    for sc in C.SCEN:
+        for col in cols:
+            k = lambda m: f"{sc}|{col}|{m}"
+            cells.append(dict(scen=C.SCEN_LAB[sc], col=col, **{
+                f"{r}|{t}": c[k(r)][4] for r in DU_ROWS + tuple(DU_MF_OF.values()) for t, c in (("old", old_c), ("new", new_c))},
+                vs_old={r: B._run_word(sc, col, r, old_run, new_run) for r in DU_ROWS},
+                vs_mf={r: B._pair_word(sc, col, r, DU_MF_OF[r]) for r in DU_ROWS},
+                vs_mf_old={r: B._pair_word(sc, col, r, DU_MF_OF[r], run=old_run) for r in DU_ROWS}))
+    cmp_ = json.loads((RES / "du_converge_compare_synth.json").read_text(encoding="utf-8"))
+    pen = json.loads((WEIGHTS / "du_hof_150MHz_synth_penalty_log.json").read_text(encoding="utf-8"))
+    ref = json.loads((RES / "du_bounds_refcheck.json").read_text(encoding="utf-8"))
+    chk = json.loads((RES / "explorer_check.json").read_text(encoding="utf-8"))
+    rounds = [(r["judge"], r["verdict"]) for r in chk["gui_check"]["rounds"] if r["judge"].startswith(GUI_ROUNDS_1220)]
+    shot = REPO / "data/simulations/Plots/explorer/du_layers_a.png"
+    FIGD.mkdir(parents=True, exist_ok=True)
+    (FIGD / "2026-12-20_du_layers_a.png").write_bytes(shot.read_bytes())       # frozen with the batch
+    return dict(
+        date="2026-12-20", commit=git_head(), setup=dict(n_el=I.N_EL, t_snap=I.T_SNAP),
+        bounds=dict(domains=bc["domains"], random=bc["random_theta"]),
+        train={dom: dict(old=obj(log(dom, PRE_BOUNDS)), new=obj(log(dom))) for dom in ("synth", "datasim")},
+        sweep={M: SP.summary(RES / f"du_layer_sweep_m{M}.json") for M in (1, 2)},
+        sweep_counts={M: SP.counts(SP.summary(RES / f"du_layer_sweep_m{M}.json")) for M in (1, 2)},
+        options=dict(objective={M: cmp_["regimes"][M]["objective"] for M in ("1", "2")},
+                     trails={M: cmp_["regimes"][M]["trails"] for M in ("1", "2")}, n_val=cmp_["n_val"],
+                     penalty=pen["penalty"], penalty_obj=obj(pen),
+                     penalty_gen={M: pen["regimes"][M]["best_gen"] for M in ("1", "2")}),
+        bench=dict(cells=cells, cols=cols, boot=B._BOOT),
+        checks=dict(refcheck=ref["summary"], ref_verdict=ref["verdict"], gui=rounds,
+                    seed_verify=json.loads((RES / "seed_verify.json").read_text(encoding="utf-8"))["pass"],
+                    hof_parity=json.loads((RES / "hof_parity.json").read_text(encoding="utf-8"))["pass"]),
+    )
+
+
+def _range_1220(d):
+    """The new schedules' extremes over every domain, regime and start value."""
+    n = [v["new"] for r in d["bounds"]["domains"].values() for v in r.values()]
+    o = [v["old"] for r in d["bounds"]["domains"].values() for v in r.values()]
+    return dict(lo=min(min(v["lam_min"], v["p_min"]) for v in n), hi=min(v["one_minus_max"] for v in n),
+                inside=all(v["inside"] for v in n), old_lam=max(v["lam_max"] for v in o),
+                old_p1=max(v["p_eq1_layers"] for v in o))
+
+
+def _tally_1220(d, key, row):
+    w = [c[key][row] for c in d["bench"]["cells"]]
+    return dict(beats=w.count("beats"), ties=w.count("ties with"), trails=w.count("trails"))
+
+
+def _mean_1220(d, row, t, pairs=True):
+    v = [c[f"{row}|{t}"] for c in d["bench"]["cells"] if (c["scen"] != C.SCEN_LAB["single"]) == pairs]
+    return float(np.mean(v))
+
+
+def bottom_1220(d):
+    r = _range_1220(d)
+    assert r["inside"], "a schedule left (0, 1)"
+    vo, vm = _tally_1220(d, "vs_old", "DU-MFOCUSS"), _tally_1220(d, "vs_mf", "DU-MFOCUSS")
+    nc = len(d["bench"]["cells"])
+    cnt = d["sweep_counts"]
+    n_blk = sum(sum(cnt[M]["blocks"].values()) for M in ("1", "2"))
+    better = sum(cnt[M]["blocks"]["better"] for M in ("1", "2"))
+    o = d["options"]["objective"]
+    gui = [v for _, v in d["checks"]["gui"]]
+    return [
+        ("λ and p now stay inside (0, 1)", f"Every layer, regime and domain: from {r['lo']:.0e} to 1 − {r['hi']:.0e}. "
+                                           f"Before: λ up to {r['old_lam']:.0e}; p = 1 on up to {r['old_p1']} layers."),
+        ("DU on the bench, against 2 Dec", f"Deployed row: beats {vo['beats']}, ties {vo['ties']}, trails {vo['trails']} "
+                                           f"of {nc} cells. Pairs, mean GOSPA: {_mean_1220(d, 'DU-MFOCUSS', 'old'):.2f} → "
+                                           f"{_mean_1220(d, 'DU-MFOCUSS', 'new'):.2f}°."),
+        ("DU still beats MFOCUSS", f"Against MFOCUSS + ML refine it beats {vm['beats']}, ties {vm['ties']}, "
+                                   f"trails {vm['trails']} of {nc} cells."),
+        ("Each λ, p value is chosen", f"Of {n_blk} single-block changes, {better} beat the trained schedule. "
+                                      "The swings are where the score wants them."),
+        ("A converging schedule loses on pairs", f"Option B: {o['2']['converge']:.3f} vs {o['2']['cosine']:.3f} on pairs "
+                                                 "(× MFOCUSS). A penalty changed nothing. Kept today's form."),
+        ("Checked", f"MATLAB: {d['checks']['refcheck']} Explorer: {len(gui)} GUI check round"
+                    f"{'s' if len(gui) > 1 else ''}, last {gui[-1] if gui else 'none'}."),
+    ]
+
+
+def oneline_1220(d):
+    return "DU's λ and p stay inside (0, 1); each value is chosen; a converging schedule loses"
+
+
+def s_bounds_1220(b, d):
+    sl = part_slide(b, "consider", "What was wrong, and the fix", 1, 4)
+    r = _range_1220(d)
+    rows = [["Domain", "Sources", "2 Dec: λ max", "2 Dec: p = 1 on", "Now: λ", "Now: p"]]
+    lab = {"synth": "Synthetic", "datasim": "DataSim"}
+    for dom, reg in d["bounds"]["domains"].items():
+        for M, v in reg.items():
+            o, n = v["old"], v["new"]
+            rows.append([lab[dom], "one" if M == "1" else "two", f"{o['lam_max']:.1e}", f"{o['p_eq1_layers']} layers",
+                         f"{n['lam_min']:.0e} – {n['lam_max']:.2g}", f"{n['p_min']:.0e} – {n['p_max']:.4g}"])
+    t = C.table(sl, 0.4, 1.2, 7.6, rows, [1.3, 1.0, 1.4, 1.4, 1.25, 1.25], size=13, head_fill=B.THEMES["Overview"][0])
+    center(t, range(1, 6), range(len(rows)))
+    rt = d["bounds"]["random"]
+    tr = d["train"]
+    bl(sl, 8.3, 1.2, 4.7, 5.6, [
+        ("The rule:", "0 < λ_k < 1 and 0 < p_k < 1 in every layer (the user, 18 Dec)."),
+        ("Before:", "λ_k = λ⁰·e^(series), no ceiling; p_k clipped at 1."),
+        ("Now:", "logit v_k = logit v⁰_k + Δ_k, with |Δ_k| ≤ 20. Zero coefficients give MFOCUSS exactly."),
+        ("Proof:", f"{rt['draws']:,} random coefficient sets, {rt['violations']} outside (0, 1)."),
+        ("Retrained:", "validation × MFOCUSS, one / two sources: synthetic "
+                       f"{tr['synth']['new']['1']:.3f} / {tr['synth']['new']['2']:.3f}; DataSim "
+                       f"{tr['datasim']['new']['1']:.3f} / {tr['datasim']['new']['2']:.3f}.")], size=15)
+    C.label(sl, 0.4, 4.6, 7.6, 0.8, f"λ, p over every layer and every start value λ⁰ the wrapped MFOCUSS can take. "
+            f"Now everything is inside (0, 1): {'yes' if r['inside'] else 'NO'}.", size=12, align=PP_ALIGN.LEFT)
+
+
+def fig_sweep_1220(d):
+    """The pair regime's per-block sweep (lambda left, p right), drawn from the frozen summary."""
+    import du_layer_sweep_plot as SP
+    s = d["sweep"]["2"]
+    fig, axs = plt.subplots(1, 2, figsize=(13, 5.2), layout="constrained")   # tall rows: 1e-4 and 3e-4 labels apart
+    for ax, w in zip(axs, ("lam", "p")):
+        pc = SP.heat(s, ax, w, f"two sources: {SP.SYM[w]} of ONE block replaced (% vs DU as trained)", fs=6.5)
+    fig.colorbar(pc, ax=axs, shrink=0.85, label="score change [%] (blue = better)")
+    h, l = axs[0].get_legend_handles_labels()
+    fig.legend(h, l, fontsize=8, loc="outside lower center", ncol=2, frameon=False)   # off the cells' numbers
+    out = FIGD / f"{d['date']}_sweep_pairs.png"
+    fig.savefig(out, dpi=170); plt.close(fig)
+    return out
+
+
+def s_sweep_1220(b, d):
+    sl = part_slide(b, "consider", "Why each value: one block of layers at a time", 2, 4)
+    C.pic(sl, str(fig_sweep_1220(d)), 0.85, 1.05, w=11.6)
+    cnt = d["sweep_counts"]
+    tx = lambda M: (lambda c: f"{c['better']} better, {c['worse']} worse, {c['tie']} tie")(cnt[M]["blocks"])
+    bl(sl, 0.5, 5.8, 12.3, 1.4, [
+        ("Test:", f"set λ or p of one block of 5 layers to a value; keep the rest; {d['sweep']['2']['n']} validation scenes."),
+        ("Result:", f"two sources {tx('2')}; one source {tx('1')}. No change beats the trained schedule."),
+        ("Pairs:", "a small λ in the last layers hurts; p must stay large in layers 6–20.")], size=14, gap=3)
+
+
+def fig_end_1220(d):
+    import du_layer_sweep_plot as SP
+    fig, axs = plt.subplots(1, 2, figsize=(10.5, 3.9), constrained_layout=True)
+    for ax, w in zip(axs, ("lam", "p")):
+        SP.end_curve([(d["sweep"]["1"], "o"), (d["sweep"]["2"], "s")], ax, w)
+    out = FIGD / f"{d['date']}_sweep_end.png"
+    fig.savefig(out, dpi=170); plt.close(fig)
+    return out
+
+
+def s_converge_1220(b, d):
+    sl = part_slide(b, "consider", "A converging schedule: tried, not adopted", 3, 4)
+    C.pic(sl, str(fig_end_1220(d)), 0.35, 1.1, w=8.2)
+    O = d["options"]
+    rows = [["Validation × MFOCUSS", "One source", "Two sources"],
+            ["Today's form"] + [f"{O['objective'][M]['cosine']:.3f}" for M in ("1", "2")],
+            ["Option B: start → end"] + [f"{O['objective'][M]['converge']:.3f}" for M in ("1", "2")],
+            [f"Option A: + penalty {O['penalty']:g}"] + [f"{O['penalty_obj'][M]:.3f}" for M in ("1", "2")]]
+    t = C.table(sl, 8.8, 1.2, 4.2, rows, [2.0, 1.1, 1.1], size=13, head_fill=B.THEMES["Overview"][0])
+    center(t, (1, 2), range(len(rows)))
+    for j, M in enumerate(("1", "2"), 1):
+        heat(t, [(i, j) for i in (1, 2, 3)], [O["objective"][M]["cosine"], O["objective"][M]["converge"],
+                                              O["penalty_obj"][M]], digits=3)
+    bl(sl, 0.5, 4.75, 12.3, 2.4, [
+        ("The idea:", "λ high at the end for one source, small for two; converge, do not oscillate."),
+        ("Left:", "the last 20 layers set to one value. For pairs, no constant end beats the trained schedule; "
+                  "a small end λ is worse than MFOCUSS."),
+        ("Option B:", f"no pair schedule beat MFOCUSS, so it fell back to MFOCUSS; trails on "
+                      f"{len(O['trails']['2'])} pair rows."),
+        ("Option A:", f"the penalty kept today's schedule (generation {O['penalty_gen']['1']} and {O['penalty_gen']['2']}). "
+                      "Decision: keep today's form.")], size=14, gap=3)
+
+
+def s_explorer_1220(b, d):
+    sl = part_slide(b, "consider", "See it in the Explorer: MFOCUSS's layers", 4, 4)
+    C.pic(sl, str(FIGD / "2026-12-20_du_layers_a.png"), 0.35, 1.1, w=8.3)
+    bl(sl, 8.9, 1.2, 4.1, 5.8, [
+        ("Where:", "Estimator tab, DU-MFOCUSS or MFOCUSS, step Output."),
+        ("a:", "λ_k and p_k per layer, on log axes."),
+        ("b:", "the spectrum per layer, peaks marked; weak side lobes flagged."),
+        ("c:", "atoms kept per layer: how sparse it gets."),
+        ("d:", "the last layer as stems."),
+        ("Also:", "an edge-skipped scene shows its beamscan in grey, labelled skipped.")], size=15)
+
+
+def s_bench_1220(b, d):
+    T = d["bench"]
+    sl = part_slide(b, "tables", "Table 1: DU's rows on the bench, 2 Dec → today [GOSPA, deg]", 1, 1)
+    sym = {"beats": "▼", "ties with": "=", "trails": "▲"}
+    rows = [["Scenario", "Train → test", "DU + prior refine", "vs 2 Dec", "DU's own output", "vs 2 Dec",
+             "MFOCUSS + ML refine", "DU vs MFOCUSS"]]
+    vals = []
+    for k, c in enumerate(T["cells"]):
+        rows.append([c["scen"] if k % len(T["cols"]) == 0 else "", c["col"],
+                     f"{c['DU-MFOCUSS|old']:.2f} → {c['DU-MFOCUSS|new']:.2f}", sym[c["vs_old"]["DU-MFOCUSS"]],
+                     f"{c['DU-MFOCUSS (raw)|old']:.2f} → {c['DU-MFOCUSS (raw)|new']:.2f}", sym[c["vs_old"]["DU-MFOCUSS (raw)"]],
+                     f"{c['MFOCUSS|new']:.2f}", c["vs_mf"]["DU-MFOCUSS"].replace(" with", "")])
+        vals.append(c)
+    t = C.table(sl, 0.4, 1.15, 12.5, rows, [1.6, 1.4, 1.9, 1.0, 1.9, 1.0, 1.8, 1.9], size=12,
+                head_fill=B.THEMES["Results"][0])
+    center(t, range(2, 8), range(len(rows)))
+    for i, c in enumerate(vals, 1):
+        t.rows[i].height = Inches(0.3)
+        for j, r in ((3, "DU-MFOCUSS"), (5, "DU-MFOCUSS (raw)")):
+            f = t.cell(i, j).text_frame.paragraphs[0].font
+            f.bold = c["vs_old"][r] != "ties with"
+            f.color.rgb = B.COL_OK if c["vs_old"][r] == "beats" else B.COL_WARN if c["vs_old"][r] == "trails" else B.COL_TEXT
+        f = t.cell(i, 7).text_frame.paragraphs[0].font
+        f.bold = c["vs_mf"]["DU-MFOCUSS"] != "ties with"
+        f.color.rgb = B.COL_OK if c["vs_mf"]["DU-MFOCUSS"] == "beats" else B.COL_WARN if c["vs_mf"]["DU-MFOCUSS"] == "trails" else B.COL_TEXT
+    nc = len(T["cols"])
+    for k in range(len(T["cells"]) // nc):
+        r = 1 + k * nc
+        t.cell(r, 0).merge(t.cell(r + nc - 1, 0))
+        t.cell(r, 0).vertical_anchor = MSO_ANCHOR.MIDDLE
+    lam1 = max(r["1"]["old"]["lam_max"] for r in d["bounds"]["domains"].values())
+    C.label(sl, 0.4, 6.45, 12.5, 0.8, f"▼ lower (better) than on 2 Dec, = tie, ▲ higher: paired bootstrap, "
+            f"{T['boot']:,} resamples, 95 %. Same 400 scenes per cell. MFOCUSS + ML refine: today's run.\n"
+            f"One source, DU's own output: the 2 Dec DU used λ up to {lam1:.0e}, which makes MFOCUSS a beamscan. "
+            f"Inside (0, 1) it cannot; the deployed row ends in the ML refine.", size=12, align=PP_ALIGN.LEFT)
+
+
+def s_open_1220(b, d):
+    sl = part_slide(b, "bottom", "Open items and where to look", None, None)
+    bl(sl, 0.5, 1.2, 6.2, 5.5, [
+        ("Timing:", "re-time the five Swin/Caps pilots on a quiet machine."),
+        ("DU's form:", "the user chose today's form (20 Dec); option B's code stays, off."),
+        ("Next batch:", "after the next major progress.")], size=17)
+    C.table(sl, 7.0, 1.2, 5.9, [["Deeper", "Where"],
+                                ["Why each λ, p", "long deck: the four slides after the (0, 1) slide"],
+                                ["Per-layer views", "DoA Explorer, step Output a–d"],
+                                ["Scripts", "deck/du_layer_sweep.py, deck/du_converge_compare.py"]], [1.9, 4.0], size=13,
+            head_fill=B.THEMES["Final"][0])
+
+
 BATCHES = [dict(date="2026-12-17", title="Where we stand", data=data_1217, bottom=bottom_1217, oneline=oneline_1217,
                 slides=[s_compare_1217, s_timeline_1217, s_lite_1217, s_pilots_1217,
-                        s_rank_1217, s_cells_1217, s_pilot_bench_1217, s_open_1217])]
+                        s_rank_1217, s_cells_1217, s_pilot_bench_1217, s_open_1217]),
+           dict(date="2026-12-20", title="DU-MFOCUSS: λ and p inside (0, 1)", data=data_1220, bottom=bottom_1220,
+                oneline=oneline_1220,
+                slides=[s_bounds_1220, s_sweep_1220, s_converge_1220, s_explorer_1220, s_bench_1220, s_open_1220])]
 
 
 # ---------------------------------------------------------------- front slides and the batch frame
@@ -537,15 +792,19 @@ def main():
     for i, sl in enumerate(B.prs.slides, 1):
         if i > 1:
             B._add_text(sl, 12.3, 7.1, 0.9, 0.3, f"{i} / {total}", size=FOOT_SIZE, color=B.COL_SUB, align=PP_ALIGN.RIGHT)
-    lock = OUT.parent / f"~${OUT.name}"
-    out = FIGD / "preview.pptx" if lock.exists() else OUT
     FIGD.mkdir(parents=True, exist_ok=True)
-    B.prs.save(str(out))
+    out = OUT
+    try:                                                       # a stale ~$ lock file is not a lock: try the deck itself
+        B.prs.save(str(out))
+    except PermissionError:                                    # open in PowerPoint: leave it, save a preview
+        out = FIGD / "preview.pptx"
+        B.prs.save(str(out))
     print(f"SAVED {out} ({total} slides)")
 
 
-CONSIDER = {s_compare_1217, s_timeline_1217, s_lite_1217, s_pilots_1217}
-TABLES = {s_rank_1217, s_cells_1217, s_pilot_bench_1217}
+CONSIDER = {s_compare_1217, s_timeline_1217, s_lite_1217, s_pilots_1217,
+            s_bounds_1220, s_sweep_1220, s_converge_1220, s_explorer_1220}
+TABLES = {s_rank_1217, s_cells_1217, s_pilot_bench_1217, s_bench_1220}
 
 if __name__ == "__main__":
     main()

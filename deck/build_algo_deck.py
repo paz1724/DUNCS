@@ -124,8 +124,10 @@ SYM = {
     "H": ("H", "eigen-entropy of the scaled covariance", "nats"),
     "q": (r"q_i", r"eigenvalue share $\nu_i/\sum_j\nu_j$ (of the scaled covariance)", "--"),
     "lam0": (r"\lambda^0_k,\ p^0_k", r"MFOCUSS's own schedule (what DU starts from)", "--"),
-    "flam": (r"f^{\lambda}_k,\ f^{p}_k", r"DU's learned factors on $\lambda$ and $p$ in layer $k$", "--"),
-    "vth": (r"\vartheta_b", r"learned cosine coefficients, $b=0,\dots,5$ (one set per factor)", "--"),
+    "dlam": (r"\Delta^{\lambda}_k,\ \Delta^{p}_k", r"DU's learned log-odds shifts on $\lambda$ and $p$ in layer $k$", "--"),
+    "dmax": (r"\Delta_{\max}", r"bound on $|\Delta_k|$: keeps $\lambda_k,p_k$ strictly inside $(0,1)$", "--"),
+    "logit": (r"\operatorname{logit}v", r"$\ln\frac{v}{1-v}$: maps $(0,1)$ onto the real line", "--"),
+    "vth": (r"\vartheta_b", r"learned cosine coefficients, $b=0,\dots,5$ (one set per shift)", "--"),
     "thraw": (r"\hat{\boldsymbol\theta}^{\mathrm{raw}}", "DU's own output", "deg"),
     "thref": (r"\hat{\boldsymbol\theta}^{\mathrm{ref}}", "its count-aware ML refinement", "deg"),
     "rho": (r"\rho", r"pair coherence: $|$correlation$|$ of the two least-squares source waveforms", "--"),
@@ -1035,12 +1037,12 @@ ALGS["iaa"] = dict(
 du_meta = duw["meta"] if duw else None
 ALGS["du"] = dict(
     name="DU-MFOCUSS + prior refine", theme="DUNCS",
-    sub="Bench row “DU-MFOCUSS + prior refine”: MFOCUSS unrolled with learned per-layer factors",
+    sub="Bench row “DU-MFOCUSS + prior refine”: MFOCUSS unrolled with learned per-layer shifts on λ and p",
     inp=IN_X, out=r"$\hat{\boldsymbol\theta}$ \small($M$)",
-    intro=[("What:", "MFOCUSS's own layers with learned factors on λ and p. Then a MAP refinement near its angles."),
+    intro=[("What:", "MFOCUSS's own layers with learned shifts on λ and p, both inside (0, 1). Then a MAP refinement."),
            ("Special case:", "all coefficients 0 give MFOCUSS exactly; training starts there."),
            ("Learned:", "12 coefficients per count; trained by an evolution strategy, no backprop.")],
-    diag_syms=["X", "N", "T", "lam0", "flam", "lam", "p", "Bm", "thraw", "thref", "thatv"], diag_ex=EX0,
+    diag_syms=["X", "N", "T", "lam0", "dlam", "lam", "p", "Bm", "thraw", "thref", "thatv"], diag_ex=EX0,
     notes=f"DUHofMFOCUSS.__call__ ({loc(DUF, '__call__')}); ml_refine_count ({loc(EV, 'ml_refine_count')}); "
           f"du_deploy ({loc(EV, 'du_deploy')}).",
     blocks=[
@@ -1054,17 +1056,20 @@ ALGS["du"] = dict(
              syms=["gamma", "s", "thg", "lam0", "k", "theta", "tstar"],
              ex={"lam0": V("du_1", r"\lambda^0") + ", " + V("du_1", "p^0"), "tstar": gt_txt("pair")},
              code=f"DUHofMFOCUSS.schedules ({loc(DUF, 'schedules')}) -> HofDOA.mfocuss_schedules ({loc(HF, 'mfocuss_schedules')})"),
-        dict(title="Learned layer factors", arrow=r"$(\lambda_k,p_k)$", fig="du_2", scene="learned weights (Synth); no scene: the trained factors themselves",
-             eqs=[r"$\displaystyle \ln f^{\lambda}_k=\sum_{b=0}^{5}\vartheta^{\lambda}_b\cos\frac{\pi bk}{K-1},\quad"
-                  r"\ln f^{p}_k\ \text{likewise}$",
-                  r"$\displaystyle \lambda_k=\lambda^0_k f^{\lambda}_k,\qquad p_k=\min(p^0_kf^{p}_k,\,1)$"],
-             does="scales each layer's λ and p by a smooth learned factor.",
-             io="MFOCUSS's schedule in; DU's schedule out.",
-             why=["six cosines per factor: few weights, smooth over the 50 layers.",
+        dict(title="Learned layer shifts", arrow=r"$(\lambda_k,p_k)$", fig="du_2", scene="learned weights (Synth); pair: the example scene's schedule",
+             eqs=[r"$\displaystyle \Delta^{\lambda}_k=\Delta_{\max}\tanh\Big(\frac{1}{\Delta_{\max}}\sum_{b=0}^{5}"
+                  r"\vartheta^{\lambda}_b\cos\frac{\pi bk}{K-1}\Big),\quad\Delta^{p}_k\ \text{likewise}$",
+                  r"$\displaystyle \operatorname{logit}\lambda_k=\operatorname{logit}\lambda^0_k+\Delta^{\lambda}_k,\qquad"
+                  r"\operatorname{logit}p_k=\operatorname{logit}p^0_k+\Delta^{p}_k$"],
+             does="shifts each layer's λ and p in log-odds by a smooth learned amount.",
+             io="MFOCUSS's schedule in; DU's schedule out, both strictly inside (0, 1).",
+             why=["six cosines per shift: few weights, smooth over the 50 layers.",
+                  "the log-odds map keeps λ and p inside (0, 1); Δ = 0 gives MFOCUSS exactly.",
                   f"DU's own output vs MFOCUSS's: {words('DU-MFOCUSS (raw)', 'MFOCUSS (Hof raw)')}."],
-             syms=["flam", "vth", "lam0", "lam", "p", "k", "K"],
-             ex={"flam": V("du_2", r"f^\lambda_k\ (pair)") + "; " + V("du_2", r"f^p_k\ (pair)"), "K": "50"},
-             code=f"DUHofMFOCUSS.factors ({loc(DUF, 'factors')}), schedules ({loc(DUF, 'schedules')})"),
+             syms=["dlam", "dmax", "logit", "vth", "lam0", "lam", "p", "k", "K"],
+             ex={"lam": V("du_2", r"\lambda_k\ (pair)"), "p": V("du_2", r"p_k\ (pair)"),
+                 "dmax": V("du_2", r"\Delta_{\max}"), "K": "50"},
+             code=f"DUHofMFOCUSS.shifts ({loc(DUF, 'shifts')}), bounded ({loc(DUF, 'bounded')}), schedules ({loc(DUF, 'schedules')})"),
         dict(title="Unrolled MFOCUSS layers", arrow=r"$\mathbf B$", fig="du_3", scene="pair",
              eqs=[r"$\displaystyle \omega_i=\frac{\sqrt{\varsigma_i}}{\varsigma_i+\sqrt{\lambda_k}},\quad"
                   r"\gamma_g\leftarrow\Big(\tfrac1T\sum_t|B_{gt}|^2\Big)^{1-p_k/2}$",
@@ -1117,7 +1122,8 @@ ALGS["du"] = dict(
     ],
     pseudo=[(r"$(\lambda^0_k,p^0_k)\leftarrow$ MFOCUSS's schedule; $\gamma\leftarrow s/\lVert s\rVert_2$", "MFOCUSS's own start", 1,
              "DUHofMFOCUSS.schedules"),
-            (r"$\lambda_k\leftarrow\lambda^0_kf^{\lambda}_k$, $p_k\leftarrow\min(p^0_kf^{p}_k,1)$", "learned schedule", 2, "factors"),
+            (r"$\operatorname{logit}\lambda_k\leftarrow\operatorname{logit}\lambda^0_k+\Delta^{\lambda}_k$, $p_k$ likewise",
+             "learned schedule, inside (0, 1)", 2, "DUHofMFOCUSS.shifts, bounded"),
             (r"run MFOCUSS's layers with $(\lambda_k,p_k)$ $\to\mathbf B$", "sparse recovery", 3, "HofDOA.mfocuss"),
             (r"$\hat{\boldsymbol\theta}^{\mathrm{raw}}\leftarrow$ peaks of $S_{\mathrm{MF}}$", "DU's own output", 4, "HofDOA.mfocuss"),
             (r"$\hat{\boldsymbol\theta}^{\mathrm{ref}}\leftarrow\operatorname{ml\_refine\_count}(\mathbf X,"
@@ -1128,7 +1134,7 @@ ALGS["du"] = dict(
              "how far to trust the fit", 6, "coherence, du_deploy"),
             (r"$\hat{\boldsymbol\theta}\leftarrow\arg\min_{\mathcal C}w\,NT\ln\operatorname{tr}[\mathbf P_A^\perp\hat{\mathbf R}]"
              r"+\sum_m(\theta_m-\hat\theta^{\mathrm{raw}}_m)^2$", "MAP pair near DU's angles", 6, "du_deploy, fit_pairs")],
-    pseudo_syms=["lam0", "flam", "lam", "p", "gamma", "s", "Bm", "SMF", "thraw", "thref", "mlrc", "X", "rho", "w", "WW", "Cset", "Pp", "R", "N", "T", "M", "thatv"],
+    pseudo_syms=["lam0", "dlam", "logit", "lam", "p", "gamma", "s", "Bm", "SMF", "thraw", "thref", "mlrc", "X", "rho", "w", "WW", "Cset", "Pp", "R", "N", "T", "M", "thatv"],
 )
 
 

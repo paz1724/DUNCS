@@ -55,8 +55,8 @@ def sizes(D):
         "Dg": r"$m_k\times m_k$, $m_k\le G$ kept", "Bm": mat("G", "T", G, T), "Bg": mat("1", "T", 1, T),
         "UV": r"$\mathbf U$: $%d\times%d$; $\mathbf V$: $m_k\times %d$" % (N, N, N), "vs": per(SCALAR, N, "N"),
         "om": per(SCALAR, N, "N"), "lam": SCALAR + " per layer", "p": SCALAR + " per layer", "lamp": SCALAR,
-        "lam0": per(SCALAR, z["K"], "K") + " each", "flam": per(SCALAR, z["K"], "K") + " each",
-        "vth": r"$%d$ per factor" % z["nb"], "SMF": per(SCALAR + " per angle", G, "G"),
+        "lam0": per(SCALAR, z["K"], "K") + " each", "dlam": per(SCALAR, z["K"], "K") + " each",
+        "dmax": SCALAR, "logit": OP, "vth": r"$%d$ per shift" % z["nb"], "SMF": per(SCALAR + " per angle", G, "G"),
         # the network
         "Z": mat("(N{+}T)", "2N", N + T, 2 * N), "zn": mat("1", "2N", 1, 2 * N), "Hm": mat("(N{+}T)", "d", N + T, d),
         "Win": mat("2N", "d", 2 * N, d), "Ppos": mat("(N{+}T)", "d", N + T, d), "dm": mat("d", "1", d, 1),

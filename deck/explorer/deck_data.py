@@ -22,9 +22,10 @@ POLL_S = 2.0                                  # seconds between status polls of 
 EX_ALG, EX_PARAM, EX_VALUE = "mfocuss", "pair_lambda", 1e-2   # the example's changed parameter (the MATLAB check's)
 VENV_PY = ROOT / ".venv/Scripts/python.exe"
 JUDGES = ("J", "J2", "J5", "J7", "J7b", "J8", "J8b")   # the gui-check verdicts, in round order (J8: Task 65)
-JUDGES_MORE = ("J9", "J9b", "J9c")                # Task 67's rounds (the pilot designs), in <dir2>
+JUDGES_MORE = ("J9", "J9b", "J9c", "J10", "J10b")   # Task 67's rounds (the pilot designs), Task 69's (DU's layers), in <dir2>
 REFCHECKS = ("refcheck_agent", "refcheck7")    # the 12-09 and 12-10 MATLAB checks (one scene x one setup = a run)
-NO_ACTION = ("none", "ok", "n/a")             # a judge row with this severity needed no change
+NO_ACTION = ("none", "ok", "n/a", "match", "design", "known")   # a judge row with this severity needed no change
+NO_ACTION_MARK = ("(match",)                  # ... nor one marked as matching, e.g. "cosmetic (match)" (Task 69's judges)
 
 
 def api(name, **q):
@@ -105,7 +106,7 @@ def gui_check(d, d2=None):
         rows = [l for l in t.splitlines() if re.match(r"^\| *\d+ *\|", l)]
         sev = [l.rstrip(" |").split("|")[-1].strip() for l in rows]          # the table's last column
         r = dict(judge=j, verdict="PASS" if "PASS" in head else "FAIL", rows=len(rows),
-                 findings=sum(not s.startswith(NO_ACTION) for s in sev))
+                 findings=sum(not (s.startswith(NO_ACTION) or any(m in s for m in NO_ACTION_MARK)) for s in sev))
         m = re.search(r"(\d+) of (\d+) comparable", head)
         if m:
             r.update(matched=int(m[1]), comparable=int(m[2]))

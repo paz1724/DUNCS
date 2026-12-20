@@ -96,7 +96,7 @@ def chart_headline():
         mk(ax, x + off[k], [g4(s, c, m) for s in SCEN], m)
     # the stored CRLB is a per-source RMS; GOSPA adds a pair's two sources, so its bound is CRLB * sqrt(M)
     ax.plot(x, [CELLS[f"{s}|{c}|CRLB"][0] * np.sqrt(2 if s in PAIRS else 1) for s in SCEN], ls="--", color="#999999",
-            lw=1.4, marker="x", label="CRLB·√M: the bound on GOSPA's scale")
+            lw=1.4, marker="x", label="CRLB·√M: the reference on GOSPA's scale")
     ax.set_xticks(x, [SCEN_LAB[s] for s in SCEN])
     ax.set_ylabel("GOSPA [deg], lower is better", fontsize=10)
     style_ax(ax)
@@ -273,7 +273,7 @@ def best_pairs_txt():
 
 def single_txt():
     a, lo, hi = single_vs_bound()
-    return f"One source: the baseline at {a:.2f}× the bound on synthetic scenes; rows {lo:.1f}–{hi:.1f}× on DataSim"
+    return f"One source: the baseline at {a:.2f}× the CRLB on synthetic scenes; rows {lo:.1f}–{hi:.1f}× on DataSim"
 
 
 MULTI_CELLS = [(s, c) for s in PAIRS if s.startswith("multipath") for c in COLS]
@@ -301,7 +301,7 @@ def s_title():
 
 
 def s_glance():
-    sl = slide("At a glance", "Overview", "Lower GOSPA is better; the dashed line is the Cramér–Rao bound on GOSPA's scale")
+    sl = slide("At a glance", "Overview", "Lower GOSPA is better; the dashed line is the CRLB, a reference on GOSPA's scale")
     pic(sl, chart_headline(), 0.35, 1.15, w=8.3)
     du_b, du_t, du_l = words(DU, BASE)
     lite_b, lite_t, lite_l = words("DoAFormer-Lite", BASE)
@@ -415,7 +415,8 @@ def s_method_map():
 def s_hof():
     sl = slide("Classical rows are Hof's own code", "Overview", "Ported line for line, then checked against Hof's MATLAB on the bench's scenes")
     hp = J("hof_parity.json")
-    rc = J("du_prior_refcheck.json")                 # the latest: DU and its prior refinement, against Hof's MATLAB
+    rc = J("du_prior_refcheck.json")                 # 2026-11-23: DU's prior refinement, against Hof's MATLAB
+    rb = J("du_bounds_refcheck.json")                # 2026-12-20: DU's own output (lambda, p inside (0, 1)), against Hof's MATLAB
     acc = C_ACC("Overview")
     box(sl, 0.6, 1.6, 3.6, 1.3, "Hof cArray (MATLAB)\nExcel_core_wrapper(\"DOA\")", acc, size=13, bold=True)
     box(sl, 8.9, 1.6, 3.8, 1.3, "Python bench\nsrc/methods_pack/hof_doa.py", acc, size=13, bold=True)
@@ -430,7 +431,7 @@ def s_hof():
     pts(sl, 7.6, 3.4, 5.4, 3.6, [
         "Scenes: Hof's own generator",
         "MFOCUSS, IAA, MUSIC, ML: exact ports",
-        rc["summary"][0],
+        "DU-MFOCUSS's own output: " + rb["summary"].split(";")[0],     # the rest (bounds) is on the DU slides
         rc["summary"][1],
     ], size=13)
 
@@ -454,7 +455,7 @@ def s_refine():
 
 def s_mfocuss_du():
     sl = slide("DU-MFOCUSS: MFOCUSS with learned knobs", "DUNCS",
-               "Unroll MFOCUSS's iterations into layers; learn a factor on each layer's λ and p")
+               "Unroll MFOCUSS's iterations into layers; learn a shift on each layer's λ and p, inside (0, 1)")
     acc = C_ACC("DUNCS")
     dp = J("du_params.json")["synth"]
     for k, t in enumerate(["layer 1", "layer 2", "…", f"layer {dp['layers']}"]):
@@ -556,7 +557,7 @@ def s_learned():
         "SubspaceNet refines from its and MUSIC's angles; keeps the better fit",
         "DoAFormer and Lite: one design, two sizes",
         f"Lowest pair mean GOSPA: {LAB.get(best, best)}, {pm[best]:.2f}°",
-        f"Lite below the bound (CRLB·√M) in {lite_below()} of {len(PAIRS) * len(COLS)} pair cells: biased, "
+        f"Lite below the CRLB·√M reference in {lite_below()} of {len(PAIRS) * len(COLS)} pair cells: biased, "
         "not a bound violation",
     ], size=13)
 
