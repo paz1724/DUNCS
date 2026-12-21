@@ -1288,6 +1288,8 @@ Status: Done, committed 2026-12-17 (gui-check PASS; decks rebuilt); item 8 open:
 - `[x]` 7: Explorer shots re-taken (+ cand_pilots, alg_pilot), explorer_check.json with rounds 9 and 9b; Swin/Caps
   deck +2 slides (the pilot designs in the Explorer); the block-tab slide's wording; all decks rebuilt
 - `[ ]` 8: re-time the pilot rows (parity.py EXPLORER_PARITY_ALGS=swin,swin_a,swin_b,swin_c,caps) on a quiet machine
+- `[x]` The user, 12-21: Swin/Caps stops here (both NO-GO after steps A–C); no joint pair pick for Swin, no
+  follow-up on Caps' DataSim network. Item 8's re-time stays, with the general re-time
 - `[x]` 9: the Swin/Caps deck's wording (user: "fix the deck wording too"): the readout's settings are tuned on
   validation (retrain_150.py), not re-tuned on dev scenes (slides 12, 25); export_blocks' GUI override for it dropped
   (blocks.json: only source2_hash changed); self-test 9/9 PASS
@@ -1363,8 +1365,10 @@ Status: Done (open items below)
 
 ## Backlog
 
-- `[ ]` DUNCS on field data: swap the ESPRIT readout for MUSIC-over-recorded-A and relax the Toeplitz
-  covariance prior (it assumes a ULA, which the measured manifold is not). See Task 6.
+- `[x]` ~~DUNCS on field data: swap the ESPRIT readout for MUSIC-over-recorded-A and relax the Toeplitz
+  covariance prior (it assumes a ULA, which the measured manifold is not). See Task 6.~~
+  Closed by the user, 2026-12-22: not relevant. The bench runs no DUNCS; its subspace network is
+  SubspaceNet-MUSIC, which searches the recorded steering matrix and assumes no ULA.
 
 ## Completed
 

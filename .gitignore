@@ -64,3 +64,9 @@ deck/archive/doa_verify/doa_verify_inline.html
 # Model checkpoints and trace archives, wherever they land
 *.pt
 *.npz
+
+# Local scratch: pip wheels and dev-sweep JSON dumps at the repo root, a builder backup
+/*.whl
+/ap_refine_dev_*.json
+/du_dev_synth.json
+*.bak_deep
