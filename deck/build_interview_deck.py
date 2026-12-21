@@ -687,7 +687,7 @@ def a_limits():
     A.bullets(sl, 0.6, 1.25, 6.0, 6.0, [
         ("Count given:", "a real system must estimate the number of sources first."),
         ("Domain gap:", f"synthetic training, sim test: Lite's two-source error moves {lite_gap:+.2f}° vs sim training."),
-        ("Below the bound:", f"Lite is under the CRB in {I.below_txt(LITE)} two-source cells. Its prior is biased."),
+        ("Below the CRLB:", f"Lite is under it in {I.below_txt(LITE)} two-source cells. Its prior is biased."),
         ("Trails DoAFormer:", f"in {len(TRAIL_CELLS)} cells."),
         ("One source:", "every refined method is equal. No gain is left there.")], size=15)
     B._add_card(sl, 6.9, 1.25, 6.0, 5.8, line=C.C_ACC("Final"))
@@ -697,7 +697,7 @@ def a_limits():
         "Test on real recordings, not only simulated scenes.",
         "Port the network and search to fixed point; measure the error.",
         "Train with sim data mixed in to close the domain gap."], size=15)
-    A.notes(sl, "Script: limits first, then what you would do next. 'Below the bound' needs D6's explanation.")
+    A.notes(sl, "Script: limits first, then what you would do next. 'Below the CRLB' needs D6's explanation.")
 
 
 def a_takeaways():
@@ -941,19 +941,19 @@ def build_derivations():
       ("How many snapshots does MUSIC need?", f"Enough for accurate noise eigenvectors. With T = {T_SN} they scatter at low SNR."),
       ["R", "Rtrue", "A", "Ra", "eta", "Id", "nu", "e", "i", "M", "En", "Slin", "a", "theta", "vrho", "zeta", "T", "m",
        "herm"])
-    d("D6", "D6. The Cramér–Rao bound", "The deterministic bound the bench reports per scene",
+    d("D6", "D6. The Cramér–Rao bound", "The deterministic CRB the bench reports per scene",
       [r"\textbf{1. Fisher information.} $\displaystyle\mathbf J=\frac{2T}{\eta}\operatorname{Re}\big[(\dot{\mathbf A}^H\mathbf P_A^\perp\dot{\mathbf A})\odot\mathbf P^T\big]$",
        r"\textbf{2. Bound.} $\operatorname{CRB}(\theta_m)=[\mathbf J^{-1}]_{mm}$, for any unbiased estimator.",
        r"\textbf{3. Plug-ins per scene.} $\mathbf P=\mathbf A^{+}\hat{\mathbf R}\mathbf A^{+H}$,\ "
        r"$\displaystyle\hat\eta=\frac{\lVert\mathbf P_A^\perp\mathbf X\rVert_F^2}{T(N-M)}$",
        r"\textbf{4. Derivative} $\dot{\mathbf A}$: central difference on the measured table, $\pm0.05^\circ$.",
        r"\textbf{5. Close pairs.} $\mathbf P_A^\perp$ removes what the other source explains: $\mathbf J$ nears singular.",
-       r"\textbf{6. Coherence.} $\varrho\to1$ makes $\mathbf P$ singular, and the bound grows.",
-       r"\textbf{7. Scale.} Two-source GOSPA adds both errors: compare it with $\sqrt{M}$ times the per-source bound."],
-      [f"One source: every refined row ≈ {single(LITE):.2f}°; bound {min(BOUND_1):.2f}–{max(BOUND_1):.2f}°.",
-       f"Lite is below the two-source bound in {I.below_txt(LITE)} cells.",
-       "Below the bound is not a bug: the prior is biased; errors are capped."],
-      ("Your method beats the CRB. Is it broken?", "No. The bound is for unbiased estimators; a learned prior is biased. GOSPA also caps errors."),
+       r"\textbf{6. Coherence.} $\varrho\to1$ makes $\mathbf P$ singular, and the CRB grows.",
+       r"\textbf{7. Scale.} Two-source GOSPA adds both errors: compare it with $\sqrt{M}$ times the per-source CRB."],
+      [f"One source: every refined row ≈ {single(LITE):.2f}°; CRB {min(BOUND_1):.2f}–{max(BOUND_1):.2f}°.",
+       f"Lite is below the two-source CRB in {I.below_txt(LITE)} cells.",
+       "Below the CRB is not a bug: the prior is biased; errors are capped."],
+      ("Your method beats the CRB. Is it broken?", "No. The CRB binds only unbiased estimators; a learned prior is biased. GOSPA also caps errors."),
       ["J", "T", "eta", "Adot", "Pp", "had", "Pls", "CRB", "m", "Apinv", "R", "X", "fro", "N", "M", "vrho", "herm",
        "transp"])
     d("D7", "D7. MFOCUSS: re-weighted sparse recovery", "From a row-sparse cost to the update the reference code runs",

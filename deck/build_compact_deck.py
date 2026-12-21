@@ -387,7 +387,7 @@ def s_metric():
         "MD %: share of sources missed",
         "MAP: mean of max(0, 1 − error/10°)",
         "Bench test: paired bootstrap, 95 %",
-        "CRLB: the bound on unbiased error",
+        "CRLB: the reference error of an unbiased estimator",
     ])
 
 
@@ -558,7 +558,7 @@ def s_learned():
         "DoAFormer and Lite: one design, two sizes",
         f"Lowest pair mean GOSPA: {LAB.get(best, best)}, {pm[best]:.2f}°",
         f"Lite below the CRLB·√M reference in {lite_below()} of {len(PAIRS) * len(COLS)} pair cells: biased, "
-        "not a bound violation",
+        "not a violation",
     ], size=13)
 
 
@@ -649,7 +649,7 @@ def s_journeys():
     s_journey("Journey I: scoring, data and classical ports", [
         ["Sep 15", "DataSim floor looked like physics", "Echo generator fixed", "Methods separate again"],
         ["Oct 11", "Scorer matched raw errors", "Match on capped errors (GOSPA's rule)", "One wild estimate no longer steals"],
-        ["Oct 15", "One source at 2.3°", "SNR per element, as Hof's simulation", "≈ 1°, at the bound"],
+        ["Oct 15", "One source at 2.3°", "SNR per element, as Hof's simulation", "≈ 1°, at the CRLB"],
         ["Oct 21", "Our MFOCUSS was a beamformer", "Exact ports of Hof's cArray", "MATLAB: identical estimates"],
         ["Nov 1", "Told 2 sources, returned 1", "Count-aware ML refinement", "Large gains on reuse pairs"],
         ["Nov 19", "MFOCUSS lost to MUSIC on multipath", "Pair λ 0.01 → 0.0003", "MFOCUSS ahead on multipath"],

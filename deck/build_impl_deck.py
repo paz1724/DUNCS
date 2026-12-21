@@ -381,7 +381,7 @@ def s_choice():
         f"Pairs: {mean_pair(CHOSEN):.2f}° vs {mean_pair(DFM):.2f}° and {mean_pair(DU):.2f}°",
         f"One source: {mean_single(CHOSEN):.2f}°, {mean_single(DFM):.2f}°, {mean_single(DU):.2f}°",
         f"{DF_PARAMS / N_LEARNED:.0f}× fewer weights than {shown(DFM)}",
-        f"Below the bound in {below_txt(CHOSEN)} pair cells. The bound assumes unbiased, uncapped errors; "
+        f"Below the CRLB in {below_txt(CHOSEN)} pair cells. The CRLB assumes unbiased, uncapped errors; "
         "a learned prior is biased",
     ], size=13)
     C.label(sl, 0.3, 6.6, 8.7, 0.4, f"Held-out: {HOLD['meta']['n_per_cell'] * len(HOLD['cells']):,} scenes from other "
@@ -519,8 +519,8 @@ def s_perf(col):
         f"{shown(ML_BS)}: {span([C.g4(s, col, ML_BS) for s in C.PAIRS])} on two sources; fewer than 2 angles in "
         f"{min(fa)}–{max(fa)} of {C.META['N']} scenes",
     ], size=14)
-    C.label(sl, 0.5, 6.75, 11.6, 0.35, "CRLB·√M: the Cramér–Rao bound for unbiased estimators, on GOSPA's scale "
-            f"(M sources). {BASELINE_NOTE}.", size=11, align=PP_ALIGN.LEFT)
+    C.label(sl, 0.5, 6.75, 11.6, 0.35, "CRLB·√M: a reference on GOSPA's scale (M sources); it binds only unbiased estimators"
+            f". {BASELINE_NOTE}.", size=11, align=PP_ALIGN.LEFT)
 
 
 def s_perf_rms_md(col):
@@ -555,7 +555,7 @@ def s_perf_rms_md(col):
         f"{shown(ML_BS)} misses {pct_span(md_ml)} of the sources in pairs: its RMS covers only the rest",
         # 2026-11-29 verifier: skipped misses alone cannot explain Lite under the bound at MD 0 %; its prior can
         f"{under} of {len(RANK) * len(C.PAIRS)} two-source RMS values sit under the CRLB. RMS skips the misses; "
-        "the bound covers only unbiased estimators, and a learned prior is biased",
+        "the CRLB covers only unbiased estimators, and a learned prior is biased",
     ], size=14)
     C.label(sl, 0.5, 6.75, 11.6, 0.4, f"{RMS_MD_NOTE} {BASELINE_NOTE}.", size=11, align=PP_ALIGN.LEFT)
 
@@ -642,7 +642,7 @@ def s_why():
     why = {DFM: f"The same design and MAP readout; {DF_PARAMS / N_LEARNED:.0f}× the weights. Lite keeps memory low",
            DU: f"{DU_PARAMS} learned numbers tune MFOCUSS; no learned prior on the angles",
            "SubspaceNet-MUSIC": "MUSIC on a learned covariance, then an ML refine; no learned prior on the angles",
-           ML_2D: f"The same fit, but no prior and a global search; below the bound in {below_txt(ML_2D)} cells",
+           ML_2D: f"The same fit, but no prior and a global search; below the CRLB in {below_txt(ML_2D)} cells",
            ML_BS: f"A 1-D beam scan: fewer than 2 angles in {min(fa)}–{max(fa)} of {C.META['N']} two-source scenes",
            RAW_MF: f"Its own peaks, no likelihood check; its ML refine alone cuts the pair mean to {mean_pair(BASE):.2f}°",
            **{m: f"Its peaks seed an ML refine; it ends within {near(m):.2f}° of ML-2D's GOSPA" for m in refined}}
@@ -692,7 +692,7 @@ def s_advantages():
     B._add_text(sl, 8.5, 2.85, 4.5, 0.4, "Limits", size=17, bold=True, color=B.COL_WARN)
     C.pts(sl, 8.5, 3.3, 4.5, 3.7, [
         f"Learned: 1–{max(M_OF.values())} sources, T = {T_SNAP} snapshots; outside that, retrain",
-        f"Below the bound in {below_txt(CHOSEN)} two-source cells: the bound assumes unbiased, uncapped errors",
+        f"Below the CRLB in {below_txt(CHOSEN)} two-source cells: the CRLB assumes unbiased, uncapped errors",
         f"CPU, one thread, per scene: {cpu[CHOSEN]['single']:.1f} / {cpu[CHOSEN]['reuse15']:.1f} ms "
         f"(one / two sources); {shown(DFM)} {cpu[DFM]['single']:.1f} / {cpu[DFM]['reuse15']:.1f} ms",
         "M must be given, as for every algorithm here",
@@ -2124,7 +2124,7 @@ def chart_all_scen():
 
 def s_plot_scen():
     sl = C.slide(f"All {N_ALG} algorithms and the baseline: GOSPA in every scenario", "Results",
-                 f"{C.META['N']} scenes per point; lower is better; dashed: the bound for unbiased estimators")
+                 f"{C.META['N']} scenes per point; lower is better; dashed: the CRLB, a reference that binds only unbiased estimators")
     pic_fit(sl, chart_all_scen())
     worst = max(RANK, key=mean_pair)
     C.pts(sl, 0.6, CAPTION_Y, 12.2, 0.7, [
@@ -2308,7 +2308,7 @@ def s_ss_crlb():
     rk = list(c["at_sep"])                       # equal power, weaker source, multipath
     g0 = f"{GAPS[0]:g}"
     sl = C.slide("Why the learned rows go below the two-source CRLB", "Results",
-                 f"The bound per source against the pair's gap and the SNR (T = {c['T']}, the bench's steering)")
+                 f"The CRLB per source against the pair's gap and the SNR (T = {c['T']}, the bench's steering)")
     y = pic_box(sl, SS_FIG["crb_pair_curves"], 0.3, 1.1, 12.7, SS_TOP_H)
     # Who goes below the bound, when, and why (deck/crlb_best_check.py, 2026-12-02): rows scored as the tables score
     # them (GOSPA) against the bound on GOSPA's scale, a paired bootstrap over each cell's scenes.
@@ -2330,7 +2330,7 @@ def s_ss_crlb():
         f"The bias: the networks pull a pair's gap toward the training range. Gap slope "
         f"{min(n[0] for n in nets):.2f}–{max(n[1] for n in nets):.2f} on {CBC['gap_col']}; "
         f"{shown(ML_2D)} {sm['gap_slope'][ML_2D][0]:.2f}–{sm['gap_slope'][ML_2D][1]:.2f}",
-        f"Not the cause: GOSPA's {CBC['gospa_c_deg']:g}° cap moves the bound by {sm['cap_change_max_pct']:.0f} % at most. "
+        f"Not the cause: GOSPA's {CBC['gospa_c_deg']:g}° cap moves the CRLB reference by {sm['cap_change_max_pct']:.0f} % at most. "
         f"True noise and waveforms raise it by {sm['true_vs_plugin_pct'][1]:.0f} % at most",
         f"A second source shares the information: at {c['snr_mid_db']:g} dB, one source {one:.2f}°; a pair {g0}° apart "
         f"{c['at_sep'][rk[0]][g0]:.2f}° (×{c['ratio_to_one'][rk[0]][g0]:.0f}); its weaker at {S.POWER_IMBALANCE[0]:g}× power "
@@ -2375,7 +2375,7 @@ def s_ss_coherence():
         f"Give the paths a random phase: at ρ = {rho_tr:g}, {shown(DFM)} "
         f"{g(scen, rho_tr, ph0, DFM):.2f}° → {g(scen, rho_tr, phr, DFM):.2f}° ({d_dfm:+.2f}°); ML-2D "
         f"{g(scen, rho_tr, ph0, ML_2D):.2f}° → {g(scen, rho_tr, phr, ML_2D):.2f}° ({d_ml:+.2f}°); {shown(LITE)} "
-        f"{g(scen, rho_tr, ph0, LITE):.2f}° → {g(scen, rho_tr, phr, LITE):.2f}°. The bound falls too (median "
+        f"{g(scen, rho_tr, ph0, LITE):.2f}° → {g(scen, rho_tr, phr, LITE):.2f}°. The CRLB falls too (median "
         f"{c[scen][f'{rho_tr:g}|{ph0}']['crb_median']:.2f}° → {c[scen][f'{rho_tr:g}|{phr}']['crb_median']:.2f}°): "
         "the 0° phase is the hard case for ML",
         "So the networks' multipath edge depended on the generator's 0° path phase. The generator now draws it at "
@@ -2534,7 +2534,7 @@ def s_ss_dfm_ex(n):
                   f"An SNR gate could refine only above {_dff_span(list(DFF['crossover_db'].values()), 'g')} dB. "
                   f"An eigenvalue SNR estimate finds that split with "
                   f"{_dff_span([v['miscls_pct'] for v in gate.values()], '.0f')} % of scenes on the wrong side. "
-                  f"Not built: {shown(LITE)} already follows the bound"]
+                  f"Not built: {shown(LITE)} already follows the CRLB"]
     C.pts(sl, 0.5, y + 0.1, 12.3, 7.05 - y - 0.1, items, size=13)
 
 

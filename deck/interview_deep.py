@@ -1560,11 +1560,11 @@ def _specs():
         _st(r"\operatorname{CRB}(\theta_m)=[\mathbf J^{-1}]_{mm}",
             r"The variance floor for an unbiased estimator; its root in degrees here:", ["CRB"], {"CRB": r"$%s$" % dgs(cr["crb"], 2)}),
         _st(txt=r"Close pairs: $\mathbf P_A^\perp$ removes most of $\dot{\mathbf A}$. Coherence: $\mathbf P$ turns singular.",
-            why=r"Both inflate the bound."),
+            why=r"Both inflate the CRB."),
     ], "crb_scene (deck/eval_150.py:562), rebuilt step by step and asserted equal", "_crb"))
     out.append(_form("D6", "D6", "D", th_, "D6. The Cramér–Rao bound", "fisher",
                      [("Top:", "the derivatives, what survives the projection, and their energy."),
-                      ("Bottom:", "the source covariance, the Fisher matrix, and the bound."),
+                      ("Bottom:", "the source covariance, the Fisher matrix, and the CRB."),
                       ("Read:", "coupling |J₁₂|/√(J₁₁J₂₂) = %.2f: the pair shares some information." % (
                           abs(cr["J"][0, 1]) / np.sqrt(cr["J"][0, 0] * cr["J"][1, 1])))],
                      [r"\mathbf J=\frac{2T}{\hat\eta}\operatorname{Re}[\mathbf G\odot\mathbf P^T]"],

@@ -744,13 +744,13 @@ def add_loss_slide():
         "FOCUSS reweighting approximates the ℓp penalty; DU-MFOCUSS instead learns λ,p by RMSPE.",
     ], size=12)
     _add_card(sl, 0.4, 4.4, 12.5, 2.5)
-    _add_text(sl, 0.6, 4.52, 8, 0.35, "Cramér–Rao bound (SNCR-CRB) — the performance floor",
+    _add_text(sl, 0.6, 4.52, 8, 0.35, "Cramér–Rao bound (SNCR-CRB) — the reference",
               size=14, bold=True, color=COL_WARN)
     _eq(sl, r"\mathrm{CRB}(\theta)=\mathrm{diag}\big(F^{-1}\big),\qquad "
             r"F=\text{Fisher information of }(\theta,P,\sigma^{2})",
         0.6, 5.05, h=0.55, center_w=12.1)
     bullets(sl, 0.7, 5.8, 12.0, 1.0, [
-        "Lower bound on any unbiased estimator's variance for the sparse-array, far-field model.",
+        "It binds only unbiased estimators' variance, for the sparse-array, far-field model.",
         "Used as the yardstick against which MFOCUSS, SubspaceNet, DU-MFOCUSS and DoAFormer are judged.",
     ], size=12)
     return sl
@@ -3355,7 +3355,7 @@ def _scenario_table_slide(title, subtitle, cols, footnote):
     # CRB reference row
     if any(_v3(f"CRB|{f}") for f, _ in cols):
         _add_card(sl, x0, y, mw - 0.06, 0.4, fill=THEMES["Final"][1])
-        _add_text(sl, x0 + 0.05, y + 0.08, mw - 0.12, 0.3, "CRB (bound)", size=9, bold=True, color=COL_TITLE_FG)
+        _add_text(sl, x0 + 0.05, y + 0.08, mw - 0.12, 0.3, "CRB (reference)", size=9, bold=True, color=COL_TITLE_FG)
         cx = x0 + mw
         for f, lab in cols:
             d = _v3(f"CRB|{f}")
@@ -3389,7 +3389,7 @@ def _scenario_table_slide(title, subtitle, cols, footnote):
 def add_perf_synth_slide():
     return _scenario_table_slide(
         "Performance — SYNTHETIC scenarios", 
-        "Recorded-manifold synthetic scenes, front cone, SNR 25–30 dB, AoA-disjoint train/val. Cells: dfErr RMS° / MD%. GREEN = better than MFOCUSS on BOTH RMS and MD. CRB row = deterministic bound at the same conventions.",
+        "Recorded-manifold synthetic scenes, front cone, SNR 25–30 dB, AoA-disjoint train/val. Cells: dfErr RMS° / MD%. GREEN = better than MFOCUSS on BOTH RMS and MD. CRB row = deterministic CRB reference at the same conventions.",
         [("single", "Single"), ("reuse_noncoh", "Reuse ≥15°"), ("multipath", "Multipath ≥15°"),
          ("reuse_noncoh25", "Reuse ≥25°"), ("multipath25", "Multipath ≥25°"), ("reuse3", "3 sources")],
         "3-source column: MUSIC/DoAFormer are the M∈{1,2,3}-trained variants; classical/readout methods evaluate M=3 natively; rows without a value were not evaluated at M=3. Multipath = ρ=0.9 partially-coherent pairs.")
@@ -3416,7 +3416,7 @@ def add_perf_sim_slide():
         "Performance — DATA-FROM-SIM",
         "Dense multipath simulation @150 MHz (corrected-azimuth GT, recoverable subset). Reuse pairs are POWER-BALANCED by unit-RMS superposition. Raw sample powers span ~50 dB. Unbalanced pairs would measure power ratios, not resolution. Cells: dfErr RMS° / MD%.",
         [("datasim", "Single"), ("datasim_reuse", "Reuse ≥15°"), ("datasim_reuse25", "Reuse ≥25°")],
-        "CRB row = per-scene PLUG-IN bound (SNR & source powers estimated from each scene: steering-subspace projection at the GT angles; unmodeled multipath counted as noise -> conservative). Each sample carries heavy multipath; pairs superpose two multipath channels. MVDR reuse is Capon SELF-CANCELLATION under correlated multipath. FOUR levers were refuted: loading flat, FBA worse, SIC worse, eigenspace/ESB much worse; MUSIC on the SAME learned covariance resolves (9/6%) → use the MUSIC readout for pairs.")
+        "CRB row = per-scene PLUG-IN reference (SNR & source powers estimated from each scene: steering-subspace projection at the GT angles; unmodeled multipath counted as noise -> conservative). Each sample carries heavy multipath; pairs superpose two multipath channels. MVDR reuse is Capon SELF-CANCELLATION under correlated multipath. FOUR levers were refuted: loading flat, FBA worse, SIC worse, eigenspace/ESB much worse; MUSIC on the SAME learned covariance resolves (9/6%) → use the MUSIC readout for pairs.")
 
 
 def add_full_perf_table_slide():
@@ -3452,7 +3452,7 @@ def add_full_perf_table_slide():
     if crb_any:
         cx = x0
         _add_card(sl, cx, y, mw - 0.06, 0.36, fill=THEMES["Final"][1])
-        _add_text(sl, cx + 0.05, y + 0.08, mw - 0.1, 0.26, "CRB (bound)", size=7.2, bold=True, color=COL_TITLE_FG)
+        _add_text(sl, cx + 0.05, y + 0.08, mw - 0.1, 0.26, "CRB (reference)", size=7.2, bold=True, color=COL_TITLE_FG)
         cx += mw
         for f, lab in allflavs:
             d = _v3(f"CRB|{f}")
@@ -3545,7 +3545,7 @@ def _heatmap_group_slide(title, subtitle, flavs, footnote, takeaways):
     y += 0.5
     cx = x0                                                            # CRB reference row
     _add_card(sl, cx, y, mw - 0.07, 0.37, fill=_HEAT_CRB)
-    _add_text(sl, cx + 0.08, y, mw - 0.2, 0.37, "CRB (bound)", size=8.6, bold=True, color=COL_TEXT,
+    _add_text(sl, cx + 0.08, y, mw - 0.2, 0.37, "CRB (reference)", size=8.6, bold=True, color=COL_TEXT,
               anchor=MSO_ANCHOR.MIDDLE)
     cx += mw
     for f, _ in flavs:
@@ -3588,7 +3588,7 @@ def add_hm_single_slide():
         "Performance — Single-source (RAG heatmap)",
         "dfErr RMS° / MD%. Cell color = RMS AND MD combined, relative to its column (green = best on both → red = worst), Sigma-table style. Columns: Synth · Real-Sy (synthetic-trained) · Real-DS (DataSim-trained) · Sim (Data-from-Sim).",
         [("single", "Synth"), ("mit_single", "Real-Sy"), ("mit150ds", "Real-DS"), ("datasim", "Sim")],
-        "dfErr RMS [°] / MD [%]  ·  threshold 10°  ·  150 MHz (d/λ≈0.234)  ·  real-front median far below RMS (MFOCUSS ≈0.1° ≈ MATLAB MAE)  ·  CRB = deterministic bound (blue)  ·  color = combined RMS + MD, per-column relative.",
+        "dfErr RMS [°] / MD [%]  ·  threshold 10°  ·  150 MHz (d/λ≈0.234)  ·  real-front median far below RMS (MFOCUSS ≈0.1° ≈ MATLAB MAE)  ·  CRB = deterministic reference (blue)  ·  color = combined RMS + MD, per-column relative.",
         [
             "SubspaceNet-MUSIC / MVDR lead synthetic single (0.4°, 0% MD); DoAFormer-FT & DU-MFOCUSS-cal recover real single at 0% MD after adaptation.",
             "Real-front single sits at a ~1.8–3.1° RMS floor (calibration-limited); the DataSim-trained DoAFormer overfits sim-multipath and regresses on clean single (3.5°/9%).",
@@ -3601,7 +3601,7 @@ def add_hm_reuse15_slide():
         "Two sources 15° apart. S-nc = non-coherent, S-coh = coherent (ρ≈0.9). dfErr RMS° / MD%; color per column = RMS + MD combined (green = best on both → red = worst). At 150 MHz a 15° pair is deeply sub-Rayleigh (0.49× co-array).",
         [("reuse_noncoh", "S-nc"), ("multipath", "S-coh"), ("mit_reuse", "Real-Sy"),
          ("mit150ds_reuse", "Real-DS"), ("datasim_reuse", "Sim")],
-        "dfErr RMS [°] / MD [%]  ·  threshold 10°  ·  15° separation = 0.49× co-array Rayleigh (sub-resolution — miss-rate is aperture PHYSICS)  ·  CRB = per-scene plug-in bound (blue)  ·  color = combined RMS + MD, per-column relative.",
+        "dfErr RMS [°] / MD [%]  ·  threshold 10°  ·  15° separation = 0.49× co-array Rayleigh (sub-resolution — miss-rate is aperture PHYSICS)  ·  CRB = per-scene plug-in reference (blue)  ·  color = combined RMS + MD, per-column relative.",
         [
             "SubspaceNet-MUSIC & DoAFormer lead synthetic pairs; DU-MFOCUSS now beats classical MFOCUSS on both synthetic pair columns (angle-dependent sparsity).",
             "On REAL pairs the adapted models win — DoAFormer-FT (2% MD) and DU-MFOCUSS-cal (3%); plain DoAFormer collapses (29%) without real fine-tuning.",
@@ -4034,7 +4034,7 @@ _E150_SOURCES = {"single": 1, "reuse15": 2, "reuse25": 2, "multipath15": 2, "mul
 def _crlb(scen, col=_E150_C0):
     """The cell's bound on GOSPA's scale (RMS x sqrt(M)), beside the 'Lowest GOSPA' it is read against (2026-12-02)."""
     c, M = _E150_CELLS[f"{scen}|{col}|CRLB"], _E150_SOURCES[scen]
-    return f"{c[0] * math.sqrt(M):.2f}° on GOSPA's scale (RMS bound{f' × √{M}' if M > 1 else ''})"
+    return f"{c[0] * math.sqrt(M):.2f}° on GOSPA's scale (RMS CRLB{f' × √{M}' if M > 1 else ''})"
 
 
 # The "Reading" bullets under each table. Every number AND every ranking is computed from the live
@@ -4149,7 +4149,7 @@ def add_ml2d_deriv2_slide():
         "Equivalent form": "Written this way the cost needs only two small M x M matrices per candidate: the Gram A^H A and the projected covariance A^H R_hat A. Everything else is precomputed on the grid.",
         "M = 1 reduces to beamscan": "For ONE source, conditional ML IS the normalized matched filter. ML and the classical beamscan therefore agree EXACTLY on single-source scenes and diverge only for M >= 2 - which is the whole story of the tables.",
         "M = 2 closed form": "For a pair the 2x2 inverse is analytic, so J can be evaluated for EVERY pair (i,j) on the grid by vectorized algebra - no per-pair matrix inversion. That is what makes an exhaustive 2-D search tractable.",
-        "Noise power": "Once theta is fixed the noise power follows from the leftover residual - the same plug-in sigma^2 the CRLB uses, so bound and estimator share one noise model.",
+        "Noise power": "Once theta is fixed the noise power follows from the leftover residual - the same plug-in sigma^2 the CRLB uses, so the CRLB and the estimator share one noise model.",
     }
     y = 1.16
     for i, (name, eq) in enumerate(rows):
@@ -4519,7 +4519,7 @@ def add_e150_table_slide(scen, title, subtitle, metric="gospa"):
     # per-source bound sat beside a 2-source RMS before). Under RMS it is the RMS bound. Under MAP
     # it is converted: the MAP an estimator would score if EVERY source landed exactly on the median
     # bound -- a reference, not a bound on MAP, and the legend says so.
-    crb_lab = ("CRLB (MAP at the bound)" if metric == "map" else
+    crb_lab = ("CRLB (reference MAP)" if metric == "map" else
                "CRLB\u00b7\u221aM (RMS reference, \u00b0)" if metric == "gospa" else "CRLB (RMS reference)")
     _add_card(sl, cx, y, mw - 0.07, 0.34, fill=_HEAT_CRB)
     _add_text(sl, cx + 0.08, y, mw - 0.2, 0.34, crb_lab, size=8.8, bold=True, color=COL_TEXT,
@@ -4607,11 +4607,11 @@ def add_e150_table_slide(scen, title, subtitle, metric="gospa"):
               "  \u00b7  columns = train\u2192test domain  \u00b7  "
               "150 MHz recorded ULA3, N=5, T=8, SNR ~U(6,30) dB, N=400 scenes/cell, reproducible seeds  \u00b7  "
               "detection threshold \u2264 half the source separation  \u00b7  " +
-              ("the CRLB row is the MAP an estimator would score if every source landed exactly on the median bound \u2014 a reference, not a bound on MAP  \u00b7  "
+              ("the CRLB row is the MAP an estimator would score if every source landed exactly on the median CRLB \u2014 a reference, not a bound on MAP  \u00b7  "
                if metric == "map" else
                "the CRLB row is a reference on GOSPA\u2019s scale: GOSPA adds a scene\u2019s M sources, so the RMS CRLB \u00d7 \u221aM  \u00b7  " if metric == "gospa" else "") +
-              ("CRLB = MEDIAN per-scene deterministic conditional bound (plug-in \u03c3\u0302\u00b2, P\u0302s)  \u00b7  " if metric == "map" else
-               "CRLB = RMS over the scenes of the per-scene deterministic conditional bound (plug-in \u03c3\u0302\u00b2, P\u0302s)  \u00b7  ") +
+              ("CRLB = MEDIAN per-scene deterministic conditional CRB (plug-in \u03c3\u0302\u00b2, P\u0302s)  \u00b7  " if metric == "map" else
+               "CRLB = RMS over the scenes of the per-scene deterministic conditional CRB (plug-in \u03c3\u0302\u00b2, P\u0302s)  \u00b7  ") +
               "It binds UNBIASED estimators; a learned row, biased toward its training prior, may sit below it at low SNR." +
               ("  ·  RMS° skips the missed sources, so any row may read below it." if metric == "rms_md" else ""),
               size=7.2, italic=True, color=COL_SUB)
@@ -4923,7 +4923,7 @@ def add_crb_column_slide(title, subtitle, params, interp):
     _add_card(sl, 0.35, 1.22, 12.65, 1.5, fill=COL_CARD_BG2)
     _add_text(sl, 0.55, 1.29, 12.2, 0.3, "Deterministic (conditional Stoica–Nehorai) CRB — identical formula for every column", size=10.5, bold=True, color=THEMES["Final"][1])
     formula = ("F = (2T / σ²) · Re[ (Dᴴ P⊥A D) ⊙ Psᵀ ]      P⊥A = I − A(AᴴA)⁻¹Aᴴ ,   D = ∂A/∂θ  (numerical, δ = 0.05°)\n"
-               "CRB(θ) = diag(F⁻¹) ,   RMS bound = √( E_scenes[ CRB(θ) ] )      T = 8 snapshots · N = 5 sensors · recorded ULA3 @150 MHz")
+               "CRB(θ) = diag(F⁻¹) ,   RMS CRB = √( E_scenes[ CRB(θ) ] )      T = 8 snapshots · N = 5 sensors · recorded ULA3 @150 MHz")
     _add_text(sl, 0.6, 1.62, 12.1, 1.0, formula, size=9.8, color=COL_TEXT, name="Consolas")
     _add_card(sl, 0.35, 2.88, 12.65, 1.95, fill=COL_CARD_BG)
     _add_text(sl, 0.55, 2.95, 12.2, 0.3, "Parameters for THIS column", size=10.5, bold=True, color=THEMES["DUNCS"][1])
@@ -4975,33 +4975,33 @@ def add_crb_synth_slide():
          "Frequency: 150 MHz carrier (d/\u03bb \u2248 0.23) on the recorded ULA3 MEASURED manifold \u2014 no analytic Vandermonde is assumed.",
          "Per scene: deterministic (Stoica\u2013Nehorai) CRB with plug-in \u03c3\u0302\u00b2 and P\u0302s from the realized snapshots; the cell is the RMS over 400 scenes."],
         [f"Computed values, RMS / median over the 400 scenes: {_crb_line(c0)}.",
-         f"On one source, each row above the RMS bound: {_single_crlb_rows(c0)}.",
-         "On pairs the bound is per source; compare it with GOSPA through b\u221aM (see \u2018GOSPA and the CRLB\u2019)."])
+         f"On one source, each row above the RMS CRB: {_single_crlb_rows(c0)}.",
+         "On pairs the CRB is per source; compare it with GOSPA through b\u221aM (see \u2018GOSPA and the CRLB\u2019)."])
 
 
 def add_crb_real_slide():
     return add_crb_column_slide(
         "CRB calculation — Synth→Real & Sim→Real columns",
-        "The bound for the MEASURED-REAL test manifold. Both real columns share it — the bound depends on the TEST data, not the training domain.",
-        ["SNR: real recordings are ~60 dB; re-noised to ~U(30,45) dB for eval. The bound is essentially noise-INsensitive here (native 60 dB doesn't move it) → REAL data is CALIBRATION-limited, not noise-limited.",
+        "The CRB for the MEASURED-REAL test manifold. Both real columns share it — the CRB depends on the TEST data, not the training domain.",
+        ["SNR: real recordings are ~60 dB; re-noised to ~U(30,45) dB for eval. The CRB is essentially noise-INsensitive here (native 60 dB doesn't move it) → REAL data is CALIBRATION-limited, not noise-limited.",
          "Angles of arrival: the measured Mitvah ULA3 GT azimuths (range ≈ [−69°, +66°], −1.3° GT-bias-corrected); pairs = measured same-frequency vectors ≥15° / ≥25° apart.",
          "Frequency: 150 MHz band (recordings 135–165 MHz); the steering derivative D uses the MEASURED per-frequency element pattern."],
-        ["The bound is tiny (~0.15° single, ~0.4° pairs) because it models only VARIANCE given a KNOWN manifold.",
-         "But NO estimator reaches it on real data — everyone shares a ~1.2° median calibration/manifold bias (~8× above the bound). The CRB does NOT model calibration bias; only measuring the manifold better moves the real-data floor.",
-         "This is why Synth→Real and Sim→Real look similar for the classical methods: the bound and the dominant bias are set by the manifold, not the training domain."])
+        ["The CRB is tiny (~0.15° single, ~0.4° pairs) because it models only VARIANCE given a KNOWN manifold.",
+         "But NO estimator reaches it on real data — everyone shares a ~1.2° median calibration/manifold bias (~8× above the CRB). The CRB does NOT model calibration bias; only measuring the manifold better moves the real-data floor.",
+         "This is why Synth→Real and Sim→Real look similar for the classical methods: the CRB and the dominant bias are set by the manifold, not the training domain."])
 
 
 def add_crb_sim_slide():
     c2 = "Sim\u2192Sim"
     return add_crb_column_slide(
         "CRB calculation \u2014 Sim\u2192Sim column (Data-from-Sim)",
-        "The bound for the DataSim-like test scenes: the synthetic scenes plus specular echoes.",
+        "The CRB for the DataSim-like test scenes: the synthetic scenes plus specular echoes.",
         ["SNR: drawn per scene ~U(6,30)\u202fdB per element at reference element 3, as on Synth\u2192Synth.",
          "Echoes: 1\u20133 per source, \u221220\u2026\u221210\u202fdB, decorrelated from the direct path, within \u00b140\u00b0 of it; total reflected power capped at \u221212.2\u202fdB.",
-         "Bound: the same per-scene plug-in CRB. Echo energy lands in the residual and is charged to \u03c3\u0302\u00b2, so the bound is deliberately CONSERVATIVE."],
+         "Reference: the same per-scene plug-in CRB. Echo energy lands in the residual and is charged to \u03c3\u0302\u00b2, so the CRB is deliberately CONSERVATIVE."],
         [f"Computed values, RMS / median over the 400 scenes: {_crb_line(c2)}.",
-         f"On one source, each row above the RMS bound: {_single_crlb_rows(c2)}. Part of every gap is the echo bias the CRB does not model.",
-         "Because echoes are charged to the noise term, the gap above this bound measures the channel, not the estimator."])
+         f"On one source, each row above the RMS CRB: {_single_crlb_rows(c2)}. Part of every gap is the echo bias the CRB does not model.",
+         "Because echoes are charged to the noise term, the gap above this CRB measures the channel, not the estimator."])
 
 
 _DOA_RENDER_DIR = Path(r"C:/GitHub/DUNCS/data/simulations/doa_mat")    # deck/render_doa_from_mat.m output
@@ -5078,7 +5078,7 @@ def add_rebuilt_eval_slide():
     data = _json.loads((Path(r"C:/GitHub/DUNCS/data/simulations/results/rebuilt_eval.json")).read_text(encoding="utf-8"))
     scen = data["scenarios"]; crb = data["crb"]; methods = data["methods"]; ncol = len(scen)
     sl = add_blank("Rebuilt evaluation — ML baseline + retrained DU-MFOCUSS (synthetic)", theme="Results",
-                   subtitle="Self-consistent re-scored eval (the compare_v3 harness was lost). Adds a deterministic-ML baseline and the RETRAINED reproducible DU-MFOCUSS. Cell = RMS° / MD%; per-column RAG heatmap (green = best on both → red = worst). CRB = deterministic bound (blue).")
+                   subtitle="Self-consistent re-scored eval (the compare_v3 harness was lost). Adds a deterministic-ML baseline and the RETRAINED reproducible DU-MFOCUSS. Cell = RMS° / MD%; per-column RAG heatmap (green = best on both → red = worst). CRB = deterministic reference (blue).")
     rlo = [min(methods[m][c][0] for m in _REBUILT_ORDER) for c in range(ncol)]
     rhi = [max(methods[m][c][0] for m in _REBUILT_ORDER) for c in range(ncol)]
     mlo = [min(methods[m][c][1] for m in _REBUILT_ORDER) for c in range(ncol)]
@@ -5095,7 +5095,7 @@ def add_rebuilt_eval_slide():
     y += 0.56
     cx = x0
     _add_card(sl, cx, y, mw - 0.07, 0.38, fill=_HEAT_CRB)
-    _add_text(sl, cx + 0.08, y, mw - 0.2, 0.38, "CRB (bound)", size=8.6, bold=True, color=COL_TEXT, anchor=MSO_ANCHOR.MIDDLE)
+    _add_text(sl, cx + 0.08, y, mw - 0.2, 0.38, "CRB (reference)", size=8.6, bold=True, color=COL_TEXT, anchor=MSO_ANCHOR.MIDDLE)
     cx += mw
     for c in range(ncol):
         _add_card(sl, cx, y, fw - 0.06, 0.38, fill=_HEAT_CRB)
@@ -5166,7 +5166,7 @@ def _compact_perf_slide(title, subtitle, cols, extra_bullets):
     y += 0.55
     if any(_v3(f"CRB|{f}") for f, _ in cols):
         _add_card(sl, x0, y, mw - 0.06, 0.42, fill=THEMES["Final"][1])
-        _add_text(sl, x0 + 0.08, y + 0.09, mw - 0.16, 0.3, "CRB (bound)", size=9.5, bold=True, color=COL_TITLE_FG)
+        _add_text(sl, x0 + 0.08, y + 0.09, mw - 0.16, 0.3, "CRB (reference)", size=9.5, bold=True, color=COL_TITLE_FG)
         cx = x0 + mw
         for f, lab in cols:
             d = _v3(f"CRB|{f}")
@@ -5207,7 +5207,7 @@ def _compact_perf_slide(title, subtitle, cols, extra_bullets):
         if mf and best[0] != "MFOCUSS":
             txt += f" (MFOCUSS baseline {mf['detErr_rms']:.1f}° / {mf['md']*100:.0f}%)"
         if crb:
-            txt += f" — bound {crb['detErr_rms']:.2f}°"
+            txt += f" — CRB {crb['detErr_rms']:.2f}°"
         items.append(txt)
     items += extra_bullets
     _add_card(sl, 0.35, y + 0.1, 12.6, 7.32 - (y + 0.1), fill=COL_CARD_BG2)
@@ -5224,7 +5224,7 @@ def add_compact_synth_slide():
          ("reuse_noncoh25", "Reuse ≥25°"), ("multipath25", "Multipath ≥25°")],
         ["Learned methods separate from the baseline exactly where the problem is hard: close pairs and coherent multipath.",
          "DoAFormer is trained WITH these scene types, so this is its home distribution — the real-data slides test whether that transfers.",
-         "Singles are near-CRB for the readout methods; pairs sit ~2× the bound (aperture-limited at 150 MHz)."])
+         "Singles are near-CRB for the readout methods; pairs sit ~2× the CRB (aperture-limited at 150 MHz)."])
 
 
 def add_compact_real_sy_slide():
@@ -5252,7 +5252,7 @@ def add_compact_sim_slide():
         "Compact performance — DATA-FROM-SIM",
         "Dense multipath simulation @150 MHz, held-out azimuths; pairs are power-balanced superpositions. Cells: dfErr RMS° / MD%.",
         [("datasim", "Single"), ("datasim_reuse", "Reuse ≥15°"), ("datasim_reuse25", "Reuse ≥25°")],
-        ["Hardest multipath in the study: every scene carries reflections, so the bound itself is a plug-in estimate.",
+        ["Hardest multipath in the study: every scene carries reflections, so the CRB itself is a plug-in estimate.",
          "DoAFormer trains on this distribution (with balanced sim pairs) — hence its low pair MD.",
          "MFOCUSS and DU-MFOCUSS handle coherent paths natively (no rank requirement), which is why they stay competitive."])
 
@@ -5348,7 +5348,7 @@ def add_datasets_splits_slide():
 
 def add_crb_derivation_slide():
     """CRB derivation (deterministic/conditional bound on the recorded manifold) + per-scenario conventions."""
-    sl = add_blank("CRB — derivation of the bound (all scenarios)", theme="Overview",
+    sl = add_blank("CRB — derivation (all scenarios)", theme="Overview",
                    subtitle="The deterministic (conditional) Cramér–Rao bound, evaluated on the RECORDED ULA3 manifold with each table column's exact scene conventions — the green reference row in every performance table.")
     T2 = THEMES["Overview"][1]
     def _crbv(k):
@@ -8214,7 +8214,7 @@ def add_echo_strength_slide():
         "Single source, and still 1.6° after the rank-1 echo fix. Each step: symptom → what it is NOT → root cause → calibration → result.",
         [
             ("① Symptom — one source, nothing to resolve, and still 1.6°",
-             "With the rank-1 echo artifact already fixed, the DataSim columns still read 1.56–1.69° for a SINGLE source, where the same methods reached 0.40° on clean synthetic at the same SNR. One source should sit near the bound, so the residue needed an explanation rather than a caption.",
+             "With the rank-1 echo artifact already fixed, the DataSim columns still read 1.56–1.69° for a SINGLE source, where the same methods reached 0.40° on clean synthetic at the same SNR. One source should sit near the CRB, so the residue needed an explanation rather than a caption.",
              COL_WARN, 1.00),
             ("② Not the estimators, and not the model order",
              "Delete the echoes from the SAME scenes with the SAME noise: 1.61° → 0.39°, exactly the clean floor. So 100 % of the excess was the echoes. Next suspect: evaluation asks for M = 1 while the scene holds 1 direct plus 1–3 arrivals. Giving every method the TRUE arrival count did not rescue it. Beamscan went 1.61 → 1.48°, and MUSIC got WORSE: 3.53° at M=1, 6.20° at M=1+k, 10.29° at M=4. An echo inside the main lobe cannot be resolved away, and over-modelling at T = 8 costs more than the bias it removes.",
@@ -9032,8 +9032,8 @@ def add_jitter_ablation_slide():
 def add_crb_analysis_slide():
     R = THEMES["Results"][1]
     return _journey_slide(
-        "CRB benchmark — why the estimators sit above the bound", "Results",
-        "CRB computed on the RECORDED manifold (numerical steering derivatives) with each column's exact eval conventions (angle pools, SNR draw, interferer power, ρ=0.9 coherence). The bound row is in the full performance table.",
+        "CRB benchmark — why the estimators sit above the CRB", "Results",
+        "CRB computed on the RECORDED manifold (numerical steering derivatives) with each column's exact eval conventions (angle pools, SNR draw, interferer power, ρ=0.9 coherence). The CRB row is in the full performance table.",
         [
             ("① The bounds",
              "Synthetic single 0.37° · synthetic reuse15 1.25° / reuse25 0.96° · coherent multipath 1.28° · REAL single 0.15° · real reuse15 0.42° / reuse25 0.28°. (Sim columns: per-sample SNR is baked into the sim data → no closed-form bound.) The 2-source bounds are ~3× the single-source bound at 15° separation — close pairs are intrinsically harder, but NOT 2.5-3.5° harder.", COL_TEXT, 0.92),
@@ -9320,7 +9320,7 @@ def add_final_results_slide():
     # ---- three headline verdicts ----
     cards = [
         ("Single-source: SOLVED", COL_OK,
-         "After the +1.3° GT-bias fix, five methods sit at 1.8–1.9° real RMS / 0–5% MD (median ~0.1° = the MATLAB reference). Data-from-Sim is clean at 0% MD for all. CRB single bound: 0.15° — the residual is angle-dependent manifold error."),
+         "After the +1.3° GT-bias fix, five methods sit at 1.8–1.9° real RMS / 0–5% MD (median ~0.1° = the MATLAB reference). Data-from-Sim is clean at 0% MD for all. CRB single source: 0.15° — the residual is angle-dependent manifold error."),
         ("Close pairs: ADAPTATION WINS", COL_WARN,
          "Without real data, close pairs sit at 11–16% MD (aperture: 15° = 0.49× co-array Rayleigh). WITH one calibration measurement (DU-cal) or a light fine-tune (DoAFormer-FT), real reuse drops to 2–5% MD — below the classical floor. MVDR pairs = Capon-bound (4 levers refuted)."),
         ("Sim-to-real: TWO PROVEN PATHS", THEMES["SubspaceNet"][1],
@@ -9886,7 +9886,7 @@ def main():
         # ===== Wrap-up =====
         ("Datasets I — sources & generation", add_datasets_sources_slide),
         ("Datasets II — training vs testing", add_datasets_splits_slide),
-        ("CRB — derivation of the bound", add_crb_derivation_slide),
+        ("CRB — derivation", add_crb_derivation_slide),
         ("Compact — synthetic", add_compact_synth_slide),
         ("Compact — real (synthetic-trained)", add_compact_real_sy_slide),
         ("Compact — real (DataSim-trained)", add_compact_real_ds_slide),
@@ -9926,7 +9926,7 @@ def main():
         ("Beyond two sources — M=3", add_m3_slide),
         ("Real-data GT bias — found and corrected", add_bias_correction_slide),
         ("Jitter ablation — where jitter belongs", add_jitter_ablation_slide),
-        ("CRB benchmark — why estimators sit above the bound", add_crb_analysis_slide),
+        ("CRB benchmark — why estimators sit above the CRB", add_crb_analysis_slide),
         ("DU-MFOCUSS vs DU-MFOCUSS-cal", add_du_vs_ducal_slide),
         ("DoAFormer vs DoAFormer-FT", add_daf_vs_daf_ft_slide),
         ("Model tradeoffs — which method, when", add_model_tradeoffs_slide),
@@ -9963,7 +9963,7 @@ def main():
             "Array calibration — recorded vs ideal ULA & the Root-MUSIC fix",
             "All models — end-to-end flow",
             "DoAFormer — derivation I: attention encoder", "DoAFormer — derivation II: set prediction & loss",
-            "DoAFormer — concept", "Objectives & the Cramér–Rao bound", "CRB — derivation of the bound", "Datasets I — sources & generation", "Datasets II — training vs testing", "Compact — synthetic", "Compact — real (synthetic-trained)", "Compact — real (DataSim-trained)", "Compact — Data-from-Sim",
+            "DoAFormer — concept", "Objectives & the Cramér–Rao bound", "CRB — derivation", "Datasets I — sources & generation", "Datasets II — training vs testing", "Compact — synthetic", "Compact — real (synthetic-trained)", "Compact — real (DataSim-trained)", "Compact — Data-from-Sim",
             "The recorded ULA3 steering dictionary", "Mitvah field recording — evaluation reference",
             "Steering vectors — measured vs manifold", "Experimental setup",
             "Baseline + three methods — at a glance", "synth vs mitvah — overview",
@@ -10090,7 +10090,7 @@ def main():
             # 5 — conclusion
             ("Datasets I — sources & generation", add_datasets_sources_slide),
         ("Datasets II — training vs testing", add_datasets_splits_slide),
-        ("CRB — derivation of the bound", add_crb_derivation_slide),
+        ("CRB — derivation", add_crb_derivation_slide),
         ("Compact — synthetic", add_compact_synth_slide),
         ("Compact — real (synthetic-trained)", add_compact_real_sy_slide),
         ("Compact — real (DataSim-trained)", add_compact_real_ds_slide),
@@ -10130,7 +10130,7 @@ def main():
         ("Beyond two sources — M=3", add_m3_slide),
         ("Real-data GT bias — found and corrected", add_bias_correction_slide),
         ("Jitter ablation — where jitter belongs", add_jitter_ablation_slide),
-        ("CRB benchmark — why estimators sit above the bound", add_crb_analysis_slide),
+        ("CRB benchmark — why estimators sit above the CRB", add_crb_analysis_slide),
         ("DU-MFOCUSS vs DU-MFOCUSS-cal", add_du_vs_ducal_slide),
         ("DoAFormer vs DoAFormer-FT", add_daf_vs_daf_ft_slide),
         ("Model tradeoffs — which method, when", add_model_tradeoffs_slide),

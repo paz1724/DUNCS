@@ -235,7 +235,7 @@ def s_compare_1217(b, d):
 
 
 TIMELINE_1217 = [   # dates and changes from tasks.md and the long deck's journey slides; effects in words only
-    ["15 Oct", "One source far above the bound", "SNR per element, as Hof's simulation", "One source at the bound"],
+    ["15 Oct", "One source far above the CRLB", "SNR per element, as Hof's simulation", "One source at the CRLB"],
     ["21–26 Oct", "Our classical methods were not Hof's", "Exact ports of Hof's code; MATLAB check",
      "Same estimates as MATLAB"],
     ["1 Nov", "Told two sources, methods returned one", "Count-aware ML refinement", "Large gains on reuse pairs"],
@@ -387,7 +387,7 @@ def s_cells_1217(b, d):
         t.cell(r, 0).merge(t.cell(r, 1))
         t.cell(r, 0).text_frame.paragraphs[0].font.bold = True
     C.label(sl, 0.4, 6.35, 12.5, 0.7, "Each row: green lowest, red highest; bold = lowest. MFOCUSS (Hof raw): the "
-            "baseline, Hof's MFOCUSS with no refinement.\nBelow the bound? It binds unbiased estimators only; trained "
+            "baseline, Hof's MFOCUSS with no refinement.\nBelow the CRLB? It binds unbiased estimators only; trained "
             "rows lean on their training scenes (the implementation deck's CRLB slide).", size=12, align=PP_ALIGN.LEFT)
 
 

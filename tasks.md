@@ -1347,6 +1347,13 @@ Status: Done (open items below)
   DOA_Algorithms_for_Implementation_new/_rms and ReuseVsMultipath_V3_AllBullets_2 deleted (Drive trash)
 - `[x]` CRLB wording (the user chose "reference"): the CRLB row and dashed line are a reference, not "the bound";
   the proper name and the unbiased-estimator math keep "bound" (impl, compact, interview, long deck); decks rebuilt
+- `[x]` CRLB wording, round 2 (the user: "change those qualified bound sentences too"): qualified sentences say
+  "the CRLB"/"the CRB" (impl, compact, interview, interview_deep, progress); long deck: "CRB (reference)" boxes,
+  "the reference" (objectives), "CRLB (reference MAP)"; round 3 (verifier): table footers, CRB-per-scenario
+  slides and gui_check.json's CRLB-check line say "CRB"/"reference"; decks rebuilt
+- `[x]` The user, 12-21: keep the math. The CRB derivation, CRB benchmark, objectives, GOSPA-vs-CRLB and
+  MAP-derivation slides keep "bound" in their math; the two titles now say "CRB — derivation (all scenarios)"
+  and "CRB benchmark — why the estimators sit above the CRB"; "The CRB row" in the benchmark's subtitle
 - `[x]` The peer session's engine.py provenance fix (K1–K4): approved by the user; the peer applies it
 - `[x]` Committed only this task's hunks; the peer's hunks stay uncommitted (blocks.json exported for the commit)
 - `[ ]` Open: re-time all algorithms on a quiet machine (with the five pilots)
