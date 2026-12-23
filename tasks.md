@@ -1407,6 +1407,9 @@ Status: Done
   same cells, formats and styles; left as is: Hof's off-by-one ranges (an empty extra column/row), its invisible colour
   scale on the Pass/Fail text, widths. Fixed after it: a misspelt test algorithm now raises; tests without a baseline
   are named in the verdict text; Improved font 9C6500 (Excel's Neutral); history.csv quoting
+- `[x]` 12-23, on request: each Excel is also copied to Google Drive (regress.py DRIVE_XLS_DIR,
+  G:/My Drive/DOA_AI/RegressionExcels); a failed copy is noted in the report, the verdict unchanged; --scratch stays off
+  G:; the first 3 Excels copied by hand; run 23:31 PASS, its copy byte-identical and synced
 - `[ ]` Note: on this PC Excel.Application is registered to WPS (et.exe), so Hof's MATLAB writer drives WPS, where its
   FormatColor/FormatConditions calls fail on doubles (int32 needed; Hof not edited)
 

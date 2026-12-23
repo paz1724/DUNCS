@@ -52,6 +52,7 @@ Per test and algorithm, five fields; lower is better, as in Hof's `NCAP_Percent`
 | File | What it holds |
 |---|---|
 | `data/regress/RegressionExcels/RegressionExcel__Base__<time>.xlsx` | Hof's RegressionExcel format: one sheet per test (Results · ErrorPercent · Pass/Fail blocks, plus a Change column) and a Summary sheet (Tests · Pass/Fail, plus the Verdict block) |
+| `G:/My Drive/DOA_AI/RegressionExcels/` | a copy of each Excel on Google Drive (`DRIVE_XLS_DIR`); a failed copy is noted in the report, the verdict is unchanged |
 | `data/regress/LATEST.md` | the latest report in Markdown |
 | `data/regress/history.csv` | one line per run |
 

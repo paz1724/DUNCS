@@ -23,10 +23,11 @@ OUTPUT: data/regress/RegressionExcels/RegressionExcel__<version>__<time>.xlsx in
   (cHHTest.Write_test_to_excel / Write_summary_to_excel, cExcelWriter's styles): one sheet per judged test (Results |
   ErrorPercent | Pass/Fail blocks) and a Summary sheet; this harness adds a Change column and the Summary's Verdict
   block. Also a Markdown report (data/regress/LATEST.md), the run (runs/) and one line per run in history.csv.
+  Each Excel is also copied to the user's Google Drive (DRIVE_XLS_DIR); a failed copy is reported, never judged.
 Verdicts (exit code): PASS 0, INTENDED 0, UNEXPECTED 1, NO_GOLDEN 2, ERROR 3. A test the golden cannot judge (new, or
   more scenes than the golden holds) is NO_BASELINE: listed, not judged, until the next approved golden.
 """
-import sys, os, re, json, time, glob, hashlib, subprocess, argparse, traceback, datetime
+import sys, os, re, json, time, glob, shutil, hashlib, subprocess, argparse, traceback, datetime
 
 ROOT = r"c:/GitHub/DUNCS"
 REGRESS_THREADS = 4                    # fixed CPU threads: the same arithmetic order every night
@@ -51,6 +52,7 @@ INTENDED = os.path.join(ROOT, "regress", "intended_changes.json")
 OUT_DIR = os.path.join(ROOT, "data", "regress")
 HISTORY = os.path.join(OUT_DIR, "history.csv")
 XLS_DIR = os.path.join(OUT_DIR, "RegressionExcels")
+DRIVE_XLS_DIR = "G:/My Drive/DOA_AI/RegressionExcels"   # Google Drive for desktop: each Excel is copied here too
 # The inputs a run reads, hashed so a change can be traced to its cause
 INPUT_GLOBS = ("src/**/*.py", "src/**/*.json", "src/config/*.yaml", "deck/eval_150.py", "deck/doa_scenes.py",
                "data/weights/*.pt", "data/weights/*.json")
@@ -425,11 +427,12 @@ def fmt(v):
     return "—" if v is None or v != v else f"{v:.4g}"
 
 
-def markdown(rep, run, xls):
+def markdown(rep, run, xls, drive):
     L = [f"# DUNCS regression — {run['created']}", "",
          f"**Verdict: {verdict_text(rep)}**  (golden {rep['golden_created']}, commit {rep['golden_commit'][:8]}; "
          f"now {run['git']['commit'][:8]} on {run['git']['branch']}, {len(run['git']['dirty_files'])} uncommitted files)",
-         "", f"- Control Excel: `{run['control']}`", f"- Regression Excel: `{xls}`", "", "## Tests", "",
+         "", f"- Control Excel: `{run['control']}`", f"- Regression Excel: `{xls}`",
+         f"- Copy on Google Drive: `{drive}`", "", "## Tests", "",
          "| test | cell | scenes | Pass/Fail (Hof) | verdict | changed algorithms |", "|---|---|---|---|---|---|"]
     for T in rep["tests"]:
         ch = ", ".join(f"{m} ({change_text(v)})" for m, v in T["changed"].items()) or "—"
@@ -500,20 +503,30 @@ def cmd_run(args):
         rep = compare(run, json.load(open(GOLDEN, encoding="utf-8")), load_intended())
     except Exception:
         return error()
-    xls = os.path.join(XLS_DIR, f"RegressionExcel{SPLITTER}{args.version}{SPLITTER}{hof_time(now)}.xlsx")
+    xls_path = os.path.join(XLS_DIR, f"RegressionExcel{SPLITTER}{args.version}{SPLITTER}{hof_time(now)}.xlsx")
     try:
-        xls = os.path.relpath(write_regression_excel(rep, xls), ROOT).replace("\\", "/")
+        xls = os.path.relpath(write_regression_excel(rep, xls_path), ROOT).replace("\\", "/")
+        drive = copy_to_drive(xls_path)
     except Exception as e:                                     # e.g. an older one open in Excel: keep the verdict
-        xls = f"not written ({type(e).__name__}: {e})"
-    md = markdown(rep, run, xls)
+        xls, drive = f"not written ({type(e).__name__}: {e})", "not copied (no Excel)"
+    md = markdown(rep, run, xls, drive)
     open(os.path.join(OUT_DIR, "reports", f"report_{stamp}.md"), "w", encoding="utf-8").write(md)
     json.dump(rep, open(os.path.join(OUT_DIR, "reports", f"report_{stamp}.json"), "w", encoding="utf-8"), indent=1)
     open(os.path.join(OUT_DIR, "LATEST.md"), "w", encoding="utf-8").write(md)
     detail = ";".join(f"{T['name']}:{T['verdict']}" for T in rep["tests"] if T["verdict"] != "PASS")
     history(stamp, rep["verdict"], run["git"]["commit"], detail)
-    print(md if not args.nightly else f"{verdict_text(rep)} | report {OUT_DIR}/reports/report_{stamp}.md | {xls}",
-          flush=True)
+    print(md if not args.nightly else
+          f"{verdict_text(rep)} | report {OUT_DIR}/reports/report_{stamp}.md | {xls} | drive {drive}", flush=True)
     return {"PASS": 0, "INTENDED": 0, "NO_GOLDEN": 2}.get(rep["verdict"], 1)
+
+
+def copy_to_drive(xls_path):
+    """Copy the Regression Excel to the user's Google Drive folder; returns the copy's path or why it was not copied."""
+    try:
+        os.makedirs(DRIVE_XLS_DIR, exist_ok=True)
+        return shutil.copy2(xls_path, DRIVE_XLS_DIR).replace("\\", "/")
+    except OSError as e:                                       # e.g. Google Drive not running (no G:)
+        return f"not copied ({type(e).__name__}: {e})"
 
 
 def history(stamp, verdict, commit, detail):
@@ -570,11 +583,11 @@ def cmd_compare(args):
 
 def redirect(scratch):
     """Testing only: golden, register and outputs under `scratch`."""
-    global GOLDEN_DIR, GOLDEN, INTENDED, OUT_DIR, HISTORY, XLS_DIR
+    global GOLDEN_DIR, GOLDEN, INTENDED, OUT_DIR, HISTORY, XLS_DIR, DRIVE_XLS_DIR
     GOLDEN_DIR = os.path.join(scratch, "golden"); GOLDEN = os.path.join(GOLDEN_DIR, "golden.json")
     INTENDED = os.path.join(scratch, "intended_changes.json")
     OUT_DIR = os.path.join(scratch, "out"); HISTORY = os.path.join(OUT_DIR, "history.csv")
-    XLS_DIR = os.path.join(OUT_DIR, "RegressionExcels")
+    XLS_DIR = os.path.join(OUT_DIR, "RegressionExcels"); DRIVE_XLS_DIR = os.path.join(scratch, "drive")
 
 
 def main():
