@@ -20,14 +20,14 @@ DB_FLOOR = -40.0                       # spectra are shown in dB re. their maxim
 SPEC_DECIMALS = 3
 LAYER_POOL_DEG = 0.5                   # the per-layer heat map: max over each bin of this width (Hof's grid is 0.1 deg)
 LAYER_DECIMALS = 1                     # its dB values
-LAYERED = ("du", "mfocuss")            # algorithms whose layers (MFOCUSS iterations) the debug panel shows
+LAYERED = ("du", "mfocuss", "mft")     # algorithms whose layers (MFOCUSS iterations) the debug panel shows
 WEAK_PEAK_DB = -20.0                   # a layer's marked peak under this (dB re. its max) is called a weak side lobe
 FIGS = X.OUT / "figs"
 FIG_CODE = X.ROOT / "deck/algo_deck_figures.py"   # a change to the figure code redraws every cached block figure
 DECK_VALS = X.ROOT / "data/simulations/results/algo_deck_figures.json"   # the deck's figures' legend values
 FIG_FUNCS = {                          # algorithm -> (figure function name, the scenes it takes)
     "ml": ("figs_ml", "SP"), "ml2d": ("figs_ml2d", "P"), "mlap": ("figs_mlap", "P"), "ref": ("figs_refine", "P"),
-    "music": ("figs_music", "P"), "mfocuss": ("figs_mfocuss", "SP"), "iaa": ("figs_iaa", "P"), "du": ("figs_du", "P"),
+    "music": ("figs_music", "P"), "mfocuss": ("figs_mfocuss", "SP"), "iaa": ("figs_iaa", "P"), "du": ("figs_du", "SP"), "mft": ("figs_mft", "SP"),
     "ssn": ("figs_subspacenet", "P"), "dfm": ("figs_former", "P"), "lite": ("figs_former", "P")}
 
 
@@ -53,13 +53,12 @@ def spectrum(setup, x, M, dom):
     """The curve the algorithm read its angles from, right after raw_estimate() ran (inside applied())."""
     alg, L = setup["alg"], E.LEARNED[dom]
     hk = X.ALGOS[alg]["hof"]
-    h = E.HOF[hk] if hk else L["du"].hof if alg == "du" else None
+    h = E.HOF[hk] if hk else L["du"].hof if alg == "du" else X.mft_hof(setup, dom) if alg == "mft" else None
     if h is not None and h.last_skipped:          # Hof's edge rule: no DF ran; last_spectrum is the beamscan
         return dict(kind="skipped", label="beamscan (no DF ran: Hof's edge rule)", grid=_r(h.last_grid, 2),
                     db=_db(10 ** (np.asarray(h.last_spectrum) / 10)),
                     edge=round(float(h.last_grid[int(np.argmax(h.last_spectrum))]), 2))
-    if hk:
-        h = E.HOF[hk]
+    if hk or alg == "mft":
         return dict(kind="spectrum", label=f"{X.ALGOS[alg]['name']} spectrum", grid=_r(h.last_grid, 2),
                     db=_db(10 ** (np.asarray(h.last_spectrum) / 10)))
     if alg == "du":
@@ -83,8 +82,13 @@ def layers(setup, x, M, dom, raw):
         du = E.LEARNED[dom]["du"]
         h = du.hof
         lam, p = du.schedules(x, M)
-        base = h.mfocuss_schedules(x, M)                 # MFOCUSS's own schedule, which DU shifts
+        base = h.mfocuss_schedules(x, M)                 # its anchor's schedule (MFOCUSS tuned's), which DU shifts
         run = lambda tr: du(x, M, trace=tr)
+    elif alg == "mft":
+        h = X.mft_hof(setup, dom)
+        lam, p = h.mfocuss_schedules(x, M)
+        base = None
+        run = lambda tr: h.mfocuss(x, M, trace=tr)
     else:
         h = E.HOF["mfocuss"]
         lam, p = h.mfocuss_schedules(x, M)
@@ -111,6 +115,8 @@ def layers(setup, x, M, dom, raw):
         peak_db.append(_r(pk, LAYER_DECIMALS))
     sched = lambda l_, p_: dict(lam=[float(v) for v in l_], p=[float(v) for v in p_])
     return dict(K=len(lam), run=len(tr), sched=sched(lam, p), base=None if base is None else sched(*base),
+                base_alg="mft" if alg == "du" and E.LEARNED[dom]["du"].hof.lp_estimator is not None else "mfocuss",
+                estimator=setup["params"]["estimator"] if alg == "mft" else None,
                 lam_used=[t["lam"] for t in tr], p_used=[t["p"] for t in tr],
                 grid=_r(g[:n].reshape(-1, w).mean(axis=1), 2), heat=heat, atoms=[t["atoms"] for t in tr],
                 above=above, peaks=peaks, peak_db=peak_db, weak_db=WEAK_PEAK_DB, G=len(g), floor=DB_FLOOR, bounds=[0.0, 1.0],
@@ -203,15 +209,23 @@ def item(jid, cell, i):
 
 
 # ---------------------------------------------------------------- block figures
-_AF = None
+_AF = _AF_STAMP = None
 
 
 def _af():
-    global _AF
+    global _AF, _AF_STAMP
     if _AF is None:
+        _AF_STAMP = FIG_CODE.stat().st_mtime_ns   # the figure code this process draws with
         import deck.algo_deck_figures as AF       # matplotlib + LaTeX; imported on the first block demo
         _AF = AF
     return _AF
+
+
+def _fig_stamp():
+    """The loaded figure code's mtime, for the cache key: a server started before an edit never files its
+    drawings under the edited code's key."""
+    _af()
+    return _AF_STAMP
 
 
 def block_figs(alg, cell=None, i=None, jid=None):
@@ -238,8 +252,8 @@ def block_figs(alg, cell=None, i=None, jid=None):
     else:
         S, P = item_scene, AF.scene("multipath15", i_p)
         used = dict(single=f"{cell} scene {i}", pair=f"{ex_cell_p} scene {i_p + 1} (the deck's example)")
-    key = hashlib.sha1(json.dumps([alg, cell, i, X.run_id(st) if jid else "deployed",
-                                 FIG_CODE.stat().st_mtime_ns]).encode()).hexdigest()[:12]
+    key = hashlib.sha1(json.dumps([alg, cell, i, X.run_id(st) if jid else "deployed", X.code_stamp(alg),
+                                 _fig_stamp()]).encode()).hexdigest()[:12]
     folder = FIGS / key
     fn, takes = FIG_FUNCS[alg]
     names = [b["fig"] for b in json.loads((X.ROOT / "deck/explorer/blocks.json").read_text(encoding="utf-8"))
@@ -289,7 +303,8 @@ def pilot_block_figs(alg, cell=None, i=None, jid=None):
     dom = X.COLS[cell.split("|")[1]][1]
     gt, x, snr, parts = scene_of(st, cell, i)
     stamp = [f.stat().st_mtime_ns for f in PILOT_CODE]
-    key = hashlib.sha1(json.dumps([alg, cell, i, X.run_id(st) if jid else "deployed", stamp]).encode()).hexdigest()[:12]
+    key = hashlib.sha1(json.dumps([alg, cell, i, X.run_id(st) if jid else "deployed", stamp,
+                                   X.code_stamp(alg)]).encode()).hexdigest()[:12]
     folder = FIGS / key
     names = [b["fig"] for b in json.loads((X.ROOT / "deck/explorer/blocks.json").read_text(encoding="utf-8"))
              ["algorithms"][alg]["blocks"] if b.get("fig")]

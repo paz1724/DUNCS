@@ -1,8 +1,8 @@
 {
  "source": "deck\\build_algo_deck.py",
- "source_hash": "18876d84865e",
+ "source_hash": "bbc74e9cf0d8",
  "source2": "deck\\build_swincaps_deck.py",
- "source2_hash": "137f8c44972c",
+ "source2_hash": "238d7ee50e03",
  "order": [
   "ml",
   "ml2d",
@@ -10,6 +10,7 @@
   "ref",
   "music",
   "mfocuss",
+  "mft",
   "iaa",
   "du",
   "ssn",
@@ -80,7 +81,7 @@
       "theta",
       "tstar"
      ],
-     "code": "bf_spectrum (src/methods_pack/hof_doa.py:89), called by HofDOA.ml (src/methods_pack/hof_doa.py:175)"
+     "code": "bf_spectrum (src/methods_pack/hof_doa.py:147), called by HofDOA.ml (src/methods_pack/hof_doa.py:244)"
     },
     {
      "title": "Edge-skip guard",
@@ -104,7 +105,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA._skip_edge_ml (src/methods_pack/hof_doa.py:161)"
+     "code": "HofDOA._skip_edge_ml (src/methods_pack/hof_doa.py:230)"
     },
     {
      "title": "Peak search",
@@ -131,7 +132,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA._peaks (src/methods_pack/hof_doa.py:152) -> matlab_findpeaks (src/methods_pack/hof_doa.py:51)"
+     "code": "HofDOA._peaks (src/methods_pack/hof_doa.py:221) -> matlab_findpeaks (src/methods_pack/hof_doa.py:109)"
     },
     {
      "title": "Weak-peak filter",
@@ -154,7 +155,7 @@
       "thatv",
       "theta"
      ],
-     "code": "HofDOA.ml (src/methods_pack/hof_doa.py:175), its last lines"
+     "code": "HofDOA.ml (src/methods_pack/hof_doa.py:244), its last lines"
     }
    ],
    "pseudo": [
@@ -259,7 +260,7 @@
       "theta",
       "tstar"
      ],
-     "code": "ml2d_criterion (deck/eval_150.py:144)"
+     "code": "ml2d_criterion (deck/eval_150.py:161)"
     },
     {
      "title": "Admissible pairs",
@@ -280,7 +281,7 @@
       "dmin",
       "tstar"
      ],
-     "code": "_ML2D_PAIRS (deck/eval_150.py:159)"
+     "code": "_ML2D_PAIRS (deck/eval_150.py:176)"
     },
     {
      "title": "Local-peak candidates",
@@ -303,7 +304,7 @@
       "R",
       "tstar"
      ],
-     "code": "ml2d_doa (deck/eval_150.py:102)"
+     "code": "ml2d_doa (deck/eval_150.py:119)"
     },
     {
      "title": "Best candidate",
@@ -327,7 +328,7 @@
       "theta",
       "tstar"
      ],
-     "code": "ml2d_doa (deck/eval_150.py:102)"
+     "code": "ml2d_doa (deck/eval_150.py:119)"
     }
    ],
    "pseudo": [
@@ -425,7 +426,7 @@
       "theta",
       "tstar"
      ],
-     "code": "ml_ap_doa.profile, .perp (deck/eval_150.py:209)"
+     "code": "ml_ap_doa.profile, .perp (deck/eval_150.py:226)"
     },
     {
      "title": "Pick rule",
@@ -450,7 +451,7 @@
       "Th70",
       "tstar"
      ],
-     "code": "ml_ap_doa.pick (deck/eval_150.py:209)"
+     "code": "ml_ap_doa.pick (deck/eval_150.py:226)"
     },
     {
      "title": "Add sources one by one",
@@ -475,7 +476,7 @@
       "m",
       "tstar"
      ],
-     "code": "ml_ap_doa (deck/eval_150.py:209), sequential initialisation"
+     "code": "ml_ap_doa (deck/eval_150.py:226), sequential initialisation"
     },
     {
      "title": "Alternating sweeps",
@@ -500,7 +501,7 @@
       "m",
       "tstar"
      ],
-     "code": "ml_ap_doa (deck/eval_150.py:209); AP_MAX_ITER (deck/eval_150.py:160), AP_TOL_DEG (deck/eval_150.py:161)"
+     "code": "ml_ap_doa (deck/eval_150.py:226); AP_MAX_ITER (deck/eval_150.py:177), AP_TOL_DEG (deck/eval_150.py:178)"
     }
    ],
    "pseudo": [
@@ -588,7 +589,7 @@
       "thv",
       "M"
      ],
-     "code": "ml_ap_doa (deck/eval_150.py:209): th = sorted(seeds)[:M]"
+     "code": "ml_ap_doa (deck/eval_150.py:226): th = sorted(seeds)[:M]"
     },
     {
      "title": "Add missing sources",
@@ -613,7 +614,7 @@
       "M",
       "tstar"
      ],
-     "code": "ml_ap_doa (deck/eval_150.py:209): while len(th) < M"
+     "code": "ml_ap_doa (deck/eval_150.py:226): while len(th) < M"
     },
     {
      "title": "Climb to the lobe top",
@@ -635,7 +636,7 @@
       "theta",
       "tstar"
      ],
-     "code": "climb (deck/eval_150.py:174), ml_ap_doa.pick with start (deck/eval_150.py:209)"
+     "code": "climb (deck/eval_150.py:191), ml_ap_doa.pick with start (deck/eval_150.py:226)"
     },
     {
      "title": "Alternating sweeps",
@@ -661,7 +662,7 @@
       "m",
       "tstar"
      ],
-     "code": "ml_ap_doa (deck/eval_150.py:209), local=True"
+     "code": "ml_ap_doa (deck/eval_150.py:226), local=True"
     },
     {
      "title": "Cone-edge drop",
@@ -684,7 +685,7 @@
       "theta",
       "tstar"
      ],
-     "code": "drop_cone_edge (deck/eval_150.py:339); REFINE_DROP_EDGE (deck/eval_150.py:334)"
+     "code": "drop_cone_edge (deck/eval_150.py:356); REFINE_DROP_EDGE (deck/eval_150.py:351)"
     }
    ],
    "pseudo": [
@@ -789,7 +790,7 @@
       "N",
       "M"
      ],
-     "code": "HofDOA.music (src/methods_pack/hof_doa.py:269)"
+     "code": "HofDOA.music (src/methods_pack/hof_doa.py:349)"
     },
     {
      "title": "MUSIC spectrum",
@@ -814,7 +815,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.music (src/methods_pack/hof_doa.py:269)"
+     "code": "HofDOA.music (src/methods_pack/hof_doa.py:349)"
     },
     {
      "title": "Edge-skip + peak search",
@@ -843,7 +844,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA._skip_edge_ml (src/methods_pack/hof_doa.py:161), HofDOA._read_db (src/methods_pack/hof_doa.py:322)"
+     "code": "HofDOA._skip_edge_ml (src/methods_pack/hof_doa.py:230), HofDOA._read_db (src/methods_pack/hof_doa.py:402)"
     },
     {
      "title": "Weak-peak filter",
@@ -867,7 +868,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA._read_db (src/methods_pack/hof_doa.py:322)"
+     "code": "HofDOA._read_db (src/methods_pack/hof_doa.py:402)"
     },
     {
      "title": "Count-aware ML refinement",
@@ -896,7 +897,7 @@
       "theta",
       "tstar"
      ],
-     "code": "ml_refine_count (deck/eval_150.py:357)"
+     "code": "ml_refine_count (deck/eval_150.py:374)"
     }
    ],
    "pseudo": [
@@ -1012,7 +1013,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.mfocuss (src/methods_pack/hof_doa.py:355)"
+     "code": "HofDOA.mfocuss (src/methods_pack/hof_doa.py:448)"
     },
     {
      "title": "Regularisation schedule",
@@ -1020,13 +1021,14 @@
      "fig": "mf_2",
      "scene": "both",
      "eqs": [
-      "$M=1$: $\\ \\displaystyle H=-\\sum_i q_i\\ln q_i,\\ \\ \\lambda_0=$ bucket whose median $H$ is nearest",
+      "$M=1$: $\\ \\lambda_0=\\operatorname{rule}(c_\\nu,\\delta_1)$,\\quad $\\displaystyle c_\\nu=\\frac{\\operatorname{std}(\\nu_2,\\dots,\\nu_N)}{\\operatorname{mean}(\\nu_2,\\dots,\\nu_N)},\\ \\ \\delta_1=\\frac{\\nu_1}{\\sum_j\\nu_j}$",
       "$M=2$: $\\ \\lambda_0=3\\cdot10^{-4}$;\\quad then $\\lambda_k=\\lambda_0,\\ p_k=0.01$ for all $k$"
      ],
-     "does": "sets every layer's regularisation. One source: Hof's Lambda stage. Pairs: a fixed value.",
+     "does": "sets every layer's regularisation. One source: Hof's trained λ rule. Pairs: a fixed value.",
      "io": "the snapshots and M in; 50 pairs of (λ, p) out.",
      "why": [
-      "Hof's Lambda stage put most pairs where MFOCUSS pruned to one atom.",
+      "One source: Hof's deployed λ estimator, a no-harm tree on two eigen features.",
+      "It replaced the eigen-entropy table on 2026-12-22, as in Hof.",
       "Pair λ re-scanned on the current generator (dev). Mean raw GOSPA by λ: 0.01: 7.96°, 0.003: 7.26°, 0.001: 6.95°, 0.0003: 6.87°, 0.0001: 6.87°."
      ],
      "syms": [
@@ -1034,13 +1036,15 @@
       "lam",
       "p",
       "k",
-      "H",
-      "q",
-      "i",
+      "rule",
+      "cnu",
+      "dom1",
       "nu",
+      "i",
+      "N",
       "M"
      ],
-     "code": "HofDOA.mfocuss_schedules (src/methods_pack/hof_doa.py:344), lambda_opt (src/methods_pack/hof_doa.py:201), eig_entropy (src/methods_pack/hof_doa.py:41), schedules (src/methods_pack/hof_doa.py:190)"
+     "code": "HofDOA.mfocuss_schedules (src/methods_pack/hof_doa.py:424), lambda_opt (src/methods_pack/hof_doa.py:278), eig_features (src/methods_pack/hof_doa.py:60), predict_lambda_rule (src/methods_pack/hof_doa.py:97)"
     },
     {
      "title": "MFOCUSS layers",
@@ -1077,7 +1081,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.mfocuss_core (src/methods_pack/hof_doa.py:207)"
+     "code": "HofDOA.mfocuss_core (src/methods_pack/hof_doa.py:287)"
     },
     {
      "title": "Power spectrum + peaks",
@@ -1085,7 +1089,7 @@
      "fig": "mf_4",
      "scene": "pair",
      "eqs": [
-      "$\\displaystyle S_{\\mathrm{MF}}(\\theta_g)=10\\log_{10}\\Big(\\tfrac1T\\sum_t|B_{gt}|^2\\Big)$",
+      "$\\displaystyle S_{\\mathrm{MF}}(\\theta_g)=10\\log_{10}\\Big(\\tfrac1T\\sum_t|B_{gt}/c|^2\\Big)$",
       "$\\displaystyle \\{\\hat\\theta_m\\}=\\operatorname{findpeaks}_M^{\\,\\delta_{\\min}}(S_{\\mathrm{MF}}:|\\theta_g|\\le70^\\circ)$, drop peaks $<-120$ dB"
      ],
      "does": "reads the M largest peaks of the recovered power.",
@@ -1097,6 +1101,8 @@
      "syms": [
       "SMF",
       "Bm",
+      "c",
+      "T",
       "fp",
       "that",
       "M",
@@ -1105,7 +1111,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.mfocuss (src/methods_pack/hof_doa.py:355)"
+     "code": "HofDOA.mfocuss (src/methods_pack/hof_doa.py:448)"
     },
     {
      "title": "Count-aware ML refinement",
@@ -1134,7 +1140,7 @@
       "theta",
       "tstar"
      ],
-     "code": "ml_refine_count (deck/eval_150.py:357)"
+     "code": "ml_refine_count (deck/eval_150.py:374)"
     }
    ],
    "pseudo": [
@@ -1145,7 +1151,7 @@
      "code": "_skip_edge_ml"
     },
     {
-     "step": "$(\\lambda_k,p_k)_{k<K}\\leftarrow$ pair: $\\lambda_0=3\\cdot10^{-4}$; one: Lambda stage",
+     "step": "$(\\lambda_k,p_k)_{k<K}\\leftarrow$ pair: $\\lambda_0=3\\cdot10^{-4}$; one: $\\operatorname{rule}(c_\\nu,\\delta_1)$",
      "purpose": "the layers' regularisation",
      "block": 2,
      "code": "mfocuss_schedules"
@@ -1175,7 +1181,7 @@
      "code": "mfocuss_core"
     },
     {
-     "step": "$S_{\\mathrm{MF}}\\leftarrow10\\log_{10}\\tfrac1T\\sum_t|B_{gt}|^2$; findpeaks; drop $<-120$ dB",
+     "step": "$S_{\\mathrm{MF}}\\leftarrow10\\log_{10}\\tfrac1T\\sum_t|B_{gt}/c|^2$; findpeaks; drop $<-120$ dB",
      "purpose": "own output",
      "block": 4,
      "code": "mfocuss, _peaks"
@@ -1195,6 +1201,9 @@
     "p",
     "k",
     "K",
+    "rule",
+    "cnu",
+    "dom1",
     "gamma",
     "I",
     "Ad",
@@ -1208,6 +1217,250 @@
     "SMF",
     "fp",
     "mlrc",
+    "M",
+    "thatv"
+   ]
+  },
+  "mft": {
+   "name": "MFOCUSS tuned + ML refine",
+   "sub": "Bench row “MFOCUSS tuned + ML refine”: MFOCUSS with a per-scene λ and p, then the count-aware ML refinement",
+   "inp": "$\\mathbf X$ \\small($N\\times T$)",
+   "out": "$\\hat{\\boldsymbol\\theta}$ \\small($M$, edge: fewer)",
+   "intro": [
+    [
+     "What:",
+     "Hof's MFOCUSS with one λ and one p per scene, picked from the scene's features."
+    ],
+    [
+     "Estimators:",
+     "a tree (gridded) or a net (gridless); LP_ESTIMATOR switches them. Deployed: net."
+    ],
+    [
+     "DU-MFOCUSS",
+     "starts from this (λ̂, p̂) and learns per-layer shifts (the DU-MFOCUSS tab)."
+    ]
+   ],
+   "diag_syms": [
+    "X",
+    "N",
+    "T",
+    "fvec",
+    "lphat",
+    "Bm",
+    "that",
+    "thatv",
+    "M"
+   ],
+   "blocks": [
+    {
+     "title": "Scene features",
+     "arrow": "$\\mathbf f$",
+     "fig": "mft_1",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\delta_1=\\frac{\\nu_1}{\\sum_j\\nu_j},\\quad c_\\nu=\\frac{\\operatorname{std}(\\nu_2,\\dots,\\nu_N)}{\\operatorname{mean}(\\nu_2,\\dots,\\nu_N)},\\quad \\beta_{\\mathrm{pk}}=\\frac{\\max_g b_g}{\\operatorname{mean}_g b_g}$",
+      "$\\mathbf f$: these three, the eigen ratios $\\nu_1/\\nu_2$, $\\nu_2/\\nu_3$, $\\ln(\\nu_1/\\nu_N)$, the eigen-entropy"
+     ],
+     "does": "reads the scene's shape from the covariance's eigenvalues and the beam.",
+     "io": "the snapshots in; 7 features out.",
+     "why": [
+      "Hof's own pre-DF features: no SNR, no source count, no truth.",
+      "Scale-free: they read the shape, not the power."
+     ],
+     "syms": [
+      "fvec",
+      "dom1",
+      "cnu",
+      "bpk",
+      "bgm",
+      "nu",
+      "i",
+      "N",
+      "g"
+     ],
+     "code": "HofDOA.scene_features (src/methods_pack/hof_doa.py:270), eig_features (src/methods_pack/hof_doa.py:60), peak_beam_ratio (src/methods_pack/hof_doa.py:77)"
+    },
+    {
+     "title": "λ, p estimator",
+     "arrow": "$(\\hat\\lambda,\\hat p)$",
+     "fig": "mft_2",
+     "scene": "pair",
+     "eqs": [
+      "tree: $(\\hat\\lambda,\\hat p)=$ the grid pair stored at leaf $\\mathcal L(\\mathbf f)$",
+      "net: $\\displaystyle \\mathbf o=\\mathbf W_2\\tanh(\\mathbf W_1\\tilde{\\mathbf f}+\\mathbf b_1)+\\mathbf b_2$",
+      "$\\displaystyle \\operatorname{logit}\\hat\\lambda=l_1+(u_1-l_1)\\operatorname{sig}(o_1)$;\\ $\\hat p$ from $o_2$ alike",
+      "both fitted to $\\min\\sum_{\\text{scenes}}\\operatorname{GOSPA}^2$ of MFOCUSS",
+      "one fit per regime: $M=1$, and $M\\ge2$"
+     ],
+     "does": "picks one λ and one p for this scene from its features.",
+     "io": "the features and M in; (λ̂, p̂) out, the same in every layer.",
+     "why": [
+      "Validation GOSPA, Synth, mean of 5 scene types: MFOCUSS 5.58°, best fixed pair 5.39°, tree 4.89°, net 4.74°.",
+      "The per-scene best grid pair (it reads the truth) reaches 3.28°.",
+      "Deployed: the net (the net unless the tree is over 1 % better)."
+     ],
+     "syms": [
+      "lphat",
+      "fvec",
+      "leaf",
+      "ftil",
+      "W12",
+      "onet",
+      "lu",
+      "sigf",
+      "logit",
+      "GOS",
+      "M"
+     ],
+     "code": "lp_estimator.LpTree.predict, LpNet.predict (src/methods_pack/lp_estimator.py); fit: deck/mf_lp_fit.py"
+    },
+    {
+     "title": "MFOCUSS layers at (λ̂, p̂)",
+     "arrow": "$\\mathbf B$",
+     "fig": "mft_3",
+     "scene": "pair",
+     "eqs": [
+      "$\\lambda_k=\\hat\\lambda,\\ \\ p_k=\\hat p$ in every layer $k$: the MFOCUSS layer of the MFOCUSS tab",
+      "$\\displaystyle \\gamma_g\\leftarrow\\Big(\\tfrac1T\\sum_t|B_{gt}|^2\\Big)^{1-\\hat p/2}$"
+     ],
+     "does": "runs Hof's MFOCUSS layers with this scene's own λ and p.",
+     "io": "the snapshots and (λ̂, p̂) in; the source estimate out.",
+     "why": [
+      "the same code as MFOCUSS; its stop rule still ends the run.",
+      "The plot shows these layers against MFOCUSS's last one."
+     ],
+     "syms": [
+      "lphat",
+      "lam",
+      "p",
+      "k",
+      "gamma",
+      "Bm",
+      "T",
+      "theta",
+      "tstar"
+     ],
+     "code": "HofDOA.mfocuss_core (src/methods_pack/hof_doa.py:287) via HofDOA.mfocuss (src/methods_pack/hof_doa.py:448)"
+    },
+    {
+     "title": "Power spectrum + peaks",
+     "arrow": "own $\\hat{\\boldsymbol\\theta}$",
+     "fig": "mft_4",
+     "scene": "pair",
+     "eqs": [
+      "$S_{\\mathrm{MF}}(\\theta_g)=\\text{MFOCUSS's power spectrum of }\\mathbf B$",
+      "$\\operatorname{findpeaks}_M^{\\,\\delta_{\\min}}(S_{\\mathrm{MF}})$, drop peaks $<-120$ dB"
+     ],
+     "does": "reads the M largest peaks, as MFOCUSS does.",
+     "io": "the source estimate in; its own output (“MFOCUSS tuned (raw)”) out.",
+     "why": [
+      "Short of two on 4 % of pair scenes (MFOCUSS: 3 %).",
+      "Own output vs MFOCUSS's: beats/ties/trails 13/2/0 of 15 cells."
+     ],
+     "syms": [
+      "SMF",
+      "Bm",
+      "thg",
+      "fp",
+      "that",
+      "M",
+      "dmin",
+      "theta",
+      "tstar"
+     ],
+     "code": "HofDOA.mfocuss (src/methods_pack/hof_doa.py:448)"
+    },
+    {
+     "title": "Count-aware ML refinement",
+     "arrow": "$\\hat{\\boldsymbol\\theta}$",
+     "fig": "mft_5",
+     "scene": "pair",
+     "eqs": [
+      "$\\displaystyle \\hat{\\boldsymbol\\theta}=\\operatorname{ML\\text{-}AP}\\big(\\mathbf X;\\ \\text{seeds}=\\text{own angles},\\ \\text{climb}\\big)$, then the cone-edge drop",
+      "$\\displaystyle \\text{climbs }f_m(\\theta)=\\frac{\\mathbf a^H\\mathbf P^{\\perp}_{\\bar m}\\hat{\\mathbf R}\\,\\mathbf P^{\\perp}_{\\bar m}\\mathbf a}{\\mathbf a^H\\mathbf P^{\\perp}_{\\bar m}\\mathbf a}$"
+     ],
+     "does": "fits the M told sources from MFOCUSS tuned's own angles (the Count-aware ML refinement tab).",
+     "io": "MFOCUSS tuned's angles in; M angles out (fewer if one ends on the cone edge).",
+     "why": [
+      "MFOCUSS tuned gives under two angles on 4 % of pair scenes.",
+      "Refined vs own: beats/ties/trails 15/0/0 of 15 cells; pair GOSPA 6.01° → 4.32°."
+     ],
+     "syms": [
+      "MLAP",
+      "fm",
+      "a",
+      "Pm",
+      "R",
+      "X",
+      "M",
+      "thatv",
+      "theta",
+      "tstar"
+     ],
+     "code": "ml_refine_count (deck/eval_150.py:374)"
+    }
+   ],
+   "pseudo": [
+    {
+     "step": "$\\mathbf f\\leftarrow(\\delta_1,c_\\nu,\\beta_{\\mathrm{pk}},\\dots)$ of $\\hat{\\mathbf R}$ and the beam",
+     "purpose": "the scene's shape",
+     "block": 1,
+     "code": "HofDOA.scene_features"
+    },
+    {
+     "step": "$(\\hat\\lambda,\\hat p)\\leftarrow$ tree: leaf $\\mathcal L(\\mathbf f)$; net: $\\operatorname{sig}(\\mathbf W_2\\tanh(\\mathbf W_1\\tilde{\\mathbf f}+\\mathbf b_1)+\\mathbf b_2)$ in the box",
+     "purpose": "per-scene regularisation",
+     "block": 2,
+     "code": "LpTree.predict / LpNet.predict"
+    },
+    {
+     "step": "if $\\arg\\max_g s(\\theta_g)\\in\\{1,G\\}$: \\textbf{return} $\\emptyset$",
+     "purpose": "as MFOCUSS",
+     "block": 3,
+     "code": "_skip_edge_ml"
+    },
+    {
+     "step": "$\\gamma\\leftarrow s/\\lVert s\\rVert_2$; MFOCUSS's layers with $\\lambda_k=\\hat\\lambda$, $p_k=\\hat p$ $\\to\\mathbf B$",
+     "purpose": "sparse recovery",
+     "block": 3,
+     "code": "mfocuss_core"
+    },
+    {
+     "step": "$S_{\\mathrm{MF}}$; findpeaks; drop $<-120$ dB",
+     "purpose": "own output",
+     "block": 4,
+     "code": "mfocuss, _peaks"
+    },
+    {
+     "step": "$\\hat{\\boldsymbol\\theta}\\leftarrow\\operatorname{ml\\_refine\\_count}(\\mathbf X,\\text{own},M)$",
+     "purpose": "fit M sources (the Count-aware ML refinement tab)",
+     "block": 5,
+     "code": "ml_refine_count"
+    }
+   ],
+   "pseudo_syms": [
+    "fvec",
+    "dom1",
+    "cnu",
+    "bpk",
+    "R",
+    "lphat",
+    "leaf",
+    "W12",
+    "ftil",
+    "sigf",
+    "s",
+    "thg",
+    "G",
+    "gamma",
+    "lam",
+    "p",
+    "k",
+    "Bm",
+    "SMF",
+    "fp",
+    "mlrc",
+    "X",
     "M",
     "thatv"
    ]
@@ -1264,7 +1517,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.iaa (src/methods_pack/hof_doa.py:282)"
+     "code": "HofDOA.iaa (src/methods_pack/hof_doa.py:362)"
     },
     {
      "title": "IAA passes",
@@ -1291,7 +1544,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.iaa (src/methods_pack/hof_doa.py:282)"
+     "code": "HofDOA.iaa (src/methods_pack/hof_doa.py:362)"
     },
     {
      "title": "Spectrum at the beamscan level",
@@ -1314,7 +1567,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.iaa (src/methods_pack/hof_doa.py:282)"
+     "code": "HofDOA.iaa (src/methods_pack/hof_doa.py:362)"
     },
     {
      "title": "Peaks + one per cluster",
@@ -1340,7 +1593,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA._read_db (src/methods_pack/hof_doa.py:322), _one_per_cluster (src/methods_pack/hof_doa.py:332)"
+     "code": "HofDOA._read_db (src/methods_pack/hof_doa.py:402), _one_per_cluster (src/methods_pack/hof_doa.py:412)"
     },
     {
      "title": "Count-aware ML refinement",
@@ -1369,7 +1622,7 @@
       "theta",
       "tstar"
      ],
-     "code": "ml_refine_count (deck/eval_150.py:357)"
+     "code": "ml_refine_count (deck/eval_150.py:374)"
     }
    ],
    "pseudo": [
@@ -1442,7 +1695,7 @@
     ],
     [
      "Special case:",
-     "all coefficients 0 give MFOCUSS exactly; training starts there."
+     "all coefficients 0 give MFOCUSS tuned (the MFOCUSS tuned tab) exactly."
     ],
     [
      "Learned:",
@@ -1469,24 +1722,25 @@
      "fig": "du_1",
      "scene": "pair",
      "eqs": [
-      "$\\displaystyle \\gamma^{(0)}_g=\\frac{s(\\theta_g)}{\\lVert s\\rVert_2},\\qquad(\\lambda^0_k,p^0_k)=\\text{MFOCUSS's schedule (the MFOCUSS tab, block 2)}$"
+      "$\\displaystyle \\gamma^{(0)}_g=\\frac{s(\\theta_g)}{\\lVert s\\rVert_2},\\qquad(\\lambda^0_k,p^0_k)=(\\hat\\lambda,\\hat p)\\ \\text{of MFOCUSS tuned (the MFOCUSS tuned tab, block 2)}$"
      ],
-     "does": "runs MFOCUSS's own start: beamscan weights and its λ, p schedule.",
-     "io": "the snapshots in; starting weights and the schedule out.",
+     "does": "runs MFOCUSS tuned's start: beamscan weights and its per-scene λ and p.",
+     "io": "the snapshots in; starting weights and the anchor schedule out.",
      "why": [
-      "DU changes only what MFOCUSS learns badly; the rest stays Hof's.",
-      "So DU holds MFOCUSS as its special case."
+      "DU changes only the schedule; the rest stays Hof's.",
+      "So DU holds MFOCUSS tuned as its special case."
      ],
      "syms": [
       "gamma",
       "s",
       "thg",
       "lam0",
+      "lphat",
       "k",
       "theta",
       "tstar"
      ],
-     "code": "DUHofMFOCUSS.schedules (src/models_pack/du_hof_mfocuss.py:91) -> HofDOA.mfocuss_schedules (src/methods_pack/hof_doa.py:344)"
+     "code": "DUHofMFOCUSS.schedules (src/models_pack/du_hof_mfocuss.py:91) -> HofDOA.mfocuss_schedules (src/methods_pack/hof_doa.py:424)"
     },
     {
      "title": "Learned layer shifts",
@@ -1502,7 +1756,7 @@
      "why": [
       "six cosines per shift: few weights, smooth over the 50 layers.",
       "the log-odds map keeps λ and p inside (0, 1); Δ = 0 gives MFOCUSS exactly.",
-      "DU's own output vs MFOCUSS's: beats/ties/trails 13/2/0 of 15 cells."
+      "DU's own output vs MFOCUSS tuned's: beats/ties/trails 11/4/0 of 15 cells."
      ],
      "syms": [
       "dlam",
@@ -1530,7 +1784,7 @@
      "io": "the weights and DU's schedule in; the source estimate out.",
      "why": [
       "the same code as MFOCUSS: only the schedule differs.",
-      "The plot shows DU's layers against MFOCUSS's last one."
+      "The plot shows DU's layers against MFOCUSS tuned's last one."
      ],
      "syms": [
       "om",
@@ -1544,7 +1798,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.mfocuss_core (src/methods_pack/hof_doa.py:207) via HofDOA.mfocuss (src/methods_pack/hof_doa.py:355)"
+     "code": "HofDOA.mfocuss_core (src/methods_pack/hof_doa.py:287) via HofDOA.mfocuss (src/methods_pack/hof_doa.py:448)"
     },
     {
      "title": "Power spectrum + peaks",
@@ -1552,17 +1806,18 @@
      "fig": "du_4",
      "scene": "pair",
      "eqs": [
-      "$\\displaystyle S_{\\mathrm{MF}}(\\theta_g)=10\\log_{10}\\Big(\\tfrac1T\\sum_t|B_{gt}|^2\\Big),\\quad\\operatorname{findpeaks}_M^{\\,\\delta_{\\min}}$"
+      "$S_{\\mathrm{MF}}(\\theta_g)=\\text{MFOCUSS's power spectrum of }\\mathbf B,\\quad\\operatorname{findpeaks}_M^{\\,\\delta_{\\min}}$"
      ],
      "does": "reads DU's own angles as MFOCUSS reads its own.",
      "io": "the source estimate in; DU's own output (“DU-MFOCUSS (raw)”) out.",
      "why": [
       "the same read-out keeps DU comparable to MFOCUSS, block for block.",
-      "Short of two on 1 % of pair scenes (MFOCUSS: 3 %)."
+      "Short of two on 2 % of pair scenes (MFOCUSS tuned: 4 %)."
      ],
      "syms": [
       "SMF",
       "Bm",
+      "thg",
       "fp",
       "thraw",
       "dmin",
@@ -1570,7 +1825,7 @@
       "theta",
       "tstar"
      ],
-     "code": "HofDOA.mfocuss (src/methods_pack/hof_doa.py:355)"
+     "code": "HofDOA.mfocuss (src/methods_pack/hof_doa.py:448)"
     },
     {
      "title": "ML refine, edge angles kept",
@@ -1596,7 +1851,7 @@
       "theta",
       "tstar"
      ],
-     "code": "ml_refine_count(drop_edge=False) (deck/eval_150.py:357); REFINE_KEEP_EDGE (deck/eval_150.py:335)"
+     "code": "ml_refine_count(drop_edge=False) (deck/eval_150.py:374); REFINE_KEEP_EDGE (deck/eval_150.py:352)"
     },
     {
      "title": "Prior refine (MAP near DU's angles)",
@@ -1627,13 +1882,13 @@
       "thref",
       "m"
      ],
-     "code": "du_deploy (deck/eval_150.py:515), fit_pairs (deck/eval_150.py:475), coherence (deck/eval_150.py:400)"
+     "code": "du_deploy (deck/eval_150.py:532), fit_pairs (deck/eval_150.py:492), coherence (deck/eval_150.py:417)"
     }
    ],
    "pseudo": [
     {
-     "step": "$(\\lambda^0_k,p^0_k)\\leftarrow$ MFOCUSS's schedule; $\\gamma\\leftarrow s/\\lVert s\\rVert_2$",
-     "purpose": "MFOCUSS's own start",
+     "step": "$(\\lambda^0_k,p^0_k)\\leftarrow(\\hat\\lambda,\\hat p)$ of MFOCUSS tuned; $\\gamma\\leftarrow s/\\lVert s\\rVert_2$",
+     "purpose": "MFOCUSS tuned's start",
      "block": 1,
      "code": "DUHofMFOCUSS.schedules"
     },
@@ -1682,6 +1937,7 @@
    ],
    "pseudo_syms": [
     "lam0",
+    "lphat",
     "dlam",
     "logit",
     "lam",
@@ -1893,7 +2149,7 @@
       "theta",
       "tstar"
      ],
-     "code": "two_start (deck/eval_150.py:183), ssn_refine (deck/eval_150.py:200), resid (deck/eval_150.py:588)"
+     "code": "two_start (deck/eval_150.py:200), ssn_refine (deck/eval_150.py:217), resid (deck/eval_150.py:605)"
     }
    ],
    "pseudo": [
@@ -3000,7 +3256,7 @@
       "sig",
       "mu"
      ],
-     "code": "eval_150.ml_refine_count (deck/eval_150.py:357); swincaps_pilot._cell, row SWINR"
+     "code": "eval_150.ml_refine_count (deck/eval_150.py:374); swincaps_pilot._cell, row SWINR"
     }
    ],
    "pseudo": [
@@ -4138,8 +4394,78 @@
   },
   "lamz": {
    "tex": "\\lambda_0",
-   "meaning": "MFOCUSS's starting $\\lambda$: the Lambda stage's pick (one source), a fixed value (pairs)",
+   "meaning": "MFOCUSS's $\\lambda$: Hof's trained $\\lambda$ rule (one source), a fixed value (pairs)",
    "units": "--"
+  },
+  "rule": {
+   "tex": "\\operatorname{rule}",
+   "meaning": "Hof's deployed $\\lambda$ rule: a depth-2 tree on $c_\\nu$ and $\\delta_1$ (2026-11-23)",
+   "units": "--"
+  },
+  "cnu": {
+   "tex": "c_\\nu",
+   "meaning": "noise-floor CV: std over mean of $\\nu_2,\\dots,\\nu_N$ (Hof's noiseFloorCV)",
+   "units": "--"
+  },
+  "dom1": {
+   "tex": "\\delta_1",
+   "meaning": "top-eigenvalue dominance $\\nu_1/\\sum_j\\nu_j$ (Hof's topEigDominance)",
+   "units": "--"
+  },
+  "bpk": {
+   "tex": "\\beta_{\\mathrm{pk}}",
+   "meaning": "peak-to-mean beam power, $\\max_g b_g/\\operatorname{mean}_g b_g$ (Hof's peakBeamRatio)",
+   "units": "--"
+  },
+  "bgm": {
+   "tex": "b_g",
+   "meaning": "beam power at atom $g$: $\\tfrac1T\\sum_t|\\tilde{\\mathbf a}_g^H\\mathbf x_t|^2$",
+   "units": "power"
+  },
+  "fvec": {
+   "tex": "\\mathbf f",
+   "meaning": "the scene's 7 data features (Hof's pre-DF features that change with the data)",
+   "units": "--"
+  },
+  "ftil": {
+   "tex": "\\tilde{\\mathbf f}",
+   "meaning": "standardized features: $(\\mathbf f-\\text{mean})/\\text{std}$ over training, clipped at $\\pm5$",
+   "units": "--"
+  },
+  "lphat": {
+   "tex": "\\hat\\lambda,\\ \\hat p",
+   "meaning": "MFOCUSS tuned's per-scene $\\lambda$ and $p$, used in every layer",
+   "units": "--"
+  },
+  "leaf": {
+   "tex": "\\mathcal L(\\mathbf f)",
+   "meaning": "the tree's leaf the features reach; it stores one grid pair $(\\lambda,p)$",
+   "units": "--"
+  },
+  "W12": {
+   "tex": "\\mathbf W_1,\\mathbf b_1,\\mathbf W_2,\\mathbf b_2",
+   "meaning": "the net's weights: 7 features, 16 tanh units, 2 outputs",
+   "units": "--"
+  },
+  "onet": {
+   "tex": "o_1,\\ o_2",
+   "meaning": "the net's two outputs",
+   "units": "--"
+  },
+  "lu": {
+   "tex": "l_j,\\ u_j",
+   "meaning": "the grid's least and largest $\\operatorname{logit}\\lambda$ ($j=1$) and $\\operatorname{logit}p$ ($j=2$)",
+   "units": "--"
+  },
+  "sigf": {
+   "tex": "\\operatorname{sig}(u)",
+   "meaning": "logistic function $1/(1+e^{-u})$",
+   "units": "--"
+  },
+  "GOS": {
+   "tex": "\\operatorname{GOSPA}",
+   "meaning": "the bench's set error: matched angle errors and misses, $c=10^\\circ$, $p=2$",
+   "units": "deg"
   },
   "zn": {
    "tex": "\\mathbf z_n",
@@ -4303,7 +4629,7 @@
   },
   "lam0": {
    "tex": "\\lambda^0_k,\\ p^0_k",
-   "meaning": "MFOCUSS's own schedule (what DU starts from)",
+   "meaning": "DU's anchor: MFOCUSS tuned's $(\\hat\\lambda,\\hat p)$ in every layer $k$",
    "units": "--"
   },
   "dlam": {

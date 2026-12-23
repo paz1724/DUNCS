@@ -37,6 +37,7 @@ SENSITIVITY = [                           # (alg, params, refine, refine_params)
     ("music", {"min_dist_doa_cluster_deg": 20.0}, "none", None),   # above the 15 deg pair: peaks must merge
     ("music", {}, "none", None),
     ("mfocuss", {"pair_lambda": 1e-2}, None, None),
+    ("mft", {"estimator": next(k for k in X.LP_KINDS if k != E.LP_ESTIMATOR)}, None, None),   # the other estimator
     ("iaa", {"iaa_iters": 1}, None, None),
     ("du", {}, "prior", {"w_inc": 1e-3, "w_coh": 1e-3}),
     ("ssn", {}, "none", None),

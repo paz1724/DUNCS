@@ -6,16 +6,25 @@ checks these ports against them (spectra to machine precision, estimates exactly
 
 Defaults are Hof's production configuration, cArray.Define_default_excel_params_HH_DOA, plus the
 two stages cArray.Calc_DOA_Core wraps around the DF in Excel_core_wrapper("DOA"): the Lambda stage
-that picks MFOCUSS's lambda per scene, and Filter_non_valid_DFs' one-peak-per-cluster rule. The
+that picks MFOCUSS's lambda per scene (Hof's deployed lambda_rule since 2026-12-22; the retired eigEntropy
+table before), and Filter_non_valid_DFs' one-peak-per-cluster rule. The
 bench overrides only its protocol: the source count is known (numPeaks = M) and peaks are searched
 inside its source cone (discardDfFOV = cone).
 """
+import json
+import os
 import numpy as np
 
 EPS = np.finfo(float).eps            # MATLAB eps: the power floor of Calc_power_spectrum
 FOV_DEG = 180.0                      # sAlg.FOV_deg: Hof's steering grid spans +/- this
 ANGLE_RES_DEG = 0.1                  # sAlg.angleRes_deg: its spacing
-# The deployed Lambda stage: cLambdaRegressor 'lambda_threshold' (bUseBestNonNNModel), read from Hof's
+# Hof's Lambda estimator since 2026-11-23: cLambdaRegressor 'lambda_rule', a loss-aware tree on two eigen features
+# (cLambdaRegressor.Evaluate_lambda_rule / Predict_lambda_rule). The file is a byte copy of Hof's deployed rule,
+# Auxiliary/Data/Classifiers/CImplementationSpec/models_export/lambda_rule.json (trained 2026-11-23 14:27). The bench
+# uses it since 2026-12-22 (the user: "take the lambda of hof and not the retired").
+LAMBDA_RULE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hof_lambda_rule.json")
+LAMBDA_MODELS = ("rule", "threshold")  # HofDOA(lambda_model=): Hof's lambda_rule, or the retired table below
+# RETIRED (Hof, 2026-11-23): the old Lambda stage, cLambdaRegressor 'lambda_threshold' (bUseBestNonNNModel), from Hof's
 # Auxiliary/Data/Classifiers/LambdaRegressor/Performance/nSamples_2400/FRB/Standalone/Regressor/
 # lambda_threshold_summary.json: each lambda bucket and the median eigEntropy of its training scenes.
 LAMBDA_BUCKETS = (0.01, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99)
@@ -46,6 +55,55 @@ def eig_entropy(x):
     ev = np.sort(np.abs(np.linalg.eigvalsh(R)))[::-1]
     p = ev / np.sum(ev)
     return -np.sum(p * np.log(p + EPS))
+
+
+def eig_features(x):
+    """cHofEstimator.Calc_MDL_AIC's eigen features of R = x x^H / L, normalized by its largest entry (MATLAB
+    order and formulas; std with N - 1, as MATLAB's std). Scale-free: they read the eigenvalue shape only."""
+    R = (x @ x.conj().T) / x.shape[1]
+    R = R / (np.max(np.abs(R)) + EPS)
+    ev = np.sort(np.abs(np.linalg.eigvalsh(R)))[::-1]
+    s = np.sum(ev)
+    p = ev / s if s > 0 else np.full(len(ev), 1.0 / len(ev))
+    tail = ev[1:]
+    return {"eigRatio_dB": 10 * np.log10(ev[0] / (ev[1] if ev[1] > 0 else EPS)),
+            "logCond": np.log(ev[0] / (ev[-1] if ev[-1] > 0 else EPS)),
+            "eigEntropy": -np.sum(p * np.log(p + EPS)),
+            "secondEigRatio_dB": 10 * np.log10(ev[1] / (ev[2] if len(ev) >= 3 and ev[2] > 0 else EPS)),
+            "topEigDominance": ev[0] / s if s > 0 else 0.0,
+            "noiseFloorCV": (np.std(tail, ddof=1) / np.mean(tail)) if len(ev) >= 3 and np.mean(tail) > 0 else 0.0}
+
+
+def peak_beam_ratio(x, Af):
+    """cHofEstimator.Compute_steering_features' peakBeamRatio: the largest beamformer output over its mean, on the
+    focused unit-column steering matrix."""
+    beam = np.sum(np.abs(Af.conj().T @ x) ** 2, axis=1) / x.shape[1]
+    return float(np.max(beam) / max(np.mean(beam), EPS))
+
+
+def load_lambda_rule(path=LAMBDA_RULE_FILE):
+    """cLambdaRegressor.Load_lambda_rule: the tree (0-based children; feature -1 = leaf), its features, default."""
+    d = json.load(open(path, encoding="utf-8"))
+    t = d["tree"]
+    hx = t.get("threshold_hex") or [""] * len(t["threshold"])     # the trained doubles exactly, as MATLAB reads them
+    thr = [float(np.frombuffer(bytes.fromhex(h), ">f8")[0]) if h else (np.nan if v is None else float(v))
+           for h, v in zip(hx, t["threshold"])]
+    return {"features": list(d["features"]), "default": float(d["default_lambda"]),
+            "feature": list(t["feature"]), "threshold": thr,
+            "left": list(t["left"]), "right": list(t["right"]),
+            "lambda": [np.nan if v is None else float(v) for v in t["lambda"]]}
+
+
+def predict_lambda_rule(rule, feats):
+    """cLambdaRegressor.Predict_lambda_rule: x(f) <= threshold goes left; a NaN feature on the path gives the
+    default lambda."""
+    k = 0
+    while rule["feature"][k] >= 0:
+        v = feats[rule["features"][rule["feature"][k]]]
+        if np.isnan(v):
+            return rule["default"]
+        k = rule["left"][k] if v <= rule["threshold"][k] else rule["right"][k]
+    return rule["lambda"][k]
 
 
 def matlab_findpeaks(y, x, npeaks, min_peak_distance=0.0):
@@ -120,6 +178,12 @@ class HofDOA:
                                                # beamscan maximum is the dictionary's first or last atom
                  pair_lambda=None,             # lambda for M >= 2 sources instead of the Lambda stage's pick
                                                # (None: Hof production, the stage picks for every count)
+                 lambda_model="rule",          # the Lambda stage's model: "rule" (Hof's lambda_rule, since
+                                               # 2026-12-22) or "threshold" (the retired table, history scripts)
+                 lambda_rule_file=LAMBDA_RULE_FILE,
+                 lp_estimator=None,            # a per-scene (lambda, p) estimator (lp_estimator.py: .predict(feats, M)
+                                               # -> (lambda, p)); set, it replaces pair_lambda and the stage on every
+                                               # scene, and both stay constant over the iterations (Task 70)
                  lambda_buckets=LAMBDA_BUCKETS, lambda_bucket_medians=LAMBDA_BUCKET_MEDIANS):
         az_deg = np.asarray(az_deg, float)
         A = unit_norm_steering(np.asarray(phasor, complex))
@@ -143,10 +207,15 @@ class HofDOA:
         self.lambda_stage = bool(lambda_stage)
         self.skip_if_edge_ml = bool(skip_if_edge_ml)
         self.pair_lambda = None if pair_lambda is None else float(pair_lambda)
+        if lambda_model not in LAMBDA_MODELS:
+            raise ValueError(f"lambda_model {lambda_model!r} not in {LAMBDA_MODELS}")
+        self.lambda_model = lambda_model
+        self.lambda_rule = load_lambda_rule(lambda_rule_file) if lambda_model == "rule" else None
+        self.lp_estimator = lp_estimator
         self.lambda_buckets = np.asarray(lambda_buckets, float)
         self.lambda_bucket_medians = np.asarray(lambda_bucket_medians, float)
         self.last_spectrum = self.last_grid = None
-        self.last_count = self.last_lambda = None
+        self.last_count = self.last_lambda = self.last_p = None
         self.last_skipped = False
 
     def _peaks(self, y, valid, n, min_dist):
@@ -198,10 +267,21 @@ class HofDOA:
         lam[0], p[0] = lam0, self.p_init
         return lam, p
 
+    def scene_features(self, x):
+        """The pre-DF features of one scene that change with the data: Calc_MDL_AIC's eigen features and the
+        beamformer peak ratio (Hof's other Lambda features are fixed for one array at one frequency, or are the
+        simulation's genie SNR)."""
+        f = eig_features(x)
+        f["peakBeamRatio"] = peak_beam_ratio(x, self.Af)
+        return f
+
     def lambda_opt(self, x):
-        """cArray.Classify_Lambda with the deployed 'lambda_threshold' model
-        (cLambdaRegressor.Predict_lambda_threshold_rule): the bucket whose median eigEntropy is
-        nearest the scene's. It reads no SNR and no source count."""
+        """cArray.Classify_Lambda. lambda_model "rule": Hof's deployed lambda_rule
+        (cLambdaRegressor.Evaluate_lambda_rule), a tree on noiseFloorCV and topEigDominance. "threshold": the
+        retired 'lambda_threshold' table (Predict_lambda_threshold_rule), the bucket whose median eigEntropy is
+        nearest the scene's. Neither reads the SNR or the source count."""
+        if self.lambda_model == "rule":
+            return float(predict_lambda_rule(self.lambda_rule, eig_features(x)))
         return float(self.lambda_buckets[np.argmin(np.abs(eig_entropy(x) - self.lambda_bucket_medians))])
 
     def mfocuss_core(self, Y_in, Phi, gamma_init, lam_sched=None, p_sched=None, trace=None):
@@ -342,15 +422,28 @@ class HofDOA:
         return doa[keep]
 
     def mfocuss_schedules(self, x, M):
-        """The per-iteration (lambda, p) mfocuss() runs on this scene when given none: pair_lambda (if
-        set) for a pair, else the Lambda stage's pick (if on), else sMF.lambdaInit. Sets last_lambda.
+        """The per-iteration (lambda, p) mfocuss() runs on this scene when given none: the lp_estimator's
+        (lambda, p) (if set; both constant over the iterations), else pair_lambda (if set) for a pair, else the
+        Lambda stage's pick (if on), else sMF.lambdaInit. Sets last_lambda and last_p.
         DU-MFOCUSS scales exactly these, so its untrained forward is this MFOCUSS."""
-        self.last_lambda = None
+        self.last_lambda = self.last_p = None
+        if self.lp_estimator is not None:
+            lam, p = self.lp_estimator.predict(self.scene_features(x), M)
+            self.last_lambda, self.last_p = float(lam), float(p)
+            return np.full(self.max_iters, self.last_lambda), np.full(self.max_iters, self.last_p)
         if M >= 2 and self.pair_lambda is not None:
             self.last_lambda = self.pair_lambda
         elif self.lambda_stage:
             self.last_lambda = self.lambda_opt(x)
-        return self.schedules(self.last_lambda)
+            if self.lambda_model == "rule":
+                # Classify_Lambda sets lambdaInit AND lambdaMaxTh (cArray.m, since 2026-11-23), so with lambdaGrowthRate
+                # 0 the schedule stays exactly the rule's lambda
+                lam, p = self.schedules(self.last_lambda)
+                self.last_p = float(p[0])
+                return np.full(self.max_iters, self.last_lambda), p
+        lam, p = self.schedules(self.last_lambda)
+        self.last_p = float(p[0])
+        return lam, p
 
     def mfocuss(self, x, M, lam_sched=None, p_sched=None, trace=None):
         """Hof MFOCUSS estimate: gamma starts from the normalized ML spectrum, the recovered rows

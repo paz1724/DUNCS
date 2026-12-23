@@ -27,7 +27,7 @@ Mc.build = function (host) {
           <div class="seg" role="group" aria-label="chart mode"><button type="button" data-mode="seed">Per seed</button>
             <button type="button" data-mode="cdf">CDF</button></div></div>
           <p class="q" id="mc-main-q"></p><div id="mc-main" class="plot" style="height:${Mc.MAIN_H}px"></div></div>
-        ${Mc.box("mc-snr", "GOSPA vs SNR", "Where each algorithm loses accuracy; the dashed line is the bound.")}
+        ${Mc.box("mc-snr", "GOSPA vs SNR", "Where each algorithm loses accuracy; the dashed line is the CRLB reference.")}
         ${Mc.box("mc-sep", "Missed sources vs separation", "Two-source scenes: where close pairs merge.")}
         <div class="plotbox"><div class="phead"><h3>Estimate vs truth</h3><label class="small muted">series
           <select id="mc-sc-ser"></select></label></div>
@@ -58,7 +58,10 @@ Mc.render = async function () {
   const body = Mc.host.querySelector("#mc-body"), empty = Mc.host.querySelector("#mc-empty");
   if (!S.length) {
     body.style.display = "none"; empty.style.display = "";
-    empty.textContent = !App.st.sel.length ? "Tick at least one algorithm above." : "Loading the ticked algorithms on this cell …";
+    const err = App.loadErr[App.st.cell];
+    empty.textContent = !App.st.sel.length ? "Tick at least one algorithm above."
+      : err ? `Could not load the ticked algorithms on this cell: ${err}; pick the cell again to retry.`
+      : "Loading the ticked algorithms on this cell …";
     return;
   }
   const gen = ++Mc._gen;
@@ -93,11 +96,12 @@ Mc.secs = function (s, x) {
 Mc.table = async function (all, gen) {
   const ch = App.reg.chosen, cell = App.st.cell, rows = [], missing = [];
   for (const s of all) {
-    const head = `<td>${App.glyph(s.alg, !s.variant)}${Tex.esc(s.name)}${s.key === ch ? ' <span class="tag chosen">chosen</span>' : ""}</td>`;
+    const head = `<td>${App.glyph(s.alg, !s.variant)}${Tex.esc(s.name)}${s.key === ch ? ' <span class="tag chosen">chosen</span>' : ""} ${s.variant ? App.staleTag(s.state) : App.benchTag(s.alg)}</td>`;
     if (!s.recs) {
-      const st = s.state, why = !s.id ? (s.variant ? "not run on this cell: use “run on this cell” above" : "loading …")
+      const err = App.loadErr[cell], wait = err ? `could not load: ${Tex.esc(err)}; pick the cell again to retry` : "loading …";
+      const st = s.state, why = !s.id ? (s.variant ? "not run on this cell: use “run on this cell” above" : wait)
         : st && ["queued", "running"].includes(st.status) ? `running: ${st.done} / ${st.total} scenes`
-        : st && st.status !== "done" ? `run ${st.status}${st.error ? ": " + Tex.esc(st.error) : ""}` : "loading …";
+        : st && st.status !== "done" ? `run ${st.status}${st.error ? ": " + Tex.esc(st.error) : ""}` : wait;
       rows.push(`<tr>${head}<td colspan="9" class="small muted">${why}</td></tr>`);
       continue;
     }
@@ -116,11 +120,12 @@ Mc.table = async function (all, gen) {
   if (gen !== Mc._gen) return false;
   Mc.host.querySelector("#mc-table").innerHTML = `<table class="t"><tr><th>${Tex.esc(App.cellLabel(cell))}</th><th class="num">scenes</th>
     <th class="num">GOSPA [95% CI]</th><th class="num">RMS (detected)</th><th class="num">MD %</th>
-    <th class="num" title="scenes with M estimates">M angles %</th><th class="num" title="CRLB × √M">CRLB on GOSPA scale</th>
+    <th class="num" title="scenes with M estimates">M angles %</th><th class="num" title="the cell's CRLB (RMS per source) × √M. Not a floor: GOSPA caps a large error, the CRLB does not">CRLB reference (√M·RMS)</th>
     <th class="num">s / scene</th><th class="num">vs ${App.name(ch)} (chosen), paired</th><th class="num">vs its deployed setting, paired</th></tr>
     ${rows.join("")}</table>
     <p class="small muted">Differences are this row minus the other, RMS GOSPA [deg] on the scenes both ran:
-      "beats" = the whole 95% interval below 0. * s / scene measured by the parity check. Click a row to step through its scenes below.
+      "beats" = the whole 95% interval below 0. * s / scene measured by the parity check.
+      The CRLB reference is not a floor: GOSPA caps a large error, the CRLB does not, so a row can score below it. Click a row to step through its scenes below.
       ${App.isPair(cell) ? "" : "<br>One source: every deployed chain ends with the ML fit, an ML refine or an ML-weighted MAP, so these rows nearly agree by design. Pairs separate the algorithms."}
       ${missing.length ? '<button class="btn small" id="mc-base">Run the baselines on these scenes</button>' : ""}</p>`;
   for (const tr of Mc.host.querySelectorAll("#mc-table tr[data-key]"))
@@ -162,8 +167,8 @@ Mc.mainPlot = function (S) {
       tr.push({ type: "scatter", mode: "markers", legendgroup: s.key, name: s.name, x: at.map(k => g[k][0]), y: at.map(k => (k + 1) / m),
                 customdata: at.map(k => cd[k]), marker: Mc.mk(s), hovertemplate: `GOSPA ≤ %{x:.2f}°: %{y:.0%} of scenes<extra>${nm}</extra>` });
     }
-    if (crlb !== null) tr.push({ type: "scatter", mode: "lines", name: "CRLB × √M (cell RMS)", x: [crlb, crlb], y: [0, 1],
-                                 line: { color: Mc.INK2, width: 2, dash: "dash" }, hovertemplate: "bound %{x:.2f}°<extra></extra>" });
+    if (crlb !== null) tr.push({ type: "scatter", mode: "lines", name: "CRLB reference, √M·RMS", x: [crlb, crlb], y: [0, 1],
+                                 line: { color: Mc.INK2, width: 2, dash: "dash" }, hovertemplate: "CRLB reference %{x:.2f}°<extra></extra>" });
     const low = S.reduce((t, s) => t + s.recs.filter(r => r.gospa <= Mc.GOSPA_FLOOR).length, 0);
     Mc.host.querySelector("#mc-main-q").textContent = `Share of the ${n} scene runs at or below each GOSPA. Further left is better at every ` +
       `percentile. Markers at 10, 25, 50, 75 and 90%.` + (low ? ` ${low} scene run${low > 1 ? "s" : ""} at or below ${Mc.GOSPA_FLOOR}° sit at ${Mc.GOSPA_FLOOR}°.` : "");
@@ -178,8 +183,8 @@ Mc.mainPlot = function (S) {
                 customdata: s.recs.map(r => [s.key, r.i]), marker: Mc.mk(s, { size: 7, opacity: 0.75 }),
                 hovertemplate: `scene %{x}<br>GOSPA %{y:.2f}°<extra>${Tex.esc(s.name)}</extra>` });
     const xs = S.flatMap(s => s.recs.map(r => r.i)), x0 = Math.min(...xs), x1 = Math.max(...xs);
-    if (crlb !== null) tr.push({ type: "scatter", mode: "lines", name: "CRLB × √M (cell RMS)", x: [x0, x1], y: [crlb, crlb],
-                                 line: { color: Mc.INK2, width: 2, dash: "dash" }, hovertemplate: "bound %{y:.2f}°<extra></extra>" });
+    if (crlb !== null) tr.push({ type: "scatter", mode: "lines", name: "CRLB reference, √M·RMS", x: [x0, x1], y: [crlb, crlb],
+                                 line: { color: Mc.INK2, width: 2, dash: "dash" }, hovertemplate: "CRLB reference %{y:.2f}°<extra></extra>" });
     Mc.host.querySelector("#mc-main-q").textContent = `Each point is one scene (seed): x its index, y its GOSPA; ${n} scene runs. ` +
       `The y axis stops at the 99th percentile` + (over ? `: ${over} point${over > 1 ? "s" : ""} above it (the CDF shows them).` : ".") +
       " Click a point to open its scene below.";
@@ -202,8 +207,8 @@ Mc.snrPlot = function (div, S, cell) {
     if (!crb) crb = { ks, y: ks.map(k => { const v = b[k].filter(r => r.crb !== null); if (!v.length) return null;
                                            return Mc.rms(v.map(r => r.crb * Math.sqrt(M))); }) };
   }
-  if (crb) tr.push({ type: "scatter", mode: "lines", name: "CRLB × √M", x: crb.ks.map(k => k + bin / 2), y: crb.y,
-                     line: { color: Mc.INK2, width: 2, dash: "dash" }, hovertemplate: "bound %{y:.2f}°<extra></extra>" });
+  if (crb) tr.push({ type: "scatter", mode: "lines", name: "CRLB reference, √M·RMS", x: crb.ks.map(k => k + bin / 2), y: crb.y,
+                     line: { color: Mc.INK2, width: 2, dash: "dash" }, hovertemplate: "CRLB reference %{y:.2f}°<extra></extra>" });
   Plotly.react(div, tr, Mc.layout({ title: { text: "per-element SNR [dB], bin centre" } }, { title: { text: "GOSPA [deg]" }, rangemode: "tozero" }), Mc.CFG);
 };
 Mc.rms = v => v.length ? Math.sqrt(v.reduce((s, x) => s + x * x, 0) / v.length) : null;

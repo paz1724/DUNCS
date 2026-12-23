@@ -22,6 +22,7 @@ import matplotlib.pyplot as plt
 import seed_server as S
 import build_compact_deck as C
 from doa_scenes import gospa_sets, make_scene, draw_angles, POWER_IMBALANCE
+from src.methods_pack.hof_doa import eig_features
 
 E = S.E
 DEV_SEED = 7301                        # fresh scenes: not the bench's (1001-1005), training (101, 202) or tuning (202-505)
@@ -63,6 +64,29 @@ def summary(rows):
                 two_angles=int(np.isfinite(lost).sum()))
 
 
+def rule_leaf(rule, feats):
+    """The leaf of Hof's lambda_rule a scene reaches (HofDOA's predict_lambda_rule walk: x <= threshold goes left)."""
+    k = 0
+    while rule["feature"][k] >= 0:
+        k = rule["left"][k] if feats[rule["features"][rule["feature"][k]]] <= rule["threshold"][k] else rule["right"][k]
+    return k
+
+
+def rule_leaves(rule):
+    """Hof's lambda_rule as rows: the leaf's node, the conditions on its path, its lambda."""
+    out = []
+
+    def walk(k, conds):
+        if rule["feature"][k] < 0:
+            out.append({"node": k, "cond": conds, "lambda": rule["lambda"][k]})
+            return
+        f, t = rule["features"][rule["feature"][k]], rule["threshold"][k]
+        walk(rule["left"][k], conds + [f"{f} ≤ {t:.3f}"])
+        walk(rule["right"][k], conds + [f"{f} > {t:.3f}"])
+    walk(0, [])
+    return out
+
+
 def run_cell(scen):
     mf = E.HOF["mfocuss"]
     M = E.SCEN[scen][0]
@@ -71,10 +95,12 @@ def run_cell(scen):
     const = lambda v: np.full(n_it, float(v))
     rows = {BENCH: [], **{f"λ = {l:g}": [] for l in LAMS}, **{f"p = {p:g}": [] for p in PS if p != mf.p_init}}
     refs = {"ML (beamscan)": []} if M == 1 else {"MFOCUSS + ML refine": [], "ML-2D (joint)": []}
-    lam_used, raw_vs_ml = [], []
+    lam_used, raw_vs_ml, leaf_used = [], [], []
     for gt, x, _ in sc:
         lam_s, p_s = mf.mfocuss_schedules(x, M)
         lam_used.append(float(lam_s[0]))
+        if M == 1 and mf.lambda_model == "rule":
+            leaf_used.append(rule_leaf(mf.lambda_rule, eig_features(x)))
         raw = mf.mfocuss(x, M)
         rows[BENCH].append(score(raw, gt))
         for l in LAMS:
@@ -92,6 +118,8 @@ def run_cell(scen):
             refs["ML-2D (joint)"].append(score(E.ml2d_doa(x, M), gt))
     out = dict(M=M, rows={k: summary(v) for k, v in rows.items()}, refs={k: summary(v) for k, v in refs.items()},
                lambda_used={f"{l:g}": int(np.sum(np.isclose(lam_used, l))) for l in sorted(set(lam_used))})
+    if leaf_used:
+        out["leaf_used"] = {str(k): int(np.sum(np.array(leaf_used) == k)) for k in sorted(set(leaf_used))}
     if raw_vs_ml:
         out["raw_vs_ml_median"] = float(np.median(raw_vs_ml))
         out["raw_vs_ml_p90"] = float(np.percentile(raw_vs_ml, 90))
@@ -102,7 +130,8 @@ def run_cell(scen):
 def settings():
     mf = E.HOF["mfocuss"]
     lam, p = mf.schedules(mf.lambda_init)
-    return dict(pair_lambda=mf.pair_lambda, lambda_stage=mf.lambda_stage, lambda_buckets=list(map(float, mf.lambda_buckets)),
+    return dict(pair_lambda=mf.pair_lambda, lambda_stage=mf.lambda_stage, lambda_model=mf.lambda_model,
+                rule_leaves=rule_leaves(mf.lambda_rule) if mf.lambda_model == "rule" else None,
                 lambda_growth_rate=mf.lambda_growth_rate, p_init=mf.p_init, p_decay_rate=mf.p_decay_rate,
                 p_min_th=mf.p_min_th, p_constant=bool(np.allclose(p, p[0])), lambda_constant=bool(np.allclose(lam, lam[0])),
                 max_iters=mf.max_iters, epsilon=mf.epsilon, nf_rms=mf.nf_rms, prune_gamma_th_db=20 * float(np.log10(mf.prune_gamma_th)),

@@ -38,6 +38,7 @@ from deck.doa_scenes import (make_scene, draw_angles, score_scene, RHO_PARTIAL, 
                              mean_angle_precision, MAP_BUDGET_DEG, gospa_sets, GOSPA_C_DEG,
                              hof_score_scene)
 from src.methods_pack.hof_doa import HofDOA, hof_azimuths
+from src.methods_pack.lp_estimator import load as lp_load, LP_KINDS
 from src.models_pack.du_hof_mfocuss import DUHofMFOCUSS
 from src.models_pack.doa_former import DoAFormer
 from src.models_pack.parent_model import local_ml_refine
@@ -68,9 +69,25 @@ PAIR_LAMBDA = 3e-4
 
 
 def mfocuss_hof():
-    """A HofDOA that runs MFOCUSS as the bench does (pair_lambda on pairs, the Lambda stage on one source).
-    The MFOCUSS row and DU-MFOCUSS are both built here, so DU's untrained forward IS the MFOCUSS row."""
+    """A HofDOA that runs MFOCUSS as the bench's Hof row does: pair_lambda on pairs, Hof's Lambda stage on one source
+    (its deployed lambda_rule since 2026-12-22; the retired eigEntropy table before)."""
     return HofDOA(HOF_PHASOR, HOF_AZ, FRONT[1], pair_lambda=PAIR_LAMBDA)
+
+
+# Task 70 (2026-12-22): "MFOCUSS tuned" picks lambda and p per scene with a fitted estimator (src/methods_pack/
+# lp_estimator.py, deck/mf_lp_fit.py), both constant over the iterations; MFOCUSS's convergence condition still ends
+# the run. LP_ESTIMATOR switches between the two estimators: "tree" (gridded: Hof's lambda_rule learner over
+# (lambda, p) pairs) and "net" (gridless: a small network). Each training domain has its own fit, as the networks do.
+# DU-MFOCUSS's per-layer shifts act on this MFOCUSS's (lambda, p), so its untrained forward IS the tuned row.
+LP_ESTIMATOR = "net"            # the winner on the validation scenes (mf_lp_fit.json "winner")
+DU_GUARD_FALLBACK = "MFOCUSS tuned"   # the guarded row's other candidate: DU's special case (MFOCUSS before 12-22)
+if LP_ESTIMATOR not in LP_KINDS:
+    raise ValueError(f"LP_ESTIMATOR {LP_ESTIMATOR!r} not in {LP_KINDS}")
+
+
+def mfocuss_tuned(dom, kind=None):
+    """A HofDOA running MFOCUSS with the (lambda, p) estimator fitted on domain dom ("synth" or "datasim")."""
+    return HofDOA(HOF_PHASOR, HOF_AZ, FRONT[1], lp_estimator=lp_load(kind or LP_ESTIMATOR, dom))
 
 
 HOF = {k: mfocuss_hof() if k == "mfocuss" else HofDOA(HOF_PHASOR, HOF_AZ, FRONT[1])
@@ -218,8 +235,8 @@ def ml_ap_doa(x, M, seeds=None, local=False, interior=False, monotone=False, ord
     Initialization is Ziskind-Wax's: add sources one at a time, each by a 1-D search with those
     already found projected out. AP is a coordinate ascent, so it stops where no SINGLE angle can
     improve: measured on 240 bench pair scenes against the exhaustive search on the same grid (Hof's 0.1 deg,
-    same spacing rule; deck/ml_ap_check.py, 2026-11-20), it lands on the joint optimum on 59 % of them,
-    within 0.6 deg on 90 %, and on a distant local maximum on the rest (up to 80 deg away). For M = 1 it is
+    same spacing rule; deck/ml_ap_check.py, 2026-12-07), it lands on the joint optimum on 77 % of them,
+    within 0.11 deg on 90 %, and on a distant local maximum on the rest (up to 99 deg away). For M = 1 it is
     the ML beamscan.
 
     seeds: start from these angles (another method's estimates) instead of the sequential search; a
@@ -629,11 +646,16 @@ DFP = dict(d_model=96, nhead=4, num_encoder_layers=3, num_decoder_layers=2, dim_
            refine_deg=0)
 DFMAP = dict(d_model=96, nhead=4, num_encoder_layers=3, num_decoder_layers=2, dim_feedforward=192, dropout=0.0)
 LEARNED = {}
+# The scripts that FIT what the bench loads (mf_lp_sweep, mf_lp_fit, train_du_hof) import it with EVAL150_FITTING=1:
+# then the tuned MFOCUSS and DU-MFOCUSS are not built (their estimator or weights may not exist yet). A bench run
+# never sets it.
+FITTING = os.environ.get("EVAL150_FITTING") == "1"
 for dom in ("synth", "datasim"):
     wf = f"data/weights/du_hof_150MHz_{dom}.json"
-    if not os.path.exists(wf):
+    if not FITTING and not os.path.exists(wf):
         raise FileNotFoundError(wf)                         # never silently score an untrained DU
-    LEARNED[dom] = dict(du=DUHofMFOCUSS(mfocuss_hof()).load(wf),
+    LEARNED[dom] = dict(du=None if FITTING else DUHofMFOCUSS(mfocuss_tuned(dom)).load(wf),
+                        mft=None if FITTING else mfocuss_tuned(dom),
                         mus=build("SubspaceNet", MUP, f"music_150MHz_{dom}.pt"),
                         dfm=build("DoAFormerLite", DFMAP, f"doaformermap_150MHz_{dom}.pt"),
                         lite=build("DoAFormerLite", {}, f"doaformerlite_150MHz_{dom}.pt"))
@@ -652,12 +674,13 @@ REFINED = {"DoAFormer + ML refine": "DoAFormer (raw)"}     # row -> the method i
 # so it still holds the (refined) MFOCUSS as its special case; its own output is "DU-MFOCUSS (raw)".
 # row -> the output it refines.
 COUNT_REFINED = {"MUSIC (classical)": "MUSIC (Hof raw)", "MFOCUSS": "MFOCUSS (Hof raw)", "IAA": "IAA (Hof raw)",
-                 "DU-MFOCUSS": "DU-MFOCUSS (raw)"}
+                 "MFOCUSS tuned": "MFOCUSS tuned (raw)", "DU-MFOCUSS": "DU-MFOCUSS (raw)"}   # tuned: 2026-12-22
 # The NAME each refined row is shown under (GUI, tables, plots), so its last stage is in its name: on the
 # bench's one-source scenes all four climb to the beamscan top, ML's estimate, on 1,199 of 1,200 (2026-11-20;
 # a seed in a side lobe climbs that lobe instead: IAA on 2 of 400 recordings). The keys stay the rows' names
 # in the results files, where older runs and before/after slides use them too.
 ROW_LABEL = {"MUSIC (classical)": "MUSIC + ML refine", "MFOCUSS": "MFOCUSS + ML refine",
+             "MFOCUSS tuned": "MFOCUSS tuned + ML refine",
              "IAA": "IAA + ML refine", "DU-MFOCUSS": "DU-MFOCUSS + prior refine",   # DU: du_deploy, since 2026-11-23
              "SubspaceNet-MUSIC": "SubspaceNet + ML refine"}                        # (+ gated refine, du_gate, before)
                                                                                      # SubspaceNet: ssn_refine, 2026-12-07
@@ -712,7 +735,7 @@ def resid(x, ang):
     S = np.linalg.lstsq(At, x, rcond=None)[0]
     return float(np.linalg.norm(x - At @ S) / (np.linalg.norm(x) + 1e-12))
 
-METHODS = ["ML (beamscan)", "ML-2D (joint)", "ML-AP (alt. proj.)", "MUSIC (classical)", "MFOCUSS", "IAA",
+METHODS = ["ML (beamscan)", "ML-2D (joint)", "ML-AP (alt. proj.)", "MUSIC (classical)", "MFOCUSS", "MFOCUSS tuned", "IAA",
            "SubspaceNet-MUSIC", "SubspaceNet-MUSIC (raw)", "DoAFormer", "DoAFormer (raw)", "DoAFormer + ML refine",
            "DoAFormer-Lite", "DU-MFOCUSS", "DU-MFOCUSS-guarded", *COUNT_REFINED.values()]
 def estimate(x, M, dom, refine_deg=REFINE_DEG):
@@ -724,12 +747,15 @@ def estimate(x, M, dom, refine_deg=REFINE_DEG):
          "SubspaceNet-MUSIC (raw)": md_(L["mus"], x, M), "DoAFormer": md_(L["dfm"], x, M),
          "DoAFormer (raw)": md_raw(L["dfm"], x, M),
          "DoAFormer-Lite": md_(L["lite"], x, M),
+         "MFOCUSS tuned (raw)": L["mft"].mfocuss(x, M),
          "DU-MFOCUSS (raw)": L["du"](x, M)}
     for row, base in COUNT_REFINED.items():
         o[row] = ml_refine_count(x, o[base], M, drop_edge=False if row in REFINE_KEEP_EDGE else None)
     o["SubspaceNet-MUSIC"] = ssn_refine(x, o["SubspaceNet-MUSIC (raw)"], o["MUSIC (Hof raw)"], M, dom)  # 2026-12-07
     du_ref = o[DU_REFINED_KEY] = o["DU-MFOCUSS"]          # the guard picks between the two REFINED rows, as before
-    o["DU-MFOCUSS-guarded"] = du_ref if resid(x, du_ref) <= resid(x, o["MFOCUSS"]) else o["MFOCUSS"]
+    # the guard falls back to DU's special case: MFOCUSS tuned since 2026-12-22 (the Hof-lambda MFOCUSS before)
+    fb = o[DU_GUARD_FALLBACK]
+    o["DU-MFOCUSS-guarded"] = du_ref if resid(x, du_ref) <= resid(x, fb) else fb
     o["DU-MFOCUSS"], o[DU_GATE_KEY] = du_deploy(x, o["DU-MFOCUSS (raw)"], du_ref, M)
     for row, base in REFINED.items():
         o[row] = ml_refine(x, o[base], refine_deg)
@@ -739,6 +765,7 @@ def estimate(x, M, dom, refine_deg=REFINE_DEG):
 ADDABLE = {"DoAFormer-Lite": lambda x, M, dom: md_(LEARNED[dom]["lite"], x, M),
            "ML-2D (joint)": lambda x, M, dom: ml2d_doa(x, M), "ML-AP (alt. proj.)": lambda x, M, dom: ml_ap_doa(x, M),
            "MFOCUSS (Hof raw)": lambda x, M, dom: HOF["mfocuss"].mfocuss(x, M),
+           "MFOCUSS tuned (raw)": lambda x, M, dom: LEARNED[dom]["mft"].mfocuss(x, M),
            "DU-MFOCUSS (raw)": lambda x, M, dom: LEARNED[dom]["du"](x, M),
            # SubspaceNet's deployed row from the scenes, as estimate() runs it (2026-12-07: per-domain last stage)
            "SubspaceNet-MUSIC": lambda x, M, dom: ssn_refine(x, md_(LEARNED[dom]["mus"], x, M), classic_music(x, M), M,
@@ -798,7 +825,12 @@ RUN_NOTE = ("150 MHz; ML/MUSIC/MFOCUSS/IAA = Hof cArray ports (true M, +/-70 con
             "count-aware refinement from its own AND MUSIC's angles, the better fit kept (ssn_refine), its own output the "
             "'(raw)' row, for the synthetic-trained net only: the DataSim-trained net reports its own angles (deck/ssn_domain_check.py, SSN_REFINE_DOMS); DoAFormer is the DoAFormer-Lite class at DoAFormer's size (sigma head + MAP readout, dropout 0), "
             "its network's own output the '(raw)' row; DoAFormer-Lite's one-source readout keeps the ML peak unless "
-            "another weight beats it on validation (paired bootstrap).")
+            "another weight beats it on validation (paired bootstrap). "
+            "Since 2026-12-22 (Task 70) MFOCUSS's one-source lambda is Hof's deployed lambda_rule (a loss-aware tree on "
+            "noiseFloorCV and topEigDominance), not the retired eigEntropy table; 'MFOCUSS tuned' picks lambda and p per "
+            "scene with a fitted estimator (meta lp_estimator: the gridded tree or the gridless net, deck/mf_lp_fit.py), "
+            "both constant over the iterations; DU-MFOCUSS's per-layer shifts act on the tuned (lambda, p) and its guard "
+            "falls back to MFOCUSS tuned.")
 
 
 def cell_scenes(scen, cname, n=N, parts=None, rho=None, snr_range=None):
@@ -883,8 +915,13 @@ def main():
         out["meta"].update(note=RUN_NOTE, count_refined=COUNT_REFINED, beam_half_width_deg=BEAM_HALF_WIDTH_DEG)
     if ADD in ("ML-2D (joint)", "ML-AP (alt. proj.)", "SubspaceNet-MUSIC"):   # their rules are in the note
         out["meta"].update(note=RUN_NOTE)
-    if ADD in ("MFOCUSS (Hof raw)", "DU-MFOCUSS (raw)"):   # MFOCUSS's lambda policy, which DU-MFOCUSS scales
+    if ADD in ("MFOCUSS (Hof raw)", "MFOCUSS tuned (raw)", "DU-MFOCUSS (raw)"):   # MFOCUSS's lambda/p policies
         out["meta"].update(note=RUN_NOTE, mfocuss_pair_lambda=PAIR_LAMBDA)
+    if not only or ADD in ("MFOCUSS (Hof raw)", "MFOCUSS tuned (raw)", "DU-MFOCUSS (raw)"):
+        out["meta"].update(mfocuss_lambda_model=HOF["mfocuss"].lambda_model,
+                           lp_estimator={"kind": LP_ESTIMATOR, "files": {d: {"path": L["mft"].lp_estimator.path,
+                                                                             "sha": L["mft"].lp_estimator.sha}
+                                                                         for d, L in LEARNED.items()}})
     traces = {}
 
     for scen, (M, *_) in SCEN.items():                # the rest of the spec is read by cell_scenes()
@@ -901,8 +938,8 @@ def main():
                                                 drop_edge=False if k in REFINE_KEEP_EDGE else None) if k in COUNT_REFINED
                            else ADDABLE[k](x, M, dom) for k in only if k != "DU-MFOCUSS-guarded"}
                     if "DU-MFOCUSS-guarded" in only:              # as estimate() picks it, from the refined rows
-                        est["DU-MFOCUSS-guarded"] = (est["DU-MFOCUSS"] if resid(x, est["DU-MFOCUSS"]) <= resid(x, est["MFOCUSS"])
-                                                     else est["MFOCUSS"])
+                        est["DU-MFOCUSS-guarded"] = (est["DU-MFOCUSS"] if resid(x, est["DU-MFOCUSS"])
+                                                     <= resid(x, est[DU_GUARD_FALLBACK]) else est[DU_GUARD_FALLBACK])
                     if "DU-MFOCUSS" in est:                       # as estimate() deploys it: gated, after the guard
                         est["DU-MFOCUSS"] = du_deploy(x, raw("DU-MFOCUSS (raw)"), est["DU-MFOCUSS"], M)[0]
                     if np.max(np.abs(stored[npz(f"{scen}|{cname}|__snr")][i] - snr_db)) > 0:

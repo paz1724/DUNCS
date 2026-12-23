@@ -99,7 +99,7 @@ ARR_DB = 10 * np.log10(N_EL)                   # array SNR minus per-element SNR
 GRID = I.GRID_STEP
 N_GRID = int(round(2 * CONE / GRID)) + 1       # one-source search points within the cone
 N_PAIRS2D = N_GRID * (N_GRID - 1) // 2
-TKEY = {ML_BS: "ml", ML_2D: "ml2d", MUSIC_ROW: "music", BASE: "mfocuss", IAA: "iaa", DU: "du", SSN: "ssn",
+TKEY = {ML_BS: "ml", ML_2D: "ml2d", MUSIC_ROW: "music", BASE: "mfocuss", "MFOCUSS tuned": "mft", IAA: "iaa", DU: "du", SSN: "ssn",
         DFM: "dfm", LITE: "lite"}
 ms = lambda m, k="pair": 1e3 * TIMING[TKEY[m]][k]          # explorer parity run: seconds per scene -> ms
 W_SSN = I.COST["params"][SSN]
@@ -328,7 +328,7 @@ LABEL_AT = {ML_BS: (8, 0, "left"), MUSIC_ROW: (0, 11, "center"), LITE: (-9, 0, "
 
 
 def fig_cost():
-    """Accuracy against cost: pair GOSPA vs time per scene (all nine rows) and vs learned memory (the four learned)."""
+    """Accuracy against cost: pair GOSPA vs time per scene (all deployed rows) and vs learned memory (the four learned)."""
     rows = [m for m in C.DEPLOYED]
     tx = {m: ms(m) for m in rows}
     gy = {m: pair(m) for m in rows}
@@ -351,7 +351,7 @@ def fig_cost():
         a1.yaxis.set_major_formatter(matplotlib.ticker.FormatStrFormatter("%g"))
         a1.yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
         a1.set_xlabel("time per two-source scene [ms], one at a time"); a1.set_ylabel("two-source GOSPA [deg], mean of 12 cells")
-        a1.set_title("Accuracy vs run time (all nine)", fontsize=10.5)
+        a1.set_title(f"Accuracy vs run time (all {len(rows)})", fontsize=10.5)
         a1.grid(alpha=0.3, which="both"); a1.legend(handles=[fl], fontsize=8, frameon=False, loc="upper right")
         for m in (DU, SSN, LITE, DFM):
             C.mk(a2, [kb(WEIGHTS[m])], [gy[m]], m, ls="none")
@@ -588,7 +588,8 @@ def a_cost(cost_png, front):
     A.bullets(sl, 0.6, 6.0, 12.2, 1.3, [
         f"Pareto front (time vs error): {', '.join(NAME(m) for m in front)}.",
         f"Lite: {ms(LITE):.1f} ms per scene, {kb(I.N_LEARNED):.0f} kB. DoAFormer: {ms(DFM):.1f} ms, "
-        f"{kb(I.DF_PARAMS) / 1e3:.2f} MB."], size=14)
+        f"{kb(I.DF_PARAMS) / 1e3:.2f} MB.",
+        "Times: one scene at a time in the Explorer's runner on this laptop; not the one-CPU-thread times."], size=14)
     A.notes(sl, "Times: deck/explorer/parity.py, one scene at a time on this laptop (timing.json), the deployed "
                 "setting. Weights: net_cost.json and du_params.json. Script: the choice sits on both fronts.")
 
@@ -657,7 +658,7 @@ def a_why():
         ("Where it trails:", "nowhere." if not cells else f"{len(cells)} cells:")] + cells + [
         ("Held-out seeds:", f"beats {hb}, ties {ht}, trails {htr}."),
         ("Versus DU-MFOCUSS:", f"beats {bu[0]}, ties {bu[1]}, trails {bu[2]}."),
-        ("Cost:", f"{I.DF_PARAMS / I.N_LEARNED:.0f}× fewer weights; similar run time."),
+        ("Cost:", f"{I.DF_PARAMS / I.N_LEARNED:.0f}× fewer weights; similar run time (one scene at a time in the Explorer's runner)."),
         ("Decision:", "memory matters for the implementation. The accuracy given up is small and local.")], size=14)
     A.notes(sl, "Script: be honest that DoAFormer ranks first. Then give the cost argument. Source: build_impl_deck "
                 "H2H and top3_holdout.json. Cells listed are the bench's paired-bootstrap 'trails' cells.")

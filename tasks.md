@@ -1360,6 +1360,56 @@ Status: Done (open items below)
 - `[x]` Committed only this task's hunks; the peer's hunks stay uncommitted (blocks.json exported for the commit)
 - `[ ]` Open: re-time all algorithms on a quiet machine (with the five pilots)
 
+## Task 70: MFOCUSS's λ and p per scene; DU-MFOCUSS on top; a nightly regression check
+Date: 2026-12-22
+Request: "take the lambda of hof and not the retired / implement both estimators with a parameter that switch
+control betweens them / implement du after / update all the presentation and guis / invoke the verifications";
+then a regression check with a golden stored on approval, a brief nightly run, and designed changes shown.
+Status: Done; golden stored and nightly task installed on the user's approval (2026-12-22)
+- `[x]` One source: MFOCUSS's λ is Hof's deployed lambda_rule (src/methods_pack/hof_lambda_rule.json, a byte copy);
+  the retired table stays as lambda_model="threshold"; Explorer parameter "Lambda model"
+- `[x]` Sweep (deck/mf_lp_sweep.py, 13 λ × 8 p) and two estimators (deck/mf_lp_fit.py → src/methods_pack/lp_estimator.py):
+  tree (gridded, Hof's rule learner) and net (gridless); switch eval_150.LP_ESTIMATOR, "net" (mean validation
+  5.02° vs tree 5.16°); new rows "MFOCUSS tuned" and "MFOCUSS tuned (raw)"; Explorer algorithm mft
+- `[x]` DU-MFOCUSS anchored on MFOCUSS tuned (zero coefficients = tuned exactly), retrained both regimes, both domains;
+  a re-anchored one-source start tried (0.955 vs 0.953), not adopted (du_single_lever.json)
+- `[x]` Regression harness regress/ (regress.py run / golden --approve / intend; install_nightly.ps1); dry run NO_GOLDEN
+- `[x]` MATLAB reference check: MATCH on 150 of 150 scenes (mf_lp_refcheck.json)
+- `[x]` gui-check round 11: J11 PASS (168 of 168); rows S1 (load error text), S3 (sparsity sentence) fixed;
+  J11b PASS (14 of 14); debug.py keys block figures on the loaded figure code (a stale server poisoned the cache)
+- `[x]` Explorer selftest: 16 algorithms, LP_ESTIMATOR alias; deck_data.py passes EXPLORER_PORT to the selftest
+  (it had tested the user's :8790 server); explorer_check.json: selftest 9/9, parity PASS, reference MATCH
+- `[x]` Verifier: 10 of 10 claims CONFIRMED; one DU-vs-tuned tally (12/3/0) reads 11/4/0 under other bootstrap seeds
+- `[x]` Every deck rebuilt; long deck slides 87–88; algo deck section 7 (MFOCUSS tuned); progress batch 2026-12-22
+- `[x]` Golden stored on the user's approval: 20 rows × 15 cells × 8 scenes, commit 3daaad12 + uncommitted Task 70;
+  a second run PASS; nightly task "DUNCS nightly regression" installed (02:30, wakes the PC, runs only while logged on)
+- `[x]` Verifier: golden metrics recompute exactly (1200 of 1200); estimates equal the production traces on 14 rows,
+  DoAFormer rows within 2e-5°, SubspaceNet rows one 0.0625° grid step on 6 scenes (float order: device/threads)
+- `[x]` regress.py compare(): a NaN estimate now counts as a change (np.allclose, equal_nan)
+- `[ ]` Open: the user's :8790 Explorer still runs the code from before this task (restart it to see MFOCUSS tuned)
+
+## Task 71: Excel-driven regression, output in Hof's RegressionExcel format
+Date: 2026-12-23
+Request: "implement the Excel-driven regression / And also the output format of the regression excels as produced by
+excel_core_wrapper"
+Status: Done
+- `[x]` Control Excel regress/Excel_Params_DUNCS_Regression.xlsx in Hof's control layout (Sheet1: Test_enable |
+  testGroupName | testRowName | scenario | column | nScenes | algorithms | errLower/UpperTh_Percent | estTol_deg | notes;
+  sheet Algorithms); 15 tests, 20 algorithms; `--control` reads another one
+- `[x]` Fields per algorithm judged by Hof's cHHTest rule (Pass / Improved / Fail, thresholds ±0.01 %):
+  Rms_GOSPA_deg, NMAP_Percent, MD_Percent, Rms_DfErr_Detected_deg, Changed_Scenes; verdicts unchanged
+- `[x]` Output data/regress/RegressionExcels/RegressionExcel__Base__<time>.xlsx in Hof's layout (per-test sheets:
+  Results · ErrorPercent · Pass/Fail; Summary), plus a Change column and the Summary's Verdict block
+- `[x]` The 12-22 golden kept (not re-stored); runs PASS on 15 of 15; nightly 02:30 run of 12-23 PASS; scheduler test PASS
+- `[x]` Fault injection: NaN, 0.01° move, lost/unlisted row, changed scenes, changed scorer → UNEXPECTED; registered →
+  INTENDED; fewer scenes → PASS; more than the golden → NO_BASELINE; a NaN estimate no longer crashes the scorer
+- `[x]` Verifier: claims 1–6 CONFIRMED; Hof's own writer (cHHTest/cExcelWriter via MATLAB) on the same data gives the
+  same cells, formats and styles; left as is: Hof's off-by-one ranges (an empty extra column/row), its invisible colour
+  scale on the Pass/Fail text, widths. Fixed after it: a misspelt test algorithm now raises; tests without a baseline
+  are named in the verdict text; Improved font 9C6500 (Excel's Neutral); history.csv quoting
+- `[ ]` Note: on this PC Excel.Application is registered to WPS (et.exe), so Hof's MATLAB writer drives WPS, where its
+  FormatColor/FormatConditions calls fail on doubles (int32 needed; Hof not edited)
+
 ## In Progress
 
 

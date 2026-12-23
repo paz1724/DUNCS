@@ -99,15 +99,21 @@ if __name__ == "__main__":
         "data/weights/doaformer_150MHz_real.pt") else None
     tt = lambda x: torch.tensor(x, dtype=torch.complex128, device=device)[None]
     one = lambda d: float(d[0]) if len(d) else np.nan            # a Hof readout may find no peak
+    # MFOCUSS tuned (Task 70): the per-scene (lambda, p) estimator fitted on the synthetic domain, as the
+    # synth-trained networks here
+    MFT = HofDOA(np.asarray(SM.steering_vec(np.deg2rad(HOF_AZ))), HOF_AZ, FRONT_CONE_DEG,
+                 lp_estimator=E.lp_load(E.LP_ESTIMATOR, "synth"))
     METH = {
         "ML (beamscan)":     lambda x: one(HOF.ml(x, 1)),
         # MUSIC, MFOCUSS and IAA end in the bench's count-aware ML refinement, as their bench rows do;
         # Hof's own output is the "(Hof raw)" row (eval_150.COUNT_REFINED)
         "MUSIC (classical)": lambda x: one(E.ml_refine_count(x, HOF.music(x, 1), 1)),
         "MFOCUSS":           lambda x: one(E.ml_refine_count(x, HOF.mfocuss(x, 1), 1)),
+        "MFOCUSS tuned":     lambda x: one(E.ml_refine_count(x, MFT.mfocuss(x, 1), 1)),
         "IAA":               lambda x: one(E.ml_refine_count(x, HOF.iaa(x, 1), 1)),
         "MUSIC (Hof raw)":   lambda x: one(HOF.music(x, 1)),
         "MFOCUSS (Hof raw)": lambda x: one(HOF.mfocuss(x, 1)),
+        "MFOCUSS tuned (raw)": lambda x: one(MFT.mfocuss(x, 1)),
         "IAA (Hof raw)":     lambda x: one(HOF.iaa(x, 1)),
         "SubspaceNet-MUSIC": lambda x: float(np.rad2deg(mus(tt(x), 1)[0].cpu().numpy().ravel()[0])),
         "DoAFormer (synth-tr)": lambda x: float(np.rad2deg(dfm(tt(x), 1)[0].cpu().numpy().ravel()[0])),

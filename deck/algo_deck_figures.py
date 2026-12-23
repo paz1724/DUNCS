@@ -28,7 +28,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 import deck.eval_150 as E
-from src.methods_pack.hof_doa import bf_spectrum, eig_entropy, EPS as H_EPS
+from src.methods_pack.hof_doa import bf_spectrum, eig_features, predict_lambda_rule, EPS as H_EPS
+from deck.doa_scenes import gospa_sets
 
 plt.rcParams.update({"text.usetex": True, "text.latex.preamble": r"\usepackage{amsmath,amssymb,bm}",
                      "font.size": 11, "axes.titlesize": 11, "legend.fontsize": 9, "axes.grid": True,
@@ -52,8 +53,10 @@ VALS = {}                                          # figure name -> legend value
 LEG_ABOVE = dict(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2, frameon=False)
 END_LABEL_PAD = 1.25                               # a line-end label sits this factor above/below its line (log)
 END_LABEL_X = 0.98                                 # ... and this far along the layer axis
-DU_ONE_LAM0 = 0.01                                 # du_2 draws one source's schedule at this lambda^0: the
-                                                  # Lambda stage's usual pick (train_du_hof.WARM_ANCHOR)
+RULE_BG_N = 300                                    # mf_2: the first single-source bench scenes drawn behind the rule
+RULE_PAD = 1.15                                    # ... its x-axis runs this factor past the largest threshold / scene
+RULE_NARROW = 0.2                                  # ... a region narrower than this share of the x-axis: label upright
+LP_SWEEP = r"c:/GitHub/DUNCS/data/simulations/results/mf_lp_sweep_{dom}.npz"   # mft_2: the estimators' (lambda, p) grid
 LOG_HEADROOM = 3.0                                 # y spans whole decades at least this factor past the values
 
 
@@ -65,6 +68,11 @@ def tex_sci(v):
     """v in TeX scientific notation at 1 significant digit: 3\times10^{-4}."""
     m, e = f"{v:.0e}".split("e")
     return rf"{m}\times10^{{{int(e)}}}"
+
+
+def unit_max(v):
+    """A value inside (0, 1), shown so that it never rounds to 1: 0.798, or 1 - 4e-04 near 1."""
+    return f"{v:.3g}" if float(f"{v:.3g}") < 1 else f"1 - {1 - v:.1e}"
 
 
 def save(fig, name, vals):
@@ -487,7 +495,7 @@ def mf_after(hof, x, lam, p, k):
     return 10 * np.log10(pw), cnt
 
 
-def mf_layers_fig(hof, x, gt, lam, p, name, ref=None):
+def mf_layers_fig(hof, x, gt, lam, p, name, ref=None, ref_label=r"MFOCUSS, last layer"):
     raw = hof.mfocuss(x, 2, lam, p); final = hof.last_spectrum; K = hof.last_count
     fig, ax = plt.subplots(figsize=(FIG_W, FIG_H)); cone(ax)
     ks = [k for k in (1, 3, 10) if k < K] + [K]
@@ -498,10 +506,11 @@ def mf_layers_fig(hof, x, gt, lam, p, name, ref=None):
         ax.plot(hof.az, np.maximum(sp - sp.max(), -60), color=PAL[j], lw=1.5, marker=MK[j], markevery=120, ms=6,
                 label=rf"after layer {k}" + (" (stop)" if k == K else ""))
     if ref is not None:
-        ax.plot(hof.az, np.maximum(ref - ref.max(), -60), color=INK, lw=1.0, ls=":", label=r"MFOCUSS, last layer")
+        ax.plot(hof.az, np.maximum(ref - ref.max(), -60), color=INK, lw=1.0, ls=":", label=ref_label)
     truth_lines(ax, gt); ax.set_xlim(gt.min() - 35, gt.max() + 35); ax.set_ylim(-62, 3)
     ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel(r"$\frac1T\sum_t|B_{gt}|^2$ [dB, max $=0$]"); ax.legend(loc="lower left")
-    save(fig, name, {"layers run": str(K), r"\lambda_k": f"{lam[0]:.2g}" + (" (const.)" if np.allclose(lam, lam[0]) else f" .. {lam[K - 1]:.2g}")})
+    save(fig, name, {"layers run": str(K), r"\lambda_k": f"{lam[0]:.2g}" + (" (const.)" if np.allclose(lam, lam[0]) else f" .. {lam[K - 1]:.2g}"),
+                     r"p_k": f"{p[0]:.2g}" + (" (const.)" if np.allclose(p, p[0]) else f" .. {p[K - 1]:.2g}")})
     return raw, final
 
 
@@ -515,20 +524,17 @@ def figs_mfocuss(S, P):
     ax.set_xlabel(r"$\theta_g$ [deg]"); ax.set_ylabel(r"$\gamma^{(0)}_g$"); ax.legend(loc="upper left")
     save(fig, "mf_1", {"G": "1701", "SNR": f"{snr:.1f} dB"})
     gs, xs, snrs = S
-    Hs = eig_entropy(xs); lam_s = H.lambda_opt(xs)
+    lam_s = H.lambda_opt(xs)
     lam, p = H.mfocuss_schedules(x, 2)
     fig, axs = plt.subplots(1, 2, figsize=(FIG_W, FIG_H))
-    axs[0].semilogx(H.lambda_buckets, H.lambda_bucket_medians, "o-", color=PAL[0], ms=7, label=r"bucket median entropy")
-    axs[0].axhline(Hs, color=PAL[1], ls="--", lw=1.3, label=rf"scene $H={Hs:.2f}$")
-    axs[0].plot([lam_s], [H.lambda_bucket_medians[list(H.lambda_buckets).index(lam_s)]], "s", ms=11, color=PAL[2],
-                label=rf"$\lambda_0={lam_s:g}$")
-    axs[0].set_xlabel(r"bucket $\lambda$"); axs[0].set_ylabel(r"eigen-entropy $H$"); axs[0].set_title(r"one source: Lambda stage")
-    axs[0].legend(loc="best", fontsize=8)
+    rv = rule_panel(axs[0], H, xs)
+    assert np.isclose(rv["lam"], lam_s), "the rule panel's lambda differs from HofDOA.lambda_opt"
     axs[1].semilogy(np.arange(1, len(lam) + 1), lam, "-o", color=PAL[0], ms=4, markevery=5, label=r"$\lambda_k$")
     axs[1].semilogy(np.arange(1, len(p) + 1), p, "-s", color=PAL[1], ms=4, markevery=5, label=r"$p_k$")
     axs[1].set_xlabel(r"layer $k$"); axs[1].set_title(r"pair: fixed $\lambda_0=3\cdot10^{-4}$"); axs[1].legend()
-    save(fig, "mf_2", {"H (one source)": f"{Hs:.2f}", r"\lambda_0 (one source)": f"{lam_s:g}",
-                       r"\lambda_0 (pair)": f"{lam[0]:g}", r"p_k": f"{p[0]:g}"})
+    save(fig, "mf_2", {r"c_\nu (one source)": f"{rv['x']:.2f}", r"\delta_1 (one source)": f"{rv['y']:.2f}",
+                       r"\lambda_0 (one source)": f"{lam_s:g}", r"\lambda_0 (pair)": f"{lam[0]:g}", r"p_k": f"{p[0]:g}",
+                       "leaf shares": rv["shares"]})
     raw, final = mf_layers_fig(H, x, gt, lam, p, "mf_3")
     valid = np.abs(H.az) <= H.cone_deg
     pk, doa = H._peaks(final[valid], valid, 2, H.min_dist)
@@ -541,6 +547,143 @@ def figs_mfocuss(S, P):
     save(fig, "mf_4", {"raw": ", ".join(tex_deg(t) for t in raw)})
     refine_fig(x, gt, raw, 2, "mf_5", r"MFOCUSS")
     return raw, final
+
+
+def rule_regions(rule, k, box, out):
+    """The leaves of Hof's lambda_rule as boxes [x0, x1, y0, y1] in its two features' plane (x: features[0])."""
+    if rule["feature"][k] < 0:
+        out.append((box, rule["lambda"][k]))
+        return out
+    t, f = rule["threshold"][k], rule["feature"][k]
+    lo, hi = (box[:1] + [t] + box[2:], [t] + box[1:]) if f == 0 else (box[:3] + [t], box[:2] + [t] + box[3:])
+    rule_regions(rule, rule["left"][k], lo, out)       # x <= threshold goes left
+    return rule_regions(rule, rule["right"][k], hi, out)
+
+
+def rule_panel(ax, H, xs):
+    """mf_2, left: Hof's lambda_rule over its two features, the bench's first RULE_BG_N single-source scenes, and the
+    example scene. Returns the scene's features, its lambda and each leaf's share of the background scenes."""
+    R = H.lambda_rule
+    fx, fy = R["features"]
+    bg = [eig_features(s[1]) for _, s in zip(range(RULE_BG_N), E.cell_scenes("single", COL))]
+    bx, by = np.array([f[fx] for f in bg]), np.array([f[fy] for f in bg])
+    fs = eig_features(xs)
+    ts = [t for t, f in zip(R["threshold"], R["feature"]) if f == 0]
+    xmax = RULE_PAD * max(np.percentile(bx, 99), fs[fx], *ts)
+    ymin = 1.0 / xs.shape[0]                            # the dominance's floor: N equal eigenvalues
+    regs = rule_regions(R, 0, [0.0, xmax, ymin, 1.0], [])
+    lams = sorted({l for _, l in regs})
+    for (x0, x1, y0, y1), l in regs:
+        j = lams.index(l)
+        ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, facecolor=PAL[j], alpha=0.14, edgecolor=MUTED, lw=0.8))
+        narrow = (x1 - x0) < RULE_NARROW * xmax              # a strip too narrow for the label: write it upright
+        ax.text((x0 + x1) / 2, (y0 + y1) / 2, rf"$\lambda_0={l:g}$", ha="center", va="center", color=INK, fontsize=9,
+                rotation=90 if narrow else 0)
+    lam_bg = np.array([predict_lambda_rule(R, f) for f in bg])
+    shares = ", ".join(f"{l:g}: {100 * np.mean(lam_bg == l):.0f} %" for l in lams[::-1])
+    ax.plot(bx, by, ".", ms=3, color=MUTED, label=rf"single scenes (first {RULE_BG_N})")
+    lam = H.lambda_opt(xs)
+    ax.plot([fs[fx]], [fs[fy]], "*", ms=15, color=PAL[1], mec=INK, label=rf"this scene: $\lambda_0={lam:g}$")
+    ax.set_xlim(0, xmax); ax.set_ylim(ymin, 1.0)
+    ax.set_xlabel(r"noise-floor CV $c_\nu$"); ax.set_ylabel(r"dominance $\delta_1$")
+    ax.set_title(r"one source: Hof's trained $\lambda$ rule"); ax.legend(loc="lower right", fontsize=8)
+    return dict(x=fs[fx], y=fs[fy], lam=lam, shares=shares)
+
+
+# ---------------------------------------------------------------- 6b. MFOCUSS tuned + ML refine (Task 70)
+def lp_grid(dom):
+    d = np.load(LP_SWEEP.format(dom=dom))
+    return np.asarray(d["lam_grid"], float), np.asarray(d["p_grid"], float)
+
+
+def logit(v):
+    return np.log(v / (1 - v))
+
+
+def figs_mft(S, P):
+    gt, x, snr = P
+    Ht = E.LEARNED[DOM]["mft"]                          # the deployed estimator (eval_150.LP_ESTIMATOR)
+    kinds = {Ht.lp_estimator.kind: Ht}
+    for k in E.LP_KINDS:
+        if k not in kinds:
+            kinds[k] = E.mfocuss_tuned(DOM, k)
+    # mft_1: the scene's features
+    f = Ht.scene_features(x)
+    R = x @ x.conj().T / x.shape[1]
+    R = R / np.max(np.abs(R))
+    ev = np.sort(np.abs(np.linalg.eigvalsh(R)))[::-1]
+    q = ev / ev.sum()
+    assert np.isclose(q[0], f["topEigDominance"]) and np.isclose(np.std(ev[1:], ddof=1) / np.mean(ev[1:]), f["noiseFloorCV"])
+    beam = np.sum(np.abs(Ht.Af.conj().T @ x) ** 2, axis=1) / x.shape[1]
+    assert np.isclose(beam.max() / beam.mean(), f["peakBeamRatio"])
+    fig, axs = plt.subplots(1, 2, figsize=(FIG_W, FIG_H))
+    i = np.arange(1, len(q) + 1)
+    axs[0].bar(i, q, color=PAL[0], width=0.6)
+    m_t = q[1:].mean()                                  # c_nu = std / mean of these (the title)
+    axs[0].axhline(m_t, xmin=0.25, color=PAL[1], ls="--", lw=1.3, label=r"mean of $i\ge2$")
+    axs[0].set_yscale("log"); axs[0].set_xticks(i)
+    axs[0].set_xlabel(r"eigenvalue $i$"); axs[0].set_ylabel(r"$\nu_i/\sum_j\nu_j$ (log)")
+    axs[0].set_title(rf"$\delta_1={f['topEigDominance']:.2f}$, $c_\nu={f['noiseFloorCV']:.2f}$"); axs[0].legend(loc="upper right", fontsize=8)
+    cone(axs[1]); axs[1].plot(Ht.az, beam / beam.mean(), color=PAL[0], lw=1.6, label=r"beam power / mean")
+    axs[1].axhline(1.0, color=MUTED, ls=":", lw=1.2, label=r"mean $=1$")
+    axs[1].plot([Ht.az[np.argmax(beam)]], [beam.max() / beam.mean()], "o", ms=8, color=PAL[1],
+                label=rf"$\beta_{{\mathrm{{pk}}}}={f['peakBeamRatio']:.2f}$")
+    truth_lines(axs[1], gt); axs[1].set_xlim(-85, 85)
+    axs[1].set_xlabel(r"$\theta_g$ [deg]"); axs[1].set_ylabel(r"beam power / mean"); axs[1].legend(loc="upper right", fontsize=8)
+    save(fig, "mft_1", {r"\delta_1": f"{f['topEigDominance']:.2f}", r"c_\nu": f"{f['noiseFloorCV']:.2f}",
+                        r"\beta_{\mathrm{pk}}": f"{f['peakBeamRatio']:.2f}", "eigRatio [dB]": f"{f['eigRatio_dB']:.1f}",
+                        "logCond": f"{f['logCond']:.1f}", "eigEntropy": f"{f['eigEntropy']:.2f}",
+                        "secondEigRatio [dB]": f"{f['secondEigRatio_dB']:.1f}", "SNR": f"{snr:.1f} dB"})
+    # mft_2: this scene's GOSPA over the estimators' grid, and what each estimator picks
+    lg, pg = lp_grid(DOM)
+    K = Ht.max_iters
+    G = np.array([[gospa_sets(Ht.mfocuss(x, 2, np.full(K, l), np.full(K, pp)), gt) for pp in pg] for l in lg])
+    ix = lambda l: np.interp(np.log10(l), np.log10(lg), np.arange(len(lg)))      # grid index (log lambda, logit p)
+    iy = lambda pp: np.interp(logit(pp), logit(pg), np.arange(len(pg)))
+    fig, ax = plt.subplots(figsize=(FIG_W, FIG_H))
+    im = ax.imshow(G.T, origin="lower", cmap="Blues", vmin=0, vmax=max(G.max(), 1e-9), aspect="auto")
+    fig.colorbar(im, ax=ax, label=r"GOSPA [deg]")
+    ax.set_xticks(range(len(lg))); ax.set_xticklabels([f"{l:g}" for l in lg], rotation=45, fontsize=8)
+    ax.set_yticks(range(len(pg))); ax.set_yticklabels([f"{pp:g}" for pp in pg], fontsize=8)
+    io_, jo = np.unravel_index(np.argmin(G), G.shape)
+    ax.plot(io_, jo, "o", ms=13, mfc="none", mec=PAL[3], mew=2.2, label=rf"best on the grid: {G[io_, jo]:.2f}")
+    mf = E.HOF["mfocuss"]; lm, pm = mf.mfocuss_schedules(x, 2)
+    gm = gospa_sets(mf.mfocuss(x, 2), gt)
+    ax.plot(ix(lm[0]), iy(pm[0]), "X", ms=11, color=PAL[2], mec=INK, label=rf"MFOCUSS's fixed pair: {gm:.2f}")
+    picks = {}
+    for j, (k, Hk) in enumerate(kinds.items()):
+        lk, pk = Hk.mfocuss_schedules(x, 2)
+        gk = gospa_sets(Hk.mfocuss(x, 2), gt)
+        picks[k] = (lk[0], pk[0], gk)
+        dep = r" (deployed)" if Hk is Ht else ""
+        ax.plot(ix(lk[0]), iy(pk[0]), "s" if k == "tree" else "D", ms=10, color=PAL[1] if k == "tree" else PAL[4],
+                mec=INK, label=rf"{k}{dep}: {gk:.2f}")
+    ax.set_xlabel(r"$\lambda$ (log steps)"); ax.set_ylabel(r"$p$ (logit steps)")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.3), ncol=2, fontsize=8, title=r"GOSPA [deg] at",
+              title_fontsize=8, frameon=False)
+    l1, p1 = Ht.mfocuss_schedules(S[1], 1)
+    save(fig, "mft_2", {**{rf"(\hat\lambda,\hat p)\ {k}": f"{v[0]:.2g}, {v[1]:.2g}" for k, v in picks.items()},
+                        **{f"GOSPA {k}": f"{v[2]:.2f}" for k, v in picks.items()},
+                        "GOSPA grid best": f"{G[io_, jo]:.2f}", "GOSPA MFOCUSS": f"{gm:.2f}",
+                        r"(\hat\lambda,\hat p)\ one source": f"{l1[0]:.2g}, {p1[0]:.2g}",
+                        "deployed": Ht.lp_estimator.kind})
+    # mft_3..5: MFOCUSS's layers at the deployed pick, its peaks, the refinement
+    lam, p = Ht.mfocuss_schedules(x, 2)
+    mf_final, mf_spec = mf.mfocuss(x, 2), mf.last_spectrum
+    raw, final = mf_layers_fig(Ht, x, gt, lam, p, "mft_3", ref=mf_spec)
+    valid = np.abs(Ht.az) <= Ht.cone_deg
+    pk, doa = Ht._peaks(final[valid], valid, 2, Ht.min_dist)
+    fig, ax = plt.subplots(figsize=(FIG_W, FIG_H)); cone(ax)
+    ax.plot(Ht.az, np.maximum(final, -160), color=PAL[0], lw=1.6, label=r"last-layer power")
+    ax.axhline(Ht.mf_power_th_db, color=PAL[2], ls="-.", lw=1.4, label=r"$-120$ dB floor")
+    ax.plot(doa, pk, "o", ms=9, color=PAL[1], label=r"peaks $\to$ MFOCUSS tuned output")
+    ax.plot(mf_final, mf_spec[np.searchsorted(mf.az, mf_final)], "s", ms=9, mfc="white", mec=PAL[2], mew=1.8,
+            label=r"MFOCUSS output, for comparison")
+    truth_lines(ax, gt); ax.set_xlim(gt.min() - 35, gt.max() + 35)
+    ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel(r"[dB]"); ax.legend(loc="lower left")
+    save(fig, "mft_4", {"raw": ", ".join(tex_deg(t) for t in raw), "MFOCUSS": ", ".join(tex_deg(t) for t in mf_final)})
+    refine_fig(x, gt, raw, 2, "mft_5", r"MFOCUSS tuned")
+    return raw
 
 
 # ---------------------------------------------------------------- 6. IAA + ML refine
@@ -594,7 +737,7 @@ def figs_iaa(P):
 
 
 # ---------------------------------------------------------------- 10. DU-MFOCUSS + prior refine
-def figs_du(P):
+def figs_du(S, P):
     gt, x, snr = P
     du = E.LEARNED[DOM]["du"]
     H = du.hof
@@ -618,16 +761,16 @@ def figs_du(P):
     dec = lambda v: np.round(np.log10(v), 9)       # 3e-4 / 3 must land on 1e-4, not just under it
     axs[1].set_ylim(10.0 ** np.floor(dec(allv.min() / LOG_HEADROOM)), 10.0 ** np.ceil(dec(allv.max() * LOG_HEADROOM)))
     axs[1].set_xlabel(r"layer $k$"); axs[1].set_ylabel(r"$\lambda^0_k,\ p^0_k$ (log)")
-    axs[1].set_title(r"MFOCUSS's own schedule (pair)")
+    axs[1].set_title(r"MFOCUSS tuned's $(\hat\lambda,\hat p)$ (pair)")
     save(fig, "du_1", {r"\lambda^0": f"{lam0[0]:g}", r"p^0": f"{p0[0]:g}", "SNR": f"{snr:.1f} dB"})
     # DU's schedule: MFOCUSS's own (lambda, p) shifted in log-odds, so both stay inside (0, 1) (bound dotted at 1)
     fig, axs = plt.subplots(1, 2, figsize=(FIG_W, FIG_H), sharex=True)
-    base = {2: (lam0, p0), 1: H.schedules(DU_ONE_LAM0)}            # one source: the Lambda stage's usual pick
+    base = {2: (lam0, p0), 1: H.mfocuss_schedules(S[1], 1)}        # one source: the anchor on the deck's single scene
     out = {}
     for j, M in enumerate((2, 1)):
         d_lam, d_p = du.shifts(M)
         out[M] = (du.bounded(base[M][0], d_lam), du.bounded(base[M][1], d_p))
-        lab = "pair" if M == 2 else rf"one source ($\lambda^0={DU_ONE_LAM0:g}$)"
+        lab = "pair" if M == 2 else rf"one source ($\lambda^0={base[1][0][0]:.2g}$)"
         k = np.arange(1, len(d_lam) + 1)
         for a, v, v0 in ((axs[0], out[M][0], base[M][0]), (axs[1], out[M][1], base[M][1])):
             a.semilogy(k, v, "-" + MK[j], ms=5, markevery=5, color=PAL[j], label=lab)
@@ -637,12 +780,13 @@ def figs_du(P):
         a.set_xlabel(r"layer $k$"); a.axhline(1, color=INK, lw=1.0, ls=":"); a.legend(loc="lower left")
         a.text(0.98, 0.97, r"bound 1", transform=a.transAxes, ha="right", va="top", color=INK)
     lam2, p2 = out[2]
-    save(fig, "du_2", {r"\lambda_k\ (pair)": f"{lam2.min():.2g} .. {lam2.max():.3g}",
-                       r"p_k\ (pair)": f"{p2.min():.2g} .. {p2.max():.3g}", r"\Delta_{\max}": f"{du.s_max:g}",
+    save(fig, "du_2", {r"\lambda_k\ (pair)": f"{lam2.min():.2g} .. {unit_max(lam2.max())}",
+                       r"p_k\ (pair)": f"{p2.min():.2g} .. {unit_max(p2.max())}", r"\Delta_{\max}": f"{du.s_max:g}",
                        "basis": f"{du.n_basis} cosines, K = {du.K}"})
     lam, p = du.schedules(x, 2)
-    mf_final = E.HOF["mfocuss"].mfocuss(x, 2); mf_spec = E.HOF["mfocuss"].last_spectrum
-    raw, final = mf_layers_fig(H, x, gt, lam, p, "du_3", ref=mf_spec)
+    mft = E.LEARNED[DOM]["mft"]                                    # DU's special case: MFOCUSS tuned
+    mf_final = mft.mfocuss(x, 2); mf_spec = mft.last_spectrum
+    raw, final = mf_layers_fig(H, x, gt, lam, p, "du_3", ref=mf_spec, ref_label=r"MFOCUSS tuned, last layer")
     assert np.allclose(np.sort(raw), np.sort(du(x, 2)))
     valid = np.abs(H.az) <= H.cone_deg
     pk, doa = H._peaks(final[valid], valid, 2, H.min_dist)
@@ -650,10 +794,10 @@ def figs_du(P):
     ax.plot(H.az, np.maximum(final, -160), color=PAL[0], lw=1.6, label=r"DU last-layer power")
     ax.plot(doa, pk, "o", ms=9, color=PAL[1], label=r"peaks $\to$ DU output (raw)")
     ax.plot(mf_final, mf_spec[np.searchsorted(H.az, mf_final)], "s", ms=9, mfc="white", mec=PAL[2], mew=1.8,
-            label=r"MFOCUSS output, for comparison")
+            label=r"MFOCUSS tuned output, for comparison")
     truth_lines(ax, gt); ax.set_xlim(gt.min() - 35, gt.max() + 35)
     ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel(r"[dB]"); ax.legend(loc="lower left")
-    save(fig, "du_4", {"raw (DU)": ", ".join(tex_deg(t) for t in raw), "MFOCUSS": ", ".join(tex_deg(t) for t in mf_final)})
+    save(fig, "du_4", {"raw (DU)": ", ".join(tex_deg(t) for t in raw), "MFOCUSS tuned": ", ".join(tex_deg(t) for t in mf_final)})
     ref = refine_fig(x, gt, raw, 2, "du_5", r"DU", drop_edge=False)
     est, ev = E.du_deploy(x, raw, ref, 2)
     # the prior search's cost, as du_deploy builds it
@@ -909,8 +1053,9 @@ def main():
     figs_refine(P)
     est["MUSIC raw"] = figs_music(P).tolist()
     est["MFOCUSS raw"] = figs_mfocuss(S, P)[0].tolist()
+    est["MFOCUSS tuned raw"] = figs_mft(S, P).tolist()
     est["IAA raw"] = figs_iaa(P).tolist()
-    du = figs_du(P)
+    du = figs_du(S, P)
     est["DU raw"], est["DU refined"], est["DU deployed"] = (np.asarray(v).tolist() for v in du)
     if PART == "all":
         est["SubspaceNet raw"] = figs_subspacenet(P).tolist()

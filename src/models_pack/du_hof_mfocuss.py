@@ -109,8 +109,16 @@ class DUHofMFOCUSS:
         return self.hof.last_grid
 
     def anchor(self):
-        """The lambda rule of the wrapped MFOCUSS: the learned shifts are only valid on this rule."""
-        return {"pair_lambda": self.hof.pair_lambda, "lambda_stage": self.hof.lambda_stage}
+        """The lambda rule of the wrapped MFOCUSS: the learned shifts are only valid on this rule. Since 2026-12-22 it
+        also names the Lambda stage's model (unless it is the retired table, which older weights were trained on)
+        and, when MFOCUSS reads a per-scene (lambda, p) estimator, that estimator's kind, domain and file hash."""
+        a = {"pair_lambda": self.hof.pair_lambda, "lambda_stage": self.hof.lambda_stage}
+        if self.hof.lambda_model != "threshold":
+            a["lambda_model"] = self.hof.lambda_model
+        lp = self.hof.lp_estimator
+        if lp is not None:
+            a["lp_estimator"] = {"kind": lp.kind, "domain": lp.domain, "sha": lp.sha}
+        return a
 
     def save(self, path):
         json.dump({"theta": {str(m): self.theta[m].tolist() for m in self.REGIMES}, "form": self.form,

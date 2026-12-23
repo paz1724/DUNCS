@@ -12,17 +12,17 @@ gui-check judges' verdicts, summarised. <dir> holds refcheck_agent/ and guicheck
 later rounds' J*/verdict.md (JUDGES_MORE: Task 67's guicheck67/).
 -> data/simulations/results/explorer_check.json
 """
-import json, re, subprocess, sys, time, urllib.parse, urllib.request
+import json, os, re, subprocess, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RES = ROOT / "data/simulations/results"
-PORT = 8790                                   # deck/gui/seed_server.py
+PORT = int(os.environ.get("EXPLORER_PORT", 8790))   # deck/gui/seed_server.py; another instance: EXPLORER_PORT
 POLL_S = 2.0                                  # seconds between status polls of a running job
 EX_ALG, EX_PARAM, EX_VALUE = "mfocuss", "pair_lambda", 1e-2   # the example's changed parameter (the MATLAB check's)
 VENV_PY = ROOT / ".venv/Scripts/python.exe"
 JUDGES = ("J", "J2", "J5", "J7", "J7b", "J8", "J8b")   # the gui-check verdicts, in round order (J8: Task 65)
-JUDGES_MORE = ("J9", "J9b", "J9c", "J10", "J10b")   # Task 67's rounds (the pilot designs), Task 69's (DU's layers), in <dir2>
+JUDGES_MORE = ("J9", "J9b", "J9c", "J10", "J10b", "J11", "J11b")   # Task 67's rounds (the pilot designs), Task 69's (DU's layers), Task 70's (MFOCUSS tuned), in <dir2>
 REFCHECKS = ("refcheck_agent", "refcheck7")    # the 12-09 and 12-10 MATLAB checks (one scene x one setup = a run)
 NO_ACTION = ("none", "ok", "n/a", "match", "design", "known")   # a judge row with this severity needed no change
 NO_ACTION_MARK = ("(match",)                  # ... nor one marked as matching, e.g. "cosmetic (match)" (Task 69's judges)
@@ -63,7 +63,8 @@ def example():
 
 
 def selftest():
-    p = subprocess.run([str(VENV_PY), "-X", "utf8", str(ROOT / "deck/explorer/selftest.py")], capture_output=True,
+    p = subprocess.run([str(VENV_PY), "-X", "utf8", str(ROOT / "deck/explorer/selftest.py"), "--port", str(PORT)],
+                       capture_output=True,
                        text=True, encoding="utf-8", cwd=ROOT)
     lines = [l for l in p.stdout.splitlines() if re.match(r"(PASS|FAIL) +\w+ ", l)]
     k = re.search(r"katex_errors=(\d+) strings=(\d+)", p.stdout)

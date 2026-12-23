@@ -7,7 +7,7 @@ Headless Edge, its own profile, a debug port checked free; only the Edge this sc
 -> data/simulations/Plots/explorer/<view>.png, and data/simulations/results/explorer_shots.json:
    {view: {w, h, marks: {selector: [x, y, w, h] as fractions of the image}}}
 """
-import base64, json, socket, subprocess, sys, tempfile, time, urllib.parse, urllib.request
+import base64, json, os, socket, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 from pathlib import Path
 
 import websocket
@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RES = ROOT / "data/simulations/results"
 OUT = ROOT / "data/simulations/Plots/explorer"
 EDGE = Path(r"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe")
-URL = "http://localhost:8790/"
+URL = os.environ.get("EXPLORER_URL", "http://localhost:8790/")   # another runner instance: EXPLORER_URL
 VIEW_W, VIEW_H, SCALE = 1440, 900, 2             # CSS px viewport; images at 2x for the slides
 READY_S, SETTLE_S, POLL_S = 120.0, 2.5, 0.5      # wait for the marked elements, then let plots and maths settle
 CLIP_PAD = 8                                     # CSS px around a view's clip
@@ -27,6 +27,7 @@ PILOT_TAB, PILOT_BLK = "swin_c", 5               # the pilot tab the decks show:
 LAYER_ALG, LAYER_CELL, LAYER_SCENE = "du", "multipath15|Sim\u2192Sim", 1   # 2026-12-18: DU-MFOCUSS's layers, one scene
 LAYER_CELL_TEXT = "multipath \u2265 15\u00b0, Sim\u2192Sim"
 LAYER_PARTS = ("schedule", "heat", "sparse", "stems")    # the Output step's sub-steps, in dbg.js's Dbg.PARTS order
+TUNED_ALG = "mft"                                # 2026-12-22: MFOCUSS tuned, the anchor DU-MFOCUSS starts from
 
 
 def views():
@@ -68,6 +69,10 @@ def views():
            [f"Dbg.steps.length && (App.st.step = Dbg.steps.findIndex(t => t.part === {json.dumps(part)}), Dbg.draw())"],
            ["#d-pills", "#d-sub", "#d-plot"], ["#d-plot .main-svg"], f"{LAYER_CELL_TEXT}, scene {LAYER_SCENE}")
           for k, part in enumerate(LAYER_PARTS)],
+        # 2026-12-22: MFOCUSS tuned's one (lambda, p) pair, held over every layer, on the same scene
+        ("mft_layers_a", q(tab="estimator", cell=LAYER_CELL, sel=TUNED_ALG, dbg=TUNED_ALG, i=LAYER_SCENE),
+         [f"Dbg.steps.length && (App.st.step = Dbg.steps.findIndex(t => t.part === {json.dumps(LAYER_PARTS[0])}), Dbg.draw())"],
+         ["#d-pills", "#d-sub", "#d-plot"], ["#d-plot .main-svg"], f"{LAYER_CELL_TEXT}, scene {LAYER_SCENE}"),
     ]
 
 

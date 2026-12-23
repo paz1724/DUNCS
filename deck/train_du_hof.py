@@ -44,6 +44,7 @@ coefficients as well; writes du_hof_150MHz_<domain>_penalty.json. Option B lost 
 Usage:  python deck/train_du_hof.py [--datasim] [--smoke] [--converge | --penalty]   (env DU_WORKERS: worker processes)
 """
 import sys, os, json, time
+os.environ["EVAL150_FITTING"] = "1"                        # eval_150 imported to fit DU: it skips the DU weights
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")       # NumPy only: keep the GPU free (eval_150 loads torch models)
 for _v in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
     os.environ.setdefault(_v, "1")                         # one BLAS thread per worker: the SVDs are 5 x m, and the
@@ -76,10 +77,10 @@ TR_SUBSET = {1: 800, 2: 1200}                              # training scenes per
 #   2026-11-21: trained on Hof's ML grid against the always-refined row, before the gate (2026-11-22).
 #   2026-12-02: the last factor-form DU (deployed until 2026-12-18), backed up in pre_bounds.
 # All are factor-form files: each is re-expressed in the bounded log-odds form (factor_theta_to_logodds).
-WARM = [(f"data/weights/pre_anchor/du_hof_150MHz_{TAG}.json", 0.99),
-        (f"data/weights/pre_hofgrid/du_hof_150MHz_{TAG}.json", None),
-        (f"data/weights/pre_dugate/du_hof_150MHz_{TAG}.json", None),
-        (f"data/weights/pre_bounds/du_hof_150MHz_{TAG}.json", None)]
+# Since 2026-12-22 (Task 70) DU's anchor is the tuned MFOCUSS's per-scene (lambda, p): these fixed-anchor
+# re-expressions no longer apply, so WARM is empty; the last log-odds DU (backed up in pre_lp) is a start as it is.
+WARM = []
+LP_WARM = [f"data/weights/pre_lp/du_hof_150MHz_{TAG}.json"]
 # The regimes not retrained keep the DEPLOYED coefficients, read here before this run overwrites them (until 2026-12-18
 # also a regime where no candidate qualified; now that one gets zero coefficients). Until 2026-12-01 this was pre_dugate's file: a fallback then reverted DataSim's pairs to
 # the 2026-11-22 set instead of the deployed one (the verifier of 2026-12-01).
@@ -116,7 +117,7 @@ def _load_bench():
 def _init_worker():
     from src.models_pack.du_hof_mfocuss import DUHofMFOCUSS
     E = _load_bench()
-    _W["E"], _W["du"] = E, DUHofMFOCUSS(E.mfocuss_hof(), n_basis=N_BASIS, form=FORM)
+    _W["E"], _W["du"] = E, DUHofMFOCUSS(E.mfocuss_tuned(TAG), n_basis=N_BASIS, form=FORM)   # Task 70: the tuned MFOCUSS
 
 
 def _score(args):
@@ -264,15 +265,16 @@ def main():
     TR, VA = build_sets(E)
     print(f"DU-MFOCUSS | domain={TAG} | {len(TR)} train / {len(VA)} val | workers={WORKERS} | "
           f"MFOCUSS pair lambda {E.PAIR_LAMBDA:g}", flush=True)
-    du = DUHofMFOCUSS(E.mfocuss_hof(), n_basis=N_BASIS, form=FORM)
+    du = DUHofMFOCUSS(E.mfocuss_tuned(TAG), n_basis=N_BASIS, form=FORM)
     log = {"domain": TAG, "n_basis": N_BASIS, "pair_lambda": E.PAIR_LAMBDA, "rows": list(ROWS), "regimes": {},
+           "anchor": du.anchor(),
            "ml_refine": {"grid_step_deg": round(float(E.MG[1] - E.MG[0]), 6),     # what the refined row's score ran on
                          "min_peak_sep_deg": E.ML_MIN_PEAK_SEP_DEG}}
     log["retrained"] = list(RETRAIN)
     log["objective_rows"], log["base_row"] = list(OBJ_ROWS), BASE_ROW
     log["form"], log["s_max"], log["penalty"] = du.form, du.s_max, PENALTY
     if any(M not in RETRAIN for M in du.REGIMES):
-        kept = DUHofMFOCUSS(E.mfocuss_hof(), n_basis=N_BASIS)
+        kept = DUHofMFOCUSS(E.mfocuss_tuned(TAG), n_basis=N_BASIS)
         kept.load(KEEP_FROM)
         old_log = json.load(open(KEEP_FROM.replace(".json", "_log.json")))
     for M in du.REGIMES:
@@ -301,7 +303,7 @@ def main():
             start, start_f, start_name = zero, objective(base_tr, base_tr)[0], "MFOCUSS (theta = 0)"
             warm_f = {}
             if CONVERGE and os.path.exists(COS_FROM):          # the deployed cosine-form schedule, fitted monotone
-                cos = DUHofMFOCUSS(E.mfocuss_hof(), n_basis=N_BASIS).load(COS_FROM)
+                cos = DUHofMFOCUSS(E.mfocuss_tuned(TAG), n_basis=N_BASIS).load(COS_FROM)
                 if cos.form == "logodds":
                     warm = fit_shifts(du, cos.shifts(M)).ravel()
                     name = "the deployed DU's schedule, fitted in the converge form"
@@ -310,10 +312,19 @@ def main():
                     if warm_f[name] < start_f:
                         start, start_f, start_name = warm, warm_f[name], name
             if PENALIZE and not CONVERGE and os.path.exists(COS_FROM):   # --penalty: the deployed coefficients as a start
-                cos = DUHofMFOCUSS(E.mfocuss_hof(), n_basis=N_BASIS).load(COS_FROM)
+                cos = DUHofMFOCUSS(E.mfocuss_tuned(TAG), n_basis=N_BASIS).load(COS_FROM)
                 warm = cos.theta[M].ravel().copy()
                 name = "the deployed DU (cosine form)"
                 warm_f[name] = objective(rms_by_kind(pool, warm, tr, WORKERS), base_tr)[0] + pen(warm)
+                print(f"M={M}: {name}: train objective {warm_f[name]:.4f}", flush=True)
+                if warm_f[name] < start_f:
+                    start, start_f, start_name = warm, warm_f[name], name
+            for path in ([] if CONVERGE else LP_WARM):              # Task 70: the pre-estimator DU's shifts, as they are
+                if not os.path.exists(path):
+                    continue
+                warm = np.asarray(json.load(open(path))["theta"][str(M)], float).ravel()
+                name = f"previous DU's shifts ({path.split('/')[-2]}), on the tuned (lambda, p)"
+                warm_f[name] = objective(rms_by_kind(pool, warm, tr, WORKERS), base_tr)[0]
                 print(f"M={M}: {name}: train objective {warm_f[name]:.4f}", flush=True)
                 if warm_f[name] < start_f:
                     start, start_f, start_name = warm, warm_f[name], name

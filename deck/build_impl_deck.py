@@ -52,7 +52,7 @@ from pptx.enum.dml import MSO_LINE
 import build_deck as B
 import build_compact_deck as C
 import doa_scenes as S
-from src.methods_pack.hof_doa import HofDOA, LAMBDA_BUCKETS, LAMBDA_BUCKET_MEDIANS
+from src.methods_pack.hof_doa import HofDOA
 from src.models_pack.du_hof_mfocuss import DUHofMFOCUSS
 from src.models_pack.doa_former_lite import DoAFormerLite
 from src.methods_pack.music import MUSIC
@@ -93,7 +93,7 @@ FINAL_CRLB_W = 0.75              # ... and its CRLB column [in]
 FINAL_W = (1.5, 1.3, 1.2, 1.0)   # the closing GOSPA table: scenario, train -> test, each algorithm, CRLB [in]
 KIND = {LITE: "network + likelihood", DFM: "network + likelihood", DU: "unfolded MFOCUSS",
         "SubspaceNet-MUSIC": "network + MUSIC + ML refine",
-        "MFOCUSS": "classical", ML_2D: "classical, joint", "IAA": "classical",
+        "MFOCUSS": "classical", "MFOCUSS tuned": "classical, per-scene (λ, p)", ML_2D: "classical, joint", "IAA": "classical",
         "MUSIC (classical)": "classical", ML_BS: "classical", RAW_MF: "classical, the baseline"}
 
 # ---- settings, read from the code and the checkpoints ----
@@ -708,6 +708,8 @@ LD = {k: p.default for k, p in inspect.signature(DoAFormerLite.__init__).paramet
 READOUT = {d: {k: float(torch.load(REPO / f"data/weights/doaformerlite_150MHz_{d}.pt", map_location="cpu")[k])
                for k in ("map_beta_single", "map_beta_pair_inc", "map_beta_pair_coh", "map_kappa")}
            for d in SET_NAME}
+READOUT_DFM = {d: {k: float(torch.load(REPO / f"data/weights/doaformermap_150MHz_{d}.pt", map_location="cpu")[k])
+                   for k in ("map_beta_pair_inc", "map_beta_pair_coh", "map_kappa")} for d in SET_NAME}
 TAU = int(re.search(r"^\s*tau:\s*(\d+)", _CFG, re.M).group(1))            # SubspaceNet's autocorrelation lags
 AP_SWEEPS = int(re.search(r"^AP_MAX_ITER\s*=\s*(\d+)", _E_SRC, re.M).group(1))
 EDGE_DEG = C.META["refine_drop_edge"]["cone_edge_deg"]   # the refinement drops pair angles on this edge
@@ -1250,7 +1252,7 @@ def s_eq_mfocuss_du():
                  [f"Up to {HOF_D['max_iters']} iterations; γ starts from the beamscan",
                   f"X scaled to RMS {HOF_D['nf_rms']:g}; μ rescaled so ‖Aμ‖_F = ‖X‖_F; atoms with γ ≤ "
                   f"{HOF_D['prune_gamma_th_db']:g} dB pruned",
-                  f"λ: Hof's Lambda stage (one source), {PAIR_LAMBDA:g} (pairs); p = {HOF_D['p_init']:g}",
+                  f"λ: Hof's lambda_rule (one source), {PAIR_LAMBDA:g} (pairs); p = {HOF_D['p_init']:g}",
                   "M largest peaks of ‖μᵢ‖²; then the ML refinement"])
     y = eq_block(sl, y + 0.12, shown(DU),
                  [r"\lambda_k=\sigma\left(\mathrm{logit}\,\lambda^{0}_k+\Delta^{\lambda}_k\right),\quad "
@@ -1398,7 +1400,7 @@ def s_mf_diagram():
     wA = [2.1, 2.85, 3.05, 3.6]
     link_box(sl, xA[0], yA, wA[0], h, f"Input\nx: {N_EL} × {T_SNAP}, and M", s_mf_input, a)
     link_box(sl, xA[1], yA, wA[1], h, f"1 · Edge check, scale\nY = X · {st['nf_rms']:g} / rms(X)", s_mf_input, a)
-    link_box(sl, xA[2], yA, wA[2], h, f"2 · λ\npairs {st['pair_lambda']:g}; one source:\nHof's Lambda stage", s_mf_lambda, a)
+    link_box(sl, xA[2], yA, wA[2], h, f"2 · λ\npairs {st['pair_lambda']:g}; one source:\nHof's lambda_rule", s_mf_lambda, a)
     link_box(sl, xA[3], yA, wA[3], h, "3 · γ's start\nthe beamscan, normalized", s_mf_start, a)
     for k in range(3):
         C.arrow(sl, xA[k] + wA[k] + 0.03, yA + h / 2, xA[k + 1] - 0.03, yA + h / 2, a)
@@ -1420,7 +1422,7 @@ def s_mf_diagram():
     wC = [3.25, 3.15, 2.4]
     link_box(sl, xC[0], yC, wC[0], h, f"8 · Spectrum, peaks\nthe M largest of ‖Xᵢ‖², within ±{st['cone_deg']:g}°,\n"
              f"≥ {st['min_dist_deg']:g}° apart", s_mf_peaks, a)
-    link_box(sl, xC[1], yC, wC[1], h, f"9 · Filters\nweak peaks ({st['mf_power_th_db']:g} dB);\nend atom: no estimate",
+    link_box(sl, xC[1], yC, wC[1], h, f"9 · Filters\nweak peaks ({st['mf_power_th_db']:g} dB);\nend atom: never reached",
              s_mf_filters, a)
     link_box(sl, xC[2], yC, wC[2], h, "Output\nM angles on the grid", s_mf_peaks, a)
     for k in range(2):
@@ -1446,22 +1448,34 @@ def s_mf_input():
                "No learned numbers; Hof's production values (cArray HH_DOA defaults)"])
 
 
+def one_source_side(one):
+    """Whether the one-source lambda the rule picks most is below, at or above the best fixed lambda (new scenes)."""
+    best = min((k for k in one["rows"] if k.startswith("λ")), key=lambda k: one["rows"][k]["gospa"])
+    top = float(max(one["lambda_used"], key=one["lambda_used"].get))
+    b = float(best.split("= ")[1])
+    return best, ("too small" if top < b else "too large" if top > b else "right")
+
+
 def s_mf_lambda():
     st, one = MFR["settings"], MFR["cells"]["single"]
+    best, side = one_source_side(one)
     sl = mf_detail(2, "λ, the regularization", "How far the solve trusts the data against the sparsity", [
-        r"\lambda=" + f"{st['pair_lambda']:g}" + r"\ \ \mathrm{(pairs)};\qquad \lambda=b_{k^{*}},\ \ "
-        r"k^{*}=\arg\min_{k}|H(\hat{R})-h_k|\ \ \mathrm{(one\ source)}",
-        r"H(\hat{R})=-\sum_{i}p_i\ln p_i,\qquad p_i=\frac{e_i}{\sum_j e_j},\ \ e_i:\ \mathrm{eigenvalues\ of}\ \hat{R}"],
+        r"\lambda=" + f"{st['pair_lambda']:g}" + r"\ \ \mathrm{(pairs)};\qquad \lambda=\mathrm{rule}(c_\nu,\delta_1)"
+        r"\ \ \mathrm{(one\ source)}",
+        r"c_\nu=\frac{\mathrm{std}(e_2,\dots,e_N)}{\mathrm{mean}(e_2,\dots,e_N)},\qquad \delta_1=\frac{e_1}{\sum_j e_j},"
+        r"\ \ e_i:\ \mathrm{eigenvalues\ of}\ \hat{R}"],
         ["Small λ: fit the data closely, noise included; large λ: smooth, and pairs fuse",
-         f"Pairs: {st['pair_lambda']:g}, scanned on dev scenes (2026-11-19); the stage's buckets fused pairs",
-         f"One source: Hof's Lambda stage, the bucket whose median eigen-entropy is nearest; right: its "
-         f"{len(st['lambda_buckets'])} buckets and their use on {sum(one['lambda_used'].values())} new scenes",
-         f"Too small here: GOSPA {one['rows'][MF_BENCH]['gospa']:.2f}°, against "
-         f"{min(v['gospa'] for k, v in one['rows'].items() if k.startswith('λ')):.2f}° at the best fixed λ",
+         f"Pairs: {st['pair_lambda']:g}, scanned on dev scenes (2026-11-19)",
+         f"One source: Hof's lambda_rule (deployed 2026-11-23), a tree on c_ν and δ₁; right: its "
+         f"{len(st['rule_leaves'])} leaves and their use on {sum(one['leaf_used'].values())} new scenes",
+         f"{side.capitalize()} here: GOSPA {one['rows'][MF_BENCH]['gospa']:.2f}°, against "
+         f"{one['rows'][best]['gospa']:.2f}° at the best fixed λ ({best})",
          "Constant over the iterations (growth rate 0)"], narrow=True)
-    rows = [["λ bucket", "median H", "picked"]] + [[f"{b:g}", f"{m:.3f}", str(one["lambda_used"].get(f"{b:g}", 0))]
-                                                  for b, m in zip(LAMBDA_BUCKETS, LAMBDA_BUCKET_MEDIANS)]
-    t = C.table(sl, 8.2, 1.2, 4.6, rows, [1.4, 1.6, 1.6], size=10, head_fill=B.THEMES["Results"][0])
+    sym = {"noiseFloorCV": "c_ν", "topEigDominance": "δ₁"}
+    cond = lambda cs: ", ".join(c.replace(c.split(" ")[0], sym.get(c.split(" ")[0], c.split(" ")[0]), 1) for c in cs)
+    rows = [["leaf: path", "λ", "picked"]] + [[cond(l["cond"]), f"{l['lambda']:g}", str(one["leaf_used"].get(str(l["node"]), 0))]
+                                             for l in st["rule_leaves"]]
+    t = C.table(sl, 8.2, 1.2, 4.6, rows, [2.6, 0.9, 1.1], size=10, head_fill=B.THEMES["Results"][0])
     heat(t, [(i, 2) for i in range(1, len(rows))], [int(r[2]) for r in rows[1:]], low_good=False, digits=0)
 
 
@@ -1549,7 +1563,8 @@ def s_mf_filters():
         + r"\ \mathrm{dB};\qquad \mathrm{none\ if\ a\ peak\ is\ an\ end\ atom}"],
         [f"{st['mf_power_th_db']:g} dB: Hof's default (sMF.powerTh_dB)",
          "A peak on the dictionary's end atom voids the call (Hof's Post_process_DFs)",
-         "Both can leave fewer than M angles: they count as misses"])
+         f"Here it never fires: peaks are read within ±{st['cone_deg']:g}°, the end atoms are at ±{st['grid_span_deg'][1]:g}°",
+         "A dropped weak peak can leave fewer than M angles: it counts as a miss"])
 
 
 def s_mf_variants():
@@ -1908,7 +1923,8 @@ def s_eq_lite():
               r"\beta=\exp\left((1-\rho)\ln\beta_{inc}+\rho\ln\beta_{coh}\right),\quad \rho=\frac{|P_{12}|}{\sqrt{P_{11}P_{22}}}"],
              [f"One source: the whole {LD['map_step_deg']:g}° grid, β₁",
               "ρ: the two fitted waveforms' correlation at μ (P: their covariance)",
-              f"Pairs: ±{LD['map_win_deg']:g}° around μ (DataSim: also within {READOUT['datasim']['map_kappa']:g}σ), "
+              f"Pairs: ±{LD['map_win_deg']:g}° around μ, and within {READOUT['synth']['map_kappa']:g}σ "
+              f"(DataSim: {READOUT['datasim']['map_kappa']:g}σ), "
               f"≥ {LD['map_min_gap_deg']:g}° apart",
               f"σ ≥ {LD['map_step_deg']:g}°; a parabola refines the grid pick by at most one step",
               f"β₁, β_inc, β_coh: {', '.join(f'{v:g}' for v in list(READOUT['synth'].values())[:3])} (synthetic), "
@@ -2052,11 +2068,16 @@ def s_lite_vs_dfm():
             + (f" → {READOUT[d]['map_beta_pair_coh']:g} as a pair turns coherent"
                if READOUT[d]['map_beta_pair_coh'] != READOUT[d]['map_beta_pair_inc'] else "")
             for d in SET_NAME),
+        f"{shown(DFM)}'s: " + "; ".join(
+            f"{SET_NAME[d]} {READOUT_DFM[d]['map_beta_pair_inc']:g}"
+            + (f" → {READOUT_DFM[d]['map_beta_pair_coh']:g}"
+               if READOUT_DFM[d]['map_beta_pair_coh'] != READOUT_DFM[d]['map_beta_pair_inc'] else "")
+            + f", within {READOUT_DFM[d]['map_kappa']:g}σ" for d in SET_NAME),
     ], size=13)
 
 
 LAST_STEP = {RAW_MF: "MFOCUSS peaks, no refine", ML_BS: "peaks of the beamscan", ML_2D: "joint search, both angles", "MUSIC (classical)": "ML refinement",
-             BASE: "ML refinement", "IAA": "ML refinement", "SubspaceNet-MUSIC": "ML refine from two starts (synthetic net); own peaks (DataSim net)",
+             BASE: "ML refinement", "MFOCUSS tuned": "ML refinement", "IAA": "ML refinement", "SubspaceNet-MUSIC": "ML refine from two starts (synthetic net); own peaks (DataSim net)",
              DFM: "MAP search, network prior", LITE: "MAP search, network prior", DU: "MAP search, prior on DU's angles"}
 
 
@@ -2545,7 +2566,7 @@ def s_gen_fix():
     new = lambda s, c, m: GEN_RUN["cells"][f"{s}|{c}|{m}"][4]     # that round's bench (1 Dec), before DU's 2 Dec retrain
     sl = C.slide("What changed on 30 Nov: the scene generator", "Results",
                  "Every number in this deck is from the fixed generator, and the networks retrained on it")
-    rows = [["GOSPA [deg]: old → new", "Cell"] + [shown(m) for m in rows_m]]
+    rows = [["GOSPA [deg]: before → 1 Dec bench", "Cell"] + [shown(m) for m in rows_m]]
     vals = []
     for s in C.PAIRS:
         for k, c in enumerate(C.COLS):
@@ -2592,13 +2613,14 @@ def s_mf_raw():
     st, cs = MFR["settings"], MFR["cells"]
     one = cs["single"]
     n_one = sum(one["lambda_used"].values())
+    leaf_lams = ", ".join(sorted({f"{l['lambda']:g}" for l in st["rule_leaves"]}, key=float))
     lam_top = max(one["lambda_used"], key=one["lambda_used"].get)
     sl = C.slide(f"{C.shown(RAW_MF)}: its settings in this run", "Results",
                  "Hof's MFOCUSS as the bench runs it (eval_150.mfocuss_hof, src/methods_pack/hof_doa.py)")
     rows = [["Setting", "Value in this run", "Note"],
             ["λ, two sources", f"{st['pair_lambda']:g}, fixed", "the lowest pair error on dev scenes (2026-11-19)"],
-            ["λ, one source", "Hof's Lambda stage", f"eigen-entropy → one of {len(st['lambda_buckets'])} buckets, "
-             f"{min(st['lambda_buckets']):g}–{max(st['lambda_buckets']):g}; {lam_top} in {one['lambda_used'][lam_top]} "
+            ["λ, one source", "Hof's lambda_rule", f"a tree on c_ν, δ₁ → one of {len(st['rule_leaves'])} leaves, λ "
+             f"{leaf_lams}; {lam_top} in {one['lambda_used'][lam_top]} "
              f"of {n_one} new scenes"],
             ["λ over the iterations", "constant" if st["lambda_constant"] else "scheduled", f"growth rate {st['lambda_growth_rate']:g}"],
             ["p", f"{st['p_init']:g}" + (", constant" if st["p_constant"] else ""), "γ ← (‖μᵢ‖²/T)^(1−p/2): close to ℓ₀"],
@@ -2634,8 +2656,8 @@ def s_mf_why():
     p_half = "p = 0.5"
     row = lambda c, k: c["rows"][k]
     C.pts(sl, 0.5, y + 0.1, 12.3, 7.05 - y - 0.1, [
-        f"One source: the Lambda stage picks λ = {lam_top} in {one['lambda_used'][lam_top]} of {MFR['n']} scenes, too "
-        f"small here: GOSPA {row(one, bench)['gospa']:.2f}° vs the beamscan's {ref2(one, 'ML (beamscan)'):.2f}°, its peak a "
+        f"One source: the lambda_rule picks λ = {lam_top} in {one['lambda_used'][lam_top]} of {MFR['n']} scenes, "
+        f"{one_source_side(one)[1]} here: GOSPA {row(one, bench)['gospa']:.2f}° vs the beamscan's {ref2(one, 'ML (beamscan)'):.2f}°, its peak a "
         f"median {one['raw_vs_ml_median']:.1f}° off the beamscan's. {best_one} gives {row(one, best_one)['gospa']:.2f}°",
         f"Pairs, λ = {MFR['settings']['pair_lambda']:g}: the two peaks are pulled together, losing a median "
         f"{row(pr, bench)['sep_lost_median']:.1f}° (reuse ≥15°) and {row(mp, bench)['sep_lost_median']:.1f}° (multipath "

@@ -14,12 +14,12 @@ parity.py checks that a recomputed run gives those same estimates, so a preset a
 
 Task 67 (2026-12-17): the Swin/Caps pilot's five designs run here too ("pilot" algorithms). Their presets are the
 pilot's own bench run (deck/swincaps_pilot.py bench -> swincaps_pilot_bench.npz: the bench's scenes, scored after dev and
-held-out), and candidates() ranks them two ways: among the bench's 10 deployed rows (pilot rows unranked, as every
-deck), or all 15 together (the Swin/Caps design deck's Comparison 2).
+held-out), and candidates() ranks them two ways: among the bench's 11 deployed rows (pilot rows unranked, as every
+deck), or all 16 together (the Swin/Caps design deck's Comparison 2).
 
 Used by deck/gui/seed_server.py (one process, one GPU context): it calls init() with its run lock and helpers.
 """
-import json, hashlib, inspect, re, threading, time
+import ast, json, hashlib, inspect, re, sys, threading, time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -28,7 +28,8 @@ import torch
 
 import deck.eval_150 as E
 import deck.doa_scenes as D
-from src.methods_pack.hof_doa import HofDOA
+from src.methods_pack.hof_doa import HofDOA, LAMBDA_MODELS, LAMBDA_RULE_FILE
+from src.methods_pack.lp_estimator import LP_KINDS, lp_file
 from src.models_pack.doa_former_lite import DoAFormerLite
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -207,7 +208,11 @@ ALGOS = {
                         hof_param("pair_lambda", "pair λ", alg="mfocuss", main=True, lo=1e-6, hi=1.0, log=True,
                                   help="λ for two sources (the bench's 3e-4); one source uses the Lambda stage"),
                         hof_param("lambda_stage", "Lambda stage", alg="mfocuss", main=True,
-                                  help="Hof's λ pick from the eigen-entropy; off: λ = λ_init"),
+                                  help="Hof's one-source λ pick (the model below); off: λ = λ_init"),
+                        dict(name="lambda_model", label="Lambda model", default=HOF_DEF["lambda_model"], type="choice",
+                             choices=list(LAMBDA_MODELS), main=True, apply="hof",
+                             where=_src_line(HOF_FILE, r"\blambda_model=", after=r"class HofDOA"),
+                             help="rule: Hof's deployed lambda_rule tree; threshold: the retired eigen-entropy table"),
                         hof_param("max_iters", "iterations", alg="mfocuss", main=True, lo=1, hi=500),
                         hof_param("p_init", "p initial", alg="mfocuss", main=True, lo=1e-4, hi=2.0, log=True),
                         hof_param("lambda_init", "λ initial", alg="mfocuss", lo=1e-6, hi=10.0, log=True),
@@ -221,6 +226,13 @@ ALGOS = {
                         hof_param("nf_rms", "normalisation RMS", alg="mfocuss", lo=0.1, hi=100.0),
                         *COMMON_HOF("mfocuss")[:1], COMMON_HOF("mfocuss")[2]],
                     why="sparse recovery: few atoms explain the snapshots; resolves inside one beam"),
+    "mft": dict(name="MFOCUSS tuned", row="MFOCUSS tuned", raw="MFOCUSS tuned (raw)", kind="classical", hof=None,
+                color="#8811EE", marker="star-diamond", refines=["none", "ml_refine"], refine="ml_refine",
+                params=lambda: [dict(name="estimator", label="λ, p estimator", default=E.LP_ESTIMATOR, type="choice",
+                                     choices=list(LP_KINDS), main=True, apply="lp",
+                                     where=_src_line(EV_FILE, r"^LP_ESTIMATOR ="),
+                                     help="tree: gridded (one (λ, p) pair per leaf); net: gridless (a small net)")],
+                why="MFOCUSS with one λ and one p per scene, picked from the scene's features (Task 70)"),
     "iaa": dict(name="IAA", row="IAA", raw="IAA (Hof raw)", kind="classical", hof="iaa",
                 color="#7A5C15", marker="triangle-up", refines=["none", "ml_refine"], refine="ml_refine",
                 params=lambda: [hof_param("iaa_iters", "iterations", alg="iaa", main=True, lo=1, hi=200),
@@ -320,25 +332,110 @@ def normalize(setup):
     rho = None if rho in (None, "") else float(rho)
     if rho is not None and not 0.0 <= rho < 1.0:
         raise ValueError("coherence ρ in [0, 1)")
-    return dict(alg=alg, params=params, refine=rf, refine_params=rparams,
-                cells=[c for c in CELLS if c in cells], first=first, n=n, snr=snr, rho=rho)
+    st = dict(alg=alg, params=params, refine=rf, refine_params=rparams,
+              cells=[c for c in CELLS if c in cells], first=first, n=n, snr=snr, rho=rho)
+    if setup.get("recompute") and is_preset(st):   # kept only where the stored bench would answer instead
+        st["recompute"] = True
+    return st
 
 
 def run_id(setup):
     return hashlib.sha1(json.dumps(setup, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
 
 
+# ---------------------------------------------------------------- what this process loaded (2026-12-20)
+# A stored run is reused only if the code and the weights that made it are the ones loaded now; a run made by others is
+# shown as "older code" until it is recomputed. Read once, here, so a server left running never signs its runs with
+# files edited after it started.
+def _sha(b):
+    return hashlib.sha1(b).hexdigest()[:12]
+
+
+def _file_sha(path):
+    """A file's hash; a Python file's without its comments and docstrings, so only a change of code counts."""
+    path = Path(path)
+    if path.suffix != ".py":
+        return _sha(path.read_bytes())
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and ast.get_docstring(n, False) is not None:
+            n.body = n.body[1:]
+    return _sha(ast.dump(tree).encode())
+
+
+def _loaded_code():
+    """The repo code a run goes through (the bench, its scenes, this engine, every src module loaded), and its config."""
+    fs = [ROOT / "deck/eval_150.py", ROOT / "deck/doa_scenes.py", Path(__file__).resolve(), ROOT / "src/config/subspaceNet.yaml",
+          Path(LAMBDA_RULE_FILE).resolve()]                                   # Hof's lambda_rule: MFOCUSS's one-source λ
+    for m in list(sys.modules.values()):
+        f = getattr(m, "__file__", None)
+        if f and (ROOT / "src") in Path(f).resolve().parents:
+            fs.append(Path(f).resolve())
+    return {f.relative_to(ROOT).as_posix(): _file_sha(f) for f in sorted(set(fs))}
+
+
+WEIGHT_FILES = {"du": ("du_hof_150MHz_{dom}.json", Path(lp_file(E.LP_ESTIMATOR, "{dom}")).name),   # DU anchors on it
+                "mft": tuple(Path(lp_file(k, "{dom}")).name for k in LP_KINDS), "ssn": "music_150MHz_{dom}.pt", "dfm": "doaformermap_150MHz_{dom}.pt",
+                "lite": "doaformerlite_150MHz_{dom}.pt",                      # as eval_150.LEARNED loads them
+                **{k: PILOT_NETS[a["net"]][2] for k, a in ALGOS.items() if a.get("pilot")}}
+weight_files = lambda alg: [f"data/weights/{w.format(dom=d)}" for d in E.LEARNED
+                            for w in (WEIGHT_FILES[alg] if isinstance(WEIGHT_FILES[alg], tuple) else (WEIGHT_FILES[alg],))
+                            ] if alg in WEIGHT_FILES else []
+LOADED_CODE = _loaded_code()
+LOADED_WEIGHTS = {f: _file_sha(ROOT / f) for k in WEIGHT_FILES for f in weight_files(k)}
+STARTED = time.time()
+
+
+def code_stamp(alg):
+    """The code and the weights behind a computed run of `alg`."""
+    return _sha(json.dumps([LOADED_CODE, {f: LOADED_WEIGHTS[f] for f in weight_files(alg)}], sort_keys=True).encode())
+
+
+def stamp(setup):
+    """What a run of this setup is made from: code and weights, or for a preset the stored bench it is read from."""
+    if not is_preset(setup):
+        return code_stamp(setup["alg"])
+    return _sha(json.dumps([LOADED_CODE, bench_sha(bool(ALGOS[setup["alg"]].get("pilot")))], sort_keys=True).encode())
+
+
+def provenance():
+    """For the page: when the stored bench was made, which algorithms' weights are newer than it, and which files
+    changed on disk since this server loaded them."""
+    changed = []
+    for f, h in {**LOADED_CODE, **LOADED_WEIGHTS}.items():
+        try:
+            same = _file_sha(ROOT / f) == h
+        except (OSError, SyntaxError):             # gone, or being written
+            same = False
+        if not same:
+            changed.append(f)
+    day = lambda t: time.strftime("%Y-%m-%d", time.localtime(t))
+    bench = lambda k: (PILOT_BENCH if ALGOS[k].get("pilot") else TRACES).stat().st_mtime
+    newer = {}
+    for k in ALGOS:
+        ts = [(ROOT / f).stat().st_mtime for f in weight_files(k) if (ROOT / f).exists()]
+        if ts and max(ts) > bench(k):
+            newer[k] = day(max(ts))
+    return dict(started=time.strftime("%Y-%m-%d %H:%M", time.localtime(STARTED)), changed=changed,
+                bench={k: day(bench(k)) for k in ALGOS}, newer=newer)
+
+
+_UNSET = object()           # a parameter a stored run predates (e.g. lambda_model, 2026-12-22): it ran the old behaviour
+
+
 def is_deployed(setup):
-    """True when every parameter and the last stage are the deployed ones (scenes aside)."""
+    """True when every parameter and the last stage are the deployed ones (scenes aside); a run that predates a
+    parameter ran without it, so it is not the deployed setting."""
     a = ALGOS[setup["alg"]]
     return (setup["refine"] == a["refine"]
-            and all(setup["params"][s["name"]] == (s["default"] if s["apply"] != "net" else None) for s in PARAMS[setup["alg"]])
+            and all(setup["params"].get(s["name"], _UNSET) == (s["default"] if s["apply"] != "net" else None)
+                    for s in PARAMS[setup["alg"]])
             and all(setup["refine_params"][s["name"]] == s["default"] for s in REFINE_SPEC[setup["refine"]]))
 
 
 def is_preset(setup):
-    """The deployed setting on the bench's own scenes: read from the stored bench, not recomputed."""
-    return (is_deployed(setup) and setup["snr"] is None and setup["rho"] is None
+    """The deployed setting on the bench's own scenes: read from the stored bench, unless the run asks to recompute."""
+    return (not setup.get("recompute") and is_deployed(setup) and setup["snr"] is None and setup["rho"] is None
             and setup["first"] + setup["n"] - 1 <= BENCH_N)
 
 
@@ -397,6 +494,17 @@ def applied(setup, dom):
                 rest[0].copy_(rest[1])
 
 
+_MFT_CACHE = {}
+
+
+def mft_hof(setup, dom):
+    """MFOCUSS tuned's HofDOA for this domain and estimator (eval_150.mfocuss_tuned)."""
+    key = (dom, setup["params"]["estimator"])
+    if key not in _MFT_CACHE:
+        _MFT_CACHE[key] = E.mfocuss_tuned(dom, key[1])
+    return _MFT_CACHE[key]
+
+
 def raw_estimate(setup, x, M, dom):
     """The algorithm's own output on one scene, as eval_150.estimate() computes it (inside applied())."""
     alg, L = setup["alg"], E.LEARNED[dom]
@@ -410,6 +518,8 @@ def raw_estimate(setup, x, M, dom):
         return E.classic_music(x, M)
     if alg == "mfocuss":
         return E.HOF["mfocuss"].mfocuss(x, M)
+    if alg == "mft":
+        return mft_hof(setup, dom).mfocuss(x, M)
     if alg == "iaa":
         return E.HOF["iaa"].iaa(x, M)
     if alg == "du":
@@ -473,13 +583,20 @@ def score(est, gt, x=None, M=None, crb=None):
 
 # ---------------------------------------------------------------- presets: the stored bench
 _TR, _CRB, _PB = None, {}, None
+_BENCH_SHA = {}                            # pilot? -> the hash of the stored bench this process reads
 
 
 def traces():
     global _TR
     if _TR is None:
+        _BENCH_SHA[False] = _file_sha(TRACES)
         _TR = dict(np.load(TRACES))
     return _TR
+
+
+def bench_sha(pilot):
+    pilot_bench() if pilot else traces()
+    return _BENCH_SHA[pilot]
 
 
 def pilot_bench():
@@ -487,6 +604,7 @@ def pilot_bench():
     (truth and SNR, scene by scene) in every cell."""
     global _PB
     if _PB is None:
+        _BENCH_SHA[True] = _file_sha(PILOT_BENCH)
         pb, tr = dict(np.load(PILOT_BENCH)), traces()
         for cell in CELLS:
             gt, az = pb[f"{cell}|gt"], np.sort(tr[_npz(cell, "az")], axis=1)
@@ -557,12 +675,19 @@ class Job:
         self.total = len(setup["cells"]) * setup["n"]
         self.done, self.status, self.error, self.stop = 0, "queued", None, False
         self.t0, self.t1, self.records = time.time(), None, {}
+        self.stamp, self.made = stamp(setup), time.time()      # load() puts a stored run's own here
+
+    @property
+    def stale(self):
+        """Made by other code, weights or bench than this process holds (or before runs were stamped)."""
+        return self.stamp != stamp(self.setup)
 
     def state(self):
         el = (self.t1 or time.time()) - self.t0
         eta = el / self.done * (self.total - self.done) if self.done and self.status == "running" else None
         return dict(id=self.id, status=self.status, done=self.done, total=self.total, elapsed_s=round(el, 1),
-                    eta_s=None if eta is None else round(eta, 1), error=self.error)
+                    eta_s=None if eta is None else round(eta, 1), error=self.error, stale=self.stale,
+                    made=time.strftime("%Y-%m-%d", time.localtime(self.made)))
 
     @torch.no_grad()        # grad mode is per thread: eval_150 disables it only in the thread that imports it
     def run(self, persist=True):
@@ -609,21 +734,22 @@ def save(job):
     RUNS.mkdir(parents=True, exist_ok=True)
     (RUNS / f"{job.id}.json").write_text(json.dumps(dict(setup=job.setup, records=job.records,
                                                          elapsed_s=round((job.t1 or time.time()) - job.t0, 2),
-                                                         preset=is_preset(job.setup)), ensure_ascii=False),
+                                                         preset=is_preset(job.setup), stamp=job.stamp, made=job.made),
+                                                    ensure_ascii=False),
                                          encoding="utf-8")
 
 
 def start(setup_in):
     st = normalize(setup_in)
     jid = run_id(st)
-    if jid in JOBS and JOBS[jid].status in ("queued", "running", "done"):
-        return JOBS[jid].state()
+    try:
+        old = load(jid)                            # in memory, or stored on disk
+    except KeyError:
+        old = None
+    if old and old.status in ("queued", "running", "done") and not old.stale:
+        return old.state()                         # a stale run is made again, under the same id
     j = Job(st)
     JOBS[jid] = j
-    if (RUNS / f"{jid}.json").exists():
-        j.records = json.loads((RUNS / f"{jid}.json").read_text(encoding="utf-8"))["records"]
-        j.done, j.status, j.t1 = j.total, "done", j.t0
-        return j.state()
     if is_preset(st):
         with LOCK:                                 # the CRB of a cell may need its scenes once
             j.records = {c: preset_records(st, c) for c in st["cells"]}
@@ -644,6 +770,7 @@ def load(jid):
     j = Job(d["setup"])
     j.records, j.done, j.status = d["records"], j.total, "done"
     j.t1 = j.t0 + d.get("elapsed_s", 0)
+    j.stamp, j.made = d.get("stamp"), d.get("made") or f.stat().st_mtime
     JOBS[jid] = j
     return j
 
@@ -804,5 +931,5 @@ def registry():
                    datasim_nrefl=list(D.DATASIM_NREFL), datasim_spread_deg=D.DATASIM_SPREAD_DEG,
                    datasim_power_budget=D.DATASIM_POWER_BUDGET, phase_noise_deg=D.PHASE_NOISE_DEG,
                    gospa_c_deg=D.GOSPA_C_DEG, gospa_p=D.GOSPA_P, bench_n=BENCH_N, carrier_mhz=E.CARRIER),
-        chosen=CHOSEN, defaults=dict(n=DEFAULT_N, max_n=MAX_N, snr_bin_db=SNR_BIN_DB, sep_bin_deg=SEP_BIN_DEG),
+        chosen=CHOSEN, provenance=provenance(), defaults=dict(n=DEFAULT_N, max_n=MAX_N, snr_bin_db=SNR_BIN_DB, sep_bin_deg=SEP_BIN_DEG),
         candidates=candidates())

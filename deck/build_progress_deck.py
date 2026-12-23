@@ -15,7 +15,7 @@ slide functions, append it to BATCHES; never edit an older batch.
 
     python deck/build_progress_deck.py     -> G:/My Drive/DOA_AI/DOA_AI_Progress.pptx
 """
-import sys, json, subprocess, datetime
+import sys, json, re, subprocess, datetime
 from pathlib import Path
 REPO = Path(r"C:/GitHub/DUNCS")
 for p in (str(REPO), str(REPO / "deck")):
@@ -684,12 +684,329 @@ def s_open_1220(b, d):
             head_fill=B.THEMES["Final"][0])
 
 
+# ================================================================ batch 3: 22 Dec 2026, MFOCUSS's lambda and p per scene
+PRE_LP = RES / "eval_150_pre_lp.json"          # the bench before Task 70; its traces sit beside it
+LP_ROWS_1222 = {"Hof rule (bench's Hof raw)": "Hof's rule", "retired table": "retired table",
+                "fixed": "best fixed pair", "tree": "tree (gridded)", "net": "net (gridless)",
+                "oracle": "per-scene best"}
+LP_ORACLE_1222 = "oracle"                      # a floor, not a choice: kept out of the colour scale
+LP_SCEN_1222 = ("single", "reuse15", "reuse25", "multipath15", "multipath25")
+NOW_ROWS_1222 = ("MFOCUSS", "MFOCUSS tuned", "DU-MFOCUSS", "MFOCUSS (Hof raw)", "MFOCUSS tuned (raw)", "DU-MFOCUSS (raw)")
+BEFORE_ROWS_1222 = ("MFOCUSS", "DU-MFOCUSS", "MFOCUSS (Hof raw)", "DU-MFOCUSS (raw)")
+GUI_ROUNDS_1222 = "J11"                        # this batch's gui-check judges: J11, J11b, ...
+ALGO_FIGS_1222 = ("mf_2", "mft_2")             # the algorithm deck's rule and (lambda, p) map, frozen with the batch
+GUI_SHOTS_1222 = ("mft_layers_a", "du_layers_a")   # Explorer shots (deck/explorer/shots.py): tuned vs DU per layer
+SHOT_W_1222, SHOT_GAP_1222 = 7.9, 0.1          # the two shots, stacked [in]
+REGRESS_DIR = REPO / "data/regress"
+REGRESS_GOLDEN = REPO / "regress/golden/golden.json"
+
+
+def data_1222():
+    """The numbers: the estimators' validation table, the rule's leaves, DU's training, the bench's MFOCUSS rows
+    against the 20 Dec run, the regression's state, and the checks."""
+    import build_impl_deck as I
+    fit = json.loads((RES / "mf_lp_fit.json").read_text(encoding="utf-8"))
+    new_run = RES / "eval_150.json"
+    run = json.loads(new_run.read_text(encoding="utf-8"))
+    cols = run["columns"]
+    old_c, new_c = B._run_cells(PRE_LP), B._run_cells(new_run)
+    cells = []
+    for sc in C.SCEN:
+        for col in cols:
+            k = lambda m: f"{sc}|{col}|{m}"
+            cells.append(dict(
+                scen=C.SCEN_LAB[sc], col=col,
+                now={r: new_c[k(r)][4] for r in NOW_ROWS_1222},
+                before={r: old_c[k(r)][4] for r in BEFORE_ROWS_1222},
+                vs_before={r: B._run_word(sc, col, r, PRE_LP, new_run) for r in BEFORE_ROWS_1222},
+                tuned_vs_mf=B._pair_word(sc, col, "MFOCUSS tuned", "MFOCUSS"),
+                du_vs_tuned=B._pair_word(sc, col, "DU-MFOCUSS", "MFOCUSS tuned"),
+                du_vs_mf=B._pair_word(sc, col, "DU-MFOCUSS", "MFOCUSS")))
+    log = lambda dom: json.loads((WEIGHTS / f"du_hof_150MHz_{dom}_log.json").read_text(encoding="utf-8"))
+    obj = lambda lg: {M: lg["regimes"][M]["best_val_objective"] for M in ("1", "2")}
+    raw = json.loads((RES / "mfocuss_raw_check.json").read_text(encoding="utf-8"))
+    ref = json.loads((RES / "mf_lp_refcheck.json").read_text(encoding="utf-8"))
+    chk = json.loads((RES / "explorer_check.json").read_text(encoding="utf-8"))
+    rounds = [(r["judge"], r["verdict"]) for r in chk["gui_check"]["rounds"] if r["judge"].startswith(GUI_ROUNDS_1222)]
+    FIGD.mkdir(parents=True, exist_ok=True)
+    for f in ALGO_FIGS_1222:                    # frozen with the batch
+        (FIGD / f"2026-12-22_{f}.png").write_bytes((REPO / f"data/simulations/Plots/algo/{f}.png").read_bytes())
+    for f in GUI_SHOTS_1222:
+        (FIGD / f"2026-12-22_{f}.png").write_bytes((REPO / f"data/simulations/Plots/explorer/{f}.png").read_bytes())
+    hist = (REGRESS_DIR / "history.csv").read_text(encoding="utf-8").strip().splitlines()
+    doms = ("synth", "datasim")
+    fd = fit["domains"]
+    return dict(
+        date="2026-12-22", commit=git_head(), setup=dict(n_el=I.N_EL, t_snap=I.T_SNAP),
+        fit=dict(val={dom: {r: {s: fd[dom]["val"][r][s] for s in LP_SCEN_1222} for r in LP_ROWS_1222} for dom in doms},
+                 mean=fit["mean_val_gospa"], winner=fit["winner"], settings=fit["settings"],
+                 tree_depth={dom: {M: fd[dom]["regimes"][M]["tree_depth"] for M in ("1", "2")} for dom in doms},
+                 grid=dict(lam=fd["synth"]["lam_grid"], p=fd["synth"]["p_grid"]),
+                 features=fd["synth"]["features"]),
+        estimator=run["meta"]["lp_estimator"]["kind"], lambda_model=run["meta"]["mfocuss_lambda_model"],
+        rule=dict(leaves=raw["settings"]["rule_leaves"], used=raw["cells"]["single"].get("leaf_used", {})),
+        train={dom: obj(log(dom)) for dom in doms},
+        lever=json.loads((RES / "du_single_lever.json").read_text(encoding="utf-8"))["val_objective"],
+        bench=dict(cells=cells, cols=cols, boot=B._BOOT),
+        regress=dict(last=hist[-1].split(",")[1] if len(hist) > 1 else None, golden=REGRESS_GOLDEN.exists()),
+        checks=dict(refcheck=ref["summary"], ref_verdict=ref["verdict"], gui=rounds,
+                    seed_verify=json.loads((RES / "seed_verify.json").read_text(encoding="utf-8"))["pass"],
+                    hof_parity=json.loads((RES / "hof_parity.json").read_text(encoding="utf-8"))["pass"]),
+    )
+
+
+def _tally_1222(d, key):
+    w = [c[key] for c in d["bench"]["cells"]]
+    return dict(beats=w.count("beats"), ties=w.count("ties with"), trails=w.count("trails"))
+
+
+def _mean_1222(d, side, row, pairs=True):
+    v = [c[side][row] for c in d["bench"]["cells"] if (c["scen"] != C.SCEN_LAB["single"]) == pairs]
+    return float(np.mean(v))
+
+
+def _one_1222(d, row, dom):
+    return d["fit"]["val"][dom][row]["single"]["gospa"]
+
+
+def bottom_1222(d):
+    HOF, TAB = "Hof rule (bench's Hof raw)", "retired table"
+    tm, dt, dm = (_tally_1222(d, k) for k in ("tuned_vs_mf", "du_vs_tuned", "du_vs_mf"))
+    nc = len(d["bench"]["cells"])
+    m = d["fit"]["mean"]
+    gui = [v for _, v in d["checks"]["gui"]]
+    return [
+        ("One source: Hof's rule, not the table",
+         f"Validation GOSPA, one source: synthetic {_one_1222(d, TAB, 'synth'):.2f} → {_one_1222(d, HOF, 'synth'):.2f}°, "
+         f"DataSim {_one_1222(d, TAB, 'datasim'):.2f} → {_one_1222(d, HOF, 'datasim'):.2f}°."),
+        ("Two estimators, one switch",
+         f"Tree (gridded) and net (gridless) pick λ and p per scene. Mean validation GOSPA: tree {m['tree']:.2f}°, "
+         f"net {m['net']:.2f}°. Deployed: the {d['estimator']}."),
+        ("MFOCUSS tuned on the bench",
+         f"Against MFOCUSS + ML refine: beats {tm['beats']}, ties {tm['ties']}, trails {tm['trails']} of {nc} cells. "
+         f"Pairs, mean GOSPA {_mean_1222(d, 'now', 'MFOCUSS'):.2f} → {_mean_1222(d, 'now', 'MFOCUSS tuned'):.2f}°."),
+        ("DU starts from the tuned pair",
+         f"Against MFOCUSS tuned: beats {dt['beats']}, ties {dt['ties']}, trails {dt['trails']} of {nc} cells. "
+         f"Against MFOCUSS: beats {dm['beats']}, trails {dm['trails']}."),
+        ("A nightly regression check",
+         "120 bench scenes, every row, each night. "
+         + ("Golden stored." if d["regress"]["golden"] else "The golden waits for your approval.")),
+        ("Checked", f"MATLAB reference: {d['checks']['ref_verdict']}"
+                    + (lambda m: f", {m[1]} scenes" if m else "")(re.search(r"(\d+ of \d+)", d['checks']['refcheck']))
+                    + f". Explorer: {len(gui)} GUI check round{'s' if len(gui) != 1 else ''}, last {gui[-1] if gui else 'none'}."),
+    ]
+
+
+def oneline_1222(d):
+    return "Hof's rule for one source; λ and p per scene; DU on top; a nightly regression"
+
+
+def flow_1222(sl, x, y, w, h, gap, boxes, col):
+    """Boxes left to right, joined by arrows: (title, text) each."""
+    for k, (head, txt) in enumerate(boxes):
+        bx = x + k * (w + gap)
+        B._add_card(sl, bx, y, w, h, fill=B.COL_CARD_BG, line=col)
+        B._add_text(sl, bx + 0.1, y + 0.08, w - 0.2, 0.4, head, size=15, bold=True, color=col, align=PP_ALIGN.CENTER)
+        B._add_text(sl, bx + 0.1, y + 0.5, w - 0.2, h - 0.55, txt, size=13, color=B.COL_TEXT, align=PP_ALIGN.CENTER)
+        if k:
+            B._arrow(sl, bx - gap + 0.04, y + h / 2, bx - 0.04, y + h / 2, col)
+
+
+def s_rule_1222(b, d):
+    sl = part_slide(b, "consider", "One source: Hof's λ rule replaces the table", 1, 5)
+    C.pic(sl, str(FIGD / "2026-12-22_mf_2.png"), 0.35, 1.1, w=7.6)
+    sym = {"noiseFloorCV": "c_ν", "topEigDominance": "δ₁"}
+    cond = lambda cs: ", ".join(sym.get(c.split(" ")[0], c.split(" ")[0]) + c[len(c.split(" ")[0]):] for c in cs)
+    R = d["rule"]
+    rows = [["Leaf: path", "λ", "Picked"]] + [[cond(l["cond"]), f"{l['lambda']:g}", str(R["used"].get(str(l["node"]), 0))]
+                                            for l in R["leaves"]]
+    t = C.table(sl, 8.2, 1.2, 4.8, rows, [3.1, 0.8, 0.9], size=12, head_fill=B.THEMES["Overview"][0])
+    center(t, (1, 2), range(len(rows)))
+    HOF, TAB = "Hof rule (bench's Hof raw)", "retired table"
+    bl(sl, 8.2, 3.6, 4.8, 3.4, [
+        ("Was:", "the retired λ table."),
+        ("Now:", "Hof's deployed lambda_rule, a byte copy of Hof's file."),
+        ("Picked:", f"leaf use on {sum(R['used'].values())} new one-source scenes."),
+        ("Pairs:", "unchanged; the rule is for one source."),
+        ("Validation:", f"synthetic {_one_1222(d, TAB, 'synth'):.2f} → {_one_1222(d, HOF, 'synth'):.2f}°; "
+                        f"DataSim {_one_1222(d, TAB, 'datasim'):.2f} → {_one_1222(d, HOF, 'datasim'):.2f}°.")],
+       size=14, gap=3)
+
+
+def s_estimators_1222(b, d):
+    sl = part_slide(b, "consider", "λ and p per scene: two estimators, one switch", 2, 5)
+    C.pic(sl, str(FIGD / "2026-12-22_mft_2.png"), 0.35, 1.1, w=7.6)
+    F = d["fit"]
+    st = F["settings"]
+    bl(sl, 8.2, 1.2, 4.8, 5.8, [
+        ("Input:", f"{len(F['features'])} features of the scene's covariance and beam, and the source count."),
+        ("Tree (gridded):", "Hof's rule learner; each leaf picks one grid pair."),
+        ("Net (gridless):", f"{st['net_hidden']} tanh units; λ, p anywhere in the grid's box."),
+        ("Fitted to:", "the lowest mean squared GOSPA, as the bench scores."),
+        ("Grid:", f"{len(F['grid']['lam'])} λ × {len(F['grid']['p'])} p, swept per scene."),
+        ("Switch:", f"eval_150.LP_ESTIMATOR; deployed: the {d['estimator']}."),
+        ("Held:", "λ, p constant over iterations; convergence still ends the run.")], size=14, gap=3)
+    C.label(sl, 0.35, 5.45, 7.6, 0.6, "Left: one scene's GOSPA over the grid; the best cell, MFOCUSS's pair, "
+            "and the two estimators' picks.", size=12, align=PP_ALIGN.LEFT)
+
+
+def s_du_1222(b, d):
+    sl = part_slide(b, "consider", "DU-MFOCUSS now starts from MFOCUSS tuned", 3, 5)
+    col = B.THEMES["Overview"][0]
+    flow_1222(sl, 0.4, 1.3, 2.85, 1.55, 0.35, [
+        ("1. Scene", "covariance R̂, beam, source count"),
+        ("2. Estimator", f"the {d['estimator']} picks λ̂, p̂"),
+        ("3. DU layers", "v_k = σ(logit v̂ + 20·tanh(u_k/20))"),
+        ("4. Refine", "the deployed row's ML refinement")], col)
+    rows = [["Validation × MFOCUSS tuned", "One source", "Two sources"]]
+    lab = {"synth": "Synthetic", "datasim": "DataSim"}
+    for dom, o in d["train"].items():
+        rows.append([lab[dom]] + [f"{o[M]:.3f}" for M in ("1", "2")])
+    t = C.table(sl, 0.4, 3.3, 6.0, rows, [2.8, 1.6, 1.6], size=14, head_fill=col)
+    center(t, (1, 2), range(len(rows)))
+    dt = _tally_1222(d, "du_vs_tuned")
+    bl(sl, 6.8, 3.3, 6.2, 3.8, [
+        ("Anchor:", "zero coefficients give MFOCUSS tuned exactly."),
+        ("Before:", "the anchor was MFOCUSS with Hof's λ, p schedule."),
+        ("Training:", "CMA-ES, warm-started from the 20 Dec DU."),
+        ("Below 1:", "DU beats its anchor on validation."),
+        ("Bench:", f"beats {dt['beats']}, ties {dt['ties']}, trails {dt['trails']} against MFOCUSS tuned."),
+        ("One source:", "DU's own output ties its anchor. A start from the old DU's schedule "
+                        f"scored {d['lever']['reanchored_synth']:.3f} vs {d['lever']['first_pass']['synth']:.3f} "
+                        "(synthetic); not adopted.")],
+       size=15, gap=3)
+
+
+def s_explorer_1222(b, d):
+    from PIL import Image
+    sl = part_slide(b, "consider", "See it in the Explorer: tuned λ, p and DU's layers", 4, 5)
+    y = 1.1
+    for f in GUI_SHOTS_1222:
+        path = FIGD / f"2026-12-22_{f}.png"
+        C.pic(sl, str(path), 0.35, y, w=SHOT_W_1222)
+        with Image.open(path) as im:
+            y += SHOT_W_1222 * im.height / im.width + SHOT_GAP_1222
+    gui = d["checks"]["gui"]
+    x = 0.35 + SHOT_W_1222 + 0.3
+    bl(sl, x, 1.2, B.SLIDE_W - 0.4 - x, 5.9, [
+        ("Where:", "Estimator tab, step Output, sub-step a."),
+        ("Top:", "MFOCUSS tuned: one λ̂ and one p̂ in every layer."),
+        ("Bottom:", "DU-MFOCUSS moves λ_k, p_k; dotted, hollow ✧: its anchor."),
+        ("Switches:", "estimator tree or net; MFOCUSS's λ model rule or threshold."),
+        ("Checked:", ", ".join(f"{j} {v}" for j, v in gui) + " (gui-check rounds).")], size=15, gap=3)
+
+
+def s_regress_1222(b, d):
+    sl = part_slide(b, "consider", "A nightly regression check", 5, 5)
+    col = B.THEMES["Overview"][0]
+    flow_1222(sl, 0.4, 1.3, 2.85, 1.55, 0.35, [
+        ("1. You approve", "the repo is good: store the golden"),
+        ("2. Golden", "120 bench scenes, every row"),
+        ("3. Each night", "the same scenes, 02:30, on the CPU"),
+        ("4. Compare", "estimates, GOSPA, MAP, inputs")], col)
+    rows = [["Verdict", "Meaning"], ["PASS", "nothing changed"],
+            ["INTENDED", "only registered rows changed; shows what each did"],
+            ["UNEXPECTED", "another row changed: a mistake to find"],
+            ["NO_GOLDEN", "no golden stored yet"], ["ERROR", "the run crashed"]]
+    C.table(sl, 0.4, 3.3, 7.0, rows, [1.9, 5.1], size=14, head_fill=col)
+    rg = d["regress"]
+    bl(sl, 7.8, 3.3, 5.2, 3.8, [
+        ("Designed change:", "register its rows first (regress.py intend)."),
+        ("Report:", "data/regress/LATEST.md, one line per night in history.csv."),
+        ("Now:", ("golden stored" if rg["golden"] else "the golden waits for your approval")
+                 + (f"; last run {rg['last']}." if rg["last"] else ".")),
+        ("Nightly task:", "installed after the golden.")], size=15, gap=3)
+
+
+def s_fit_1222(b, d):
+    sl = part_slide(b, "tables", "Table 1: choosing λ and p, validation scenes [GOSPA, deg]", 1, 2)
+    F = d["fit"]
+    lab = {"synth": "Synthetic", "datasim": "DataSim"}
+    for k, dom in enumerate(("synth", "datasim")):
+        x = 0.4 + k * 6.35
+        rows = [[lab[dom]] + [C.SCEN_LAB[s] for s in LP_SCEN_1222]]
+        keep = [r for r in LP_ROWS_1222 if r != LP_ORACLE_1222]
+        for r in LP_ROWS_1222:
+            rows.append([LP_ROWS_1222[r]] + [f"{F['val'][dom][r][s]['gospa']:.2f}" for s in LP_SCEN_1222])
+        t = C.table(sl, x, 1.2, 6.1, rows, [1.6, 0.9, 0.9, 0.9, 0.9, 0.9], size=12, head_fill=B.THEMES["Results"][0])
+        center(t, range(1, 6), range(len(rows)))
+        for j, s in enumerate(LP_SCEN_1222, 1):
+            ii = [i for i, r in enumerate(LP_ROWS_1222, 1) if r != LP_ORACLE_1222]
+            v = [round(F["val"][dom][r][s]["gospa"], 2) for r in keep]
+            heat(t, [(i, j) for i in ii], v)
+            for i, x in zip(ii, v):                 # the column's lowest choice in bold
+                t.cell(i, j).text_frame.paragraphs[0].font.bold = x == min(v)
+    n = F["val"]["synth"]["net"]
+    C.label(sl, 0.4, 4.0, 12.5, 1.2,
+            "Validation scenes: held out of the fit; " + ", ".join(f"{C.SCEN_LAB[s]} {n[s]['n']}" for s in LP_SCEN_1222)
+            + " (synthetic). Colour: best green, worst red, per column; per-scene best is a floor, not a choice.\n"
+            f"Mean over both domains' scene types: tree {F['mean']['tree']:.2f}°, net {F['mean']['net']:.2f}°; "
+            f"the net wins unless the tree is better by more than {F['settings']['tie_rel']:.0%}.",
+            size=12, align=PP_ALIGN.LEFT)
+
+
+def s_bench_1222(b, d):
+    T = d["bench"]
+    sl = part_slide(b, "tables", "Table 2: the bench's MFOCUSS rows, 20 Dec → today [GOSPA, deg]", 2, 2)
+    sym = {"beats": "▼", "ties with": "=", "trails": "▲"}
+    word = lambda w: w.replace(" with", "")
+    rows = [["Scenario", "Train → test", "MFOCUSS + ML refine", "", "MFOCUSS tuned + ML refine", "vs MFOCUSS",
+             "DU-MFOCUSS", "", "DU vs tuned"]]
+    for k, c in enumerate(T["cells"]):
+        rows.append([c["scen"] if k % len(T["cols"]) == 0 else "", c["col"],
+                     f"{c['before']['MFOCUSS']:.2f} → {c['now']['MFOCUSS']:.2f}", sym[c["vs_before"]["MFOCUSS"]],
+                     f"{c['now']['MFOCUSS tuned']:.2f}", word(c["tuned_vs_mf"]),
+                     f"{c['before']['DU-MFOCUSS']:.2f} → {c['now']['DU-MFOCUSS']:.2f}", sym[c["vs_before"]["DU-MFOCUSS"]],
+                     word(c["du_vs_tuned"])])
+    t = C.table(sl, 0.4, 1.15, 12.5, rows, [1.5, 1.4, 1.9, 0.5, 1.9, 1.3, 1.9, 0.5, 1.6], size=12,
+                head_fill=B.THEMES["Results"][0])
+    center(t, range(2, 9), range(len(rows)))
+    paint = lambda cell, w: (setattr(cell.text_frame.paragraphs[0].font, "bold", w != "ties with"),
+                             setattr(cell.text_frame.paragraphs[0].font.color, "rgb",
+                                     B.COL_OK if w == "beats" else B.COL_WARN if w == "trails" else B.COL_TEXT))
+    for i, c in enumerate(T["cells"], 1):
+        t.rows[i].height = Inches(0.3)
+        paint(t.cell(i, 3), c["vs_before"]["MFOCUSS"])
+        paint(t.cell(i, 5), c["tuned_vs_mf"])
+        paint(t.cell(i, 7), c["vs_before"]["DU-MFOCUSS"])
+        paint(t.cell(i, 8), c["du_vs_tuned"])
+    nc = len(T["cols"])
+    for k in range(len(T["cells"]) // nc):
+        r = 1 + k * nc
+        t.cell(r, 0).merge(t.cell(r + nc - 1, 0))
+        t.cell(r, 0).vertical_anchor = MSO_ANCHOR.MIDDLE
+    C.label(sl, 0.4, 6.45, 12.5, 0.8, f"▼ lower (better) than on 20 Dec, = tie, ▲ higher; beats / ties / trails: "
+            f"paired bootstrap, {T['boot']:,} resamples, 95 %. Same 400 scenes per cell.\n"
+            "MFOCUSS's own output changed on one source only (Hof's rule replaced the table): "
+            + ", ".join(f"{c['before']['MFOCUSS (Hof raw)']:.2f} → {c['now']['MFOCUSS (Hof raw)']:.2f}°"
+                        for c in T["cells"][:nc])
+            + ". The ML refinement then ends at the same fit.", size=12, align=PP_ALIGN.LEFT)
+
+
+def s_open_1222(b, d):
+    sl = part_slide(b, "bottom", "Open items and where to look", None, None)
+    bl(sl, 0.5, 1.2, 6.2, 5.5, [
+        ("Golden:", "store it once you approve the repo."),
+        ("Nightly:", "install the task after the golden."),
+        ("Next batch:", "after the next major progress.")], size=17)
+    C.table(sl, 7.0, 1.2, 5.9, [["Deeper", "Where"],
+                                ["The rule, the estimators", "algorithm deck: MFOCUSS, MFOCUSS tuned"],
+                                ["Per scene", "DoA Explorer: MFOCUSS tuned, step Output"],
+                                ["Scripts", "deck/mf_lp_sweep.py, deck/mf_lp_fit.py"],
+                                ["Regression", "regress/README.md"]], [1.9, 4.0], size=13,
+            head_fill=B.THEMES["Final"][0])
+
+
 BATCHES = [dict(date="2026-12-17", title="Where we stand", data=data_1217, bottom=bottom_1217, oneline=oneline_1217,
                 slides=[s_compare_1217, s_timeline_1217, s_lite_1217, s_pilots_1217,
                         s_rank_1217, s_cells_1217, s_pilot_bench_1217, s_open_1217]),
            dict(date="2026-12-20", title="DU-MFOCUSS: λ and p inside (0, 1)", data=data_1220, bottom=bottom_1220,
                 oneline=oneline_1220,
-                slides=[s_bounds_1220, s_sweep_1220, s_converge_1220, s_explorer_1220, s_bench_1220, s_open_1220])]
+                slides=[s_bounds_1220, s_sweep_1220, s_converge_1220, s_explorer_1220, s_bench_1220, s_open_1220]),
+           dict(date="2026-12-22", title="MFOCUSS: λ and p per scene", data=data_1222, bottom=bottom_1222,
+                oneline=oneline_1222,
+                slides=[s_rule_1222, s_estimators_1222, s_du_1222, s_explorer_1222, s_regress_1222, s_fit_1222, s_bench_1222,
+                        s_open_1222])]
 
 
 # ---------------------------------------------------------------- front slides and the batch frame
@@ -803,8 +1120,9 @@ def main():
 
 
 CONSIDER = {s_compare_1217, s_timeline_1217, s_lite_1217, s_pilots_1217,
-            s_bounds_1220, s_sweep_1220, s_converge_1220, s_explorer_1220}
-TABLES = {s_rank_1217, s_cells_1217, s_pilot_bench_1217, s_bench_1220}
+            s_bounds_1220, s_sweep_1220, s_converge_1220, s_explorer_1220,
+            s_rule_1222, s_estimators_1222, s_du_1222, s_explorer_1222, s_regress_1222}
+TABLES = {s_rank_1217, s_cells_1217, s_pilot_bench_1217, s_bench_1220, s_fit_1222, s_bench_1222}
 
 if __name__ == "__main__":
     main()

@@ -90,7 +90,21 @@ SYM = {
     "G": ("G", r"dictionary atoms: $-85^\circ$ to $85^\circ$ in $0.1^\circ$ steps", "--"),
     "thg": (r"\theta_g", r"azimuth of atom $g$", "deg"),
     "ag": (r"\tilde{\mathbf a}_g", r"unit-norm steering vector of atom $g$", "--"),
-    "lamz": (r"\lambda_0", r"MFOCUSS's starting $\lambda$: the Lambda stage's pick (one source), a fixed value (pairs)", "--"),
+    "lamz": (r"\lambda_0", r"MFOCUSS's $\lambda$: Hof's trained $\lambda$ rule (one source), a fixed value (pairs)", "--"),
+    "rule": (r"\operatorname{rule}", r"Hof's deployed $\lambda$ rule: a depth-2 tree on $c_\nu$ and $\delta_1$ (2026-11-23)", "--"),
+    "cnu": (r"c_\nu", r"noise-floor CV: std over mean of $\nu_2,\dots,\nu_N$ (Hof's noiseFloorCV)", "--"),
+    "dom1": (r"\delta_1", r"top-eigenvalue dominance $\nu_1/\sum_j\nu_j$ (Hof's topEigDominance)", "--"),
+    "bpk": (r"\beta_{\mathrm{pk}}", r"peak-to-mean beam power, $\max_g b_g/\operatorname{mean}_g b_g$ (Hof's peakBeamRatio)", "--"),
+    "bgm": (r"b_g", r"beam power at atom $g$: $\tfrac1T\sum_t|\tilde{\mathbf a}_g^H\mathbf x_t|^2$", "power"),
+    "fvec": (r"\mathbf f", r"the scene's 7 data features (Hof's pre-DF features that change with the data)", "--"),
+    "ftil": (r"\tilde{\mathbf f}", r"standardized features: $(\mathbf f-\text{mean})/\text{std}$ over training, clipped at $\pm5$", "--"),
+    "lphat": (r"\hat\lambda,\ \hat p", r"MFOCUSS tuned's per-scene $\lambda$ and $p$, used in every layer", "--"),
+    "leaf": (r"\mathcal L(\mathbf f)", r"the tree's leaf the features reach; it stores one grid pair $(\lambda,p)$", "--"),
+    "W12": (r"\mathbf W_1,\mathbf b_1,\mathbf W_2,\mathbf b_2", r"the net's weights: 7 features, 16 tanh units, 2 outputs", "--"),
+    "onet": (r"o_1,\ o_2", r"the net's two outputs", "--"),
+    "lu": (r"l_j,\ u_j", r"the grid's least and largest $\operatorname{logit}\lambda$ ($j=1$) and $\operatorname{logit}p$ ($j=2$)", "--"),
+    "sigf": (r"\operatorname{sig}(u)", r"logistic function $1/(1+e^{-u})$", "--"),
+    "GOS": (r"\operatorname{GOSPA}", r"the bench's set error: matched angle errors and misses, $c=10^\circ$, $p=2$", "deg"),
     "zn": (r"\mathbf z_n", r"token $n$: covariance row $n$ ($n\le N$) or snapshot $t$ ($n=N+t$), as $[\operatorname{Re}\ \operatorname{Im}]$", "--"),
     "fro": (r"\lVert\cdot\rVert_F", "Frobenius norm: root of the summed squared magnitudes", "--"),
     "xr": ("x", "any real activation inside the CNN", "--"),
@@ -123,7 +137,7 @@ SYM = {
     "Xi": (r"\boldsymbol\Xi", r"MFOCUSS update matrix", "--"),
     "H": ("H", "eigen-entropy of the scaled covariance", "nats"),
     "q": (r"q_i", r"eigenvalue share $\nu_i/\sum_j\nu_j$ (of the scaled covariance)", "--"),
-    "lam0": (r"\lambda^0_k,\ p^0_k", r"MFOCUSS's own schedule (what DU starts from)", "--"),
+    "lam0": (r"\lambda^0_k,\ p^0_k", r"DU's anchor: MFOCUSS tuned's $(\hat\lambda,\hat p)$ in every layer $k$", "--"),
     "dlam": (r"\Delta^{\lambda}_k,\ \Delta^{p}_k", r"DU's learned log-odds shifts on $\lambda$ and $p$ in layer $k$", "--"),
     "dmax": (r"\Delta_{\max}", r"bound on $|\Delta_k|$: keeps $\lambda_k,p_k$ strictly inside $(0,1)$", "--"),
     "logit": (r"\operatorname{logit}v", r"$\ln\frac{v}{1-v}$: maps $(0,1)$ onto the real line", "--"),
@@ -530,6 +544,8 @@ OUT_EXACT = r"$\hat{\boldsymbol\theta}$ \small($M$, edge: fewer)"
 EX0 = {"X": r"$5\times8$", "N": "5", "T": "8"}
 
 ALGS = {}
+SECTIONS = ["ml", "ml2d", "mlap", "ref", "music", "mfocuss", "mft", "iaa", "du", "ssn", "dfm", "lite"]   # the deck's order
+sec = lambda k: SECTIONS.index(k) + 1                                    # a section's number, for cross-references
 
 # ---------------------------------------------------------------- 1. ML (beamscan)
 ALGS["ml"] = dict(
@@ -895,7 +911,7 @@ ALGS["mfocuss"] = dict(
     inp=IN_X, out=OUT_EXACT,
     intro=[("What:", "Hof's MFOCUSS: iteratively reweighted sparse recovery over the dictionary."),
            ("Own output:", "the “MFOCUSS (Hof raw)” row; the bench's baseline."),
-           ("DU-MFOCUSS", "unrolls exactly these layers (section 8).")],
+           ("DU-MFOCUSS", f"unrolls exactly these layers (section {sec('du')}).")],
     diag_syms=["X", "N", "T", "gamma", "lam", "p", "Bm", "SMF", "thatv", "M", "G"], diag_ex=dict(EX0, M="2", G="1701"),
     notes=f"HofDOA.mfocuss ({loc(HF, 'mfocuss')}), mfocuss_core ({loc(HF, 'mfocuss_core')}); instance mfocuss_hof in eval_150 "
           f"with pair_lambda ({loc(EV, 'PAIR_LAMBDA')}).",
@@ -910,22 +926,28 @@ ALGS["mfocuss"] = dict(
              syms=["gamma", "s", "thg", "g", "G", "theta", "tstar"], ex={"G": "1701", "tstar": gt_txt("pair")},
              code=f"HofDOA.mfocuss ({loc(HF, 'mfocuss')})"),
         dict(title="Regularisation schedule", arrow=r"$(\lambda_k,p_k)$", fig="mf_2", scene="both",
-             eqs=[r"$M=1$: $\ \displaystyle H=-\sum_i q_i\ln q_i,\ \ \lambda_0=$ bucket whose median $H$ is nearest",
+             eqs=[r"$M=1$: $\ \lambda_0=\operatorname{rule}(c_\nu,\delta_1)$,\quad $\displaystyle "
+                  r"c_\nu=\frac{\operatorname{std}(\nu_2,\dots,\nu_N)}{\operatorname{mean}(\nu_2,\dots,\nu_N)},\ \ "
+                  r"\delta_1=\frac{\nu_1}{\sum_j\nu_j}$",
                   r"$M=2$: $\ \lambda_0=3\cdot10^{-4}$;\quad then $\lambda_k=\lambda_0,\ p_k=0.01$ for all $k$"],
-             does="sets every layer's regularisation. One source: Hof's Lambda stage. Pairs: a fixed value.",
+             does="sets every layer's regularisation. One source: Hof's trained λ rule. Pairs: a fixed value.",
              io="the snapshots and M in; 50 pairs of (λ, p) out.",
-             why=["Hof's Lambda stage put most pairs where MFOCUSS pruned to one atom.",
+             why=["One source: Hof's deployed λ estimator, a no-harm tree on two eigen features.",
+                  "It replaced the eigen-entropy table on 2026-12-22, as in Hof.",
                   "Pair λ re-scanned on the current generator (dev). Mean raw GOSPA by λ: "
                   + ", ".join(f"{k}: {v['raw']:.2f}°" for k, v in lam_rows.items()) + "."],
-             syms=["lamz", "lam", "p", "k", "H", "q", "i", "nu", "M"],
+             syms=["lamz", "lam", "p", "k", "rule", "cnu", "dom1", "nu", "i", "N", "M"],
              ex={"lamz": V("mf_2", r"\lambda_0 (one source)") + " (one), " + V("mf_2", r"\lambda_0 (pair)") + " (pair)",
-                 "lam": r"$\lambda_0$ in every layer",
-                 "p": V("mf_2", "p_k"), "H": V("mf_2", "H (one source)"), "M": "1 (left), 2 (right)"},
-             note=f"mf_pair_lambda_scan_dec07.json: rule '{mfl['meta']['rule']}', chosen {mfl['meta']['chosen']:g} "
+                 "lam": r"$\lambda_0$ in every layer", "p": V("mf_2", "p_k"),
+                 "cnu": V("mf_2", r"c_\nu (one source)"), "dom1": V("mf_2", r"\delta_1 (one source)"),
+                 "N": "5", "M": "1 (left), 2 (right)"},
+             note=f"One-source λ: src/methods_pack/hof_lambda_rule.json, a byte copy of Hof's deployed lambda_rule.json; "
+                  f"leaf shares over the first single-source scenes: {V('mf_2', 'leaf shares')}. "
+                  f"mf_pair_lambda_scan_dec07.json: rule '{mfl['meta']['rule']}', chosen {mfl['meta']['chosen']:g} "
                   f"(was {mfl['meta']['previous']:g} until 11-19). Schedules are constant: lambda_growth_rate={HD['lambda_growth_rate']}, "
                   f"p_init=p_min={HD['p_init']}.",
              code=f"HofDOA.mfocuss_schedules ({loc(HF, 'mfocuss_schedules')}), lambda_opt ({loc(HF, 'lambda_opt')}), "
-                  f"eig_entropy ({loc(HF, 'eig_entropy')}), schedules ({loc(HF, 'schedules')})"),
+                  f"eig_features ({loc(HF, 'eig_features')}), predict_lambda_rule ({loc(HF, 'predict_lambda_rule')})"),
         dict(title="MFOCUSS layers", arrow=r"$\mathbf B$, $G\times T$", fig="mf_3", scene="pair",
              eqs=[r"$\displaystyle \tilde{\mathbf A}_{\mathcal I}\mathbf D=\mathbf U\operatorname{diag}(\varsigma_i)\mathbf V^H,"
                   r"\quad \omega_i=\frac{\sqrt{\varsigma_i}}{\varsigma_i+\sqrt{\lambda_k}}$",
@@ -944,35 +966,147 @@ ALGS["mfocuss"] = dict(
                   "omega = s/(s^2 + sqrt(lambda_k)); ported as is.",
              code=f"HofDOA.mfocuss_core ({loc(HF, 'mfocuss_core')})"),
         dict(title="Power spectrum + peaks", arrow=r"own $\hat{\boldsymbol\theta}$", fig="mf_4", scene="pair",
-             eqs=[r"$\displaystyle S_{\mathrm{MF}}(\theta_g)=10\log_{10}\Big(\tfrac1T\sum_t|B_{gt}|^2\Big)$",
+             eqs=[r"$\displaystyle S_{\mathrm{MF}}(\theta_g)=10\log_{10}\Big(\tfrac1T\sum_t|B_{gt}/c|^2\Big)$",
                   r"$\displaystyle \{\hat\theta_m\}=\operatorname{findpeaks}_M^{\,\delta_{\min}}(S_{\mathrm{MF}}:|\theta_g|\le70^\circ)$,"
                   r" drop peaks $<-120$ dB"],
              does="reads the M largest peaks of the recovered power.",
              io="the source estimate in; MFOCUSS's own output (“Hof raw”) out.",
              why=["Hof's read-out: the same peak rule as ML and MUSIC.",
                   f"Short of two on {short_pct('MFOCUSS (Hof raw)'):.0f} % of pair scenes."],
-             syms=["SMF", "Bm", "fp", "that", "M", "dmin", "thg", "theta", "tstar"],
+             syms=["SMF", "Bm", "c", "T", "fp", "that", "M", "dmin", "thg", "theta", "tstar"],
              ex={"that": V("mf_4", "raw"), "M": "2", "dmin": r"3^\circ", "tstar": gt_txt("pair")},
              code=f"HofDOA.mfocuss ({loc(HF, 'mfocuss')})"),
         refine_block("mf_5", "MFOCUSS", "MFOCUSS (Hof raw)", "MFOCUSS"),
     ],
     pseudo=[(r"if $\arg\max_g s(\theta_g)\in\{1,G\}$: \textbf{return} $\emptyset$", "as ML", 1, "_skip_edge_ml"),
-            (r"$(\lambda_k,p_k)_{k<K}\leftarrow$ pair: $\lambda_0=3\cdot10^{-4}$; one: Lambda stage", "the layers' regularisation", 2,
-             "mfocuss_schedules"),
+            (r"$(\lambda_k,p_k)_{k<K}\leftarrow$ pair: $\lambda_0=3\cdot10^{-4}$; one: $\operatorname{rule}(c_\nu,\delta_1)$",
+             "the layers' regularisation", 2, "mfocuss_schedules"),
             (r"$\gamma\leftarrow s/\lVert s\rVert_2$", "start from the beamscan", 1, "mfocuss"),
             (r"for $k=1..K$: prune $\gamma_g\le" + PRUNE_TXT + r"$; SVD of $\tilde{\mathbf A}_{\mathcal I}\mathbf D$", "keep live atoms", 3,
              "mfocuss_core"),
             (r"\quad $\mathbf B\leftarrow\mathbf D\mathbf V\operatorname{diag}(\omega)\mathbf U^H c\mathbf X$, rescale; "
              r"$\gamma_g\leftarrow(\tfrac1T\sum_t|B_{gt}|^2)^{1-p_k/2}$", "re-weighted least squares", 3, "mfocuss_core"),
             (r"\quad stop if $\mathbf B$ settles", "convergence test", 3, "mfocuss_core"),
-            (r"$S_{\mathrm{MF}}\leftarrow10\log_{10}\tfrac1T\sum_t|B_{gt}|^2$; findpeaks; drop $<-120$ dB", "own output", 4,
+            (r"$S_{\mathrm{MF}}\leftarrow10\log_{10}\tfrac1T\sum_t|B_{gt}/c|^2$; findpeaks; drop $<-120$ dB", "own output", 4,
              "mfocuss, _peaks"),
             (r"$\hat{\boldsymbol\theta}\leftarrow\operatorname{ml\_refine\_count}(\mathbf X,\text{own},M)$", "fit M sources (section 4)",
              5, "ml_refine_count")],
-    pseudo_syms=["s", "thg", "G", "lam", "p", "k", "K", "gamma", "I", "Ad", "Dg", "UV", "om", "Bm", "c", "X", "T", "SMF", "fp", "mlrc", "M", "thatv"],
+    pseudo_syms=["s", "thg", "G", "lam", "p", "k", "K", "rule", "cnu", "dom1", "gamma", "I", "Ad", "Dg", "UV", "om", "Bm", "c", "X", "T",
+                 "SMF", "fp", "mlrc", "M", "thatv"],
 )
 
-# ---------------------------------------------------------------- 7. IAA + ML refine
+# ---------------------------------------------------------------- 7. MFOCUSS tuned + ML refine (Task 70, 2026-12-22)
+# The user: "implement both estimators with a parameter that switch control between them". The two (lambda, p)
+# estimators are fitted by deck/mf_lp_fit.py on deck/mf_lp_sweep.py's grid; mf_lp_fit.json holds their validation.
+lpf = J("mf_lp_fit.json")
+LP_HOF = "Hof rule (bench's Hof raw)"
+
+
+def lp_val(row, dom="synth", key="gospa"):
+    """mf_lp_fit.json: a row's validation RMS GOSPA (or MAP %), averaged over the five scene types."""
+    return float(np.mean([s[key] for s in lpf["domains"][dom]["val"][row].values()]))
+
+
+def lp_regime(dom="synth"):
+    """The tree depth and the best fixed pair per regime (one source; two or more)."""
+    r = lpf["domains"][dom]["regimes"]
+    return {m: (r[m]["tree_depth"], r[m]["default"]["lambda"], r[m]["default"]["p"]) for m in ("1", "2")}
+
+
+ALGS["mft"] = dict(
+    name="MFOCUSS tuned + ML refine", theme="Background",
+    sub="Bench row “MFOCUSS tuned + ML refine”: MFOCUSS with a per-scene λ and p, then the count-aware ML refinement",
+    inp=IN_X, out=OUT_EXACT,
+    intro=[("What:", "Hof's MFOCUSS with one λ and one p per scene, picked from the scene's features."),
+           ("Estimators:", f"a tree (gridded) or a net (gridless); LP_ESTIMATOR switches them. Deployed: {lpf['winner']}."),
+           ("DU-MFOCUSS", f"starts from this (λ̂, p̂) and learns per-layer shifts (section {sec('du')}).")],
+    diag_syms=["X", "N", "T", "fvec", "lphat", "Bm", "that", "thatv", "M"], diag_ex=dict(EX0, M="2"),
+    notes=f"HofDOA(lp_estimator=...) ({loc(HF, 'mfocuss_schedules')}); eval_150.mfocuss_tuned ({loc(EV, 'mfocuss_tuned')}), "
+          f"LP_ESTIMATOR ({loc(EV, 'LP_ESTIMATOR')}); src/methods_pack/lp_estimator.py; fit deck/mf_lp_fit.py on "
+          f"deck/mf_lp_sweep.py's grid.",
+    blocks=[
+        dict(title="Scene features", arrow=r"$\mathbf f$", fig="mft_1", scene="pair",
+             eqs=[r"$\displaystyle \delta_1=\frac{\nu_1}{\sum_j\nu_j},\quad "
+                  r"c_\nu=\frac{\operatorname{std}(\nu_2,\dots,\nu_N)}{\operatorname{mean}(\nu_2,\dots,\nu_N)},\quad "
+                  r"\beta_{\mathrm{pk}}=\frac{\max_g b_g}{\operatorname{mean}_g b_g}$",
+                  r"$\mathbf f$: these three, the eigen ratios $\nu_1/\nu_2$, $\nu_2/\nu_3$, $\ln(\nu_1/\nu_N)$, the eigen-entropy"],
+             does="reads the scene's shape from the covariance's eigenvalues and the beam.",
+             io="the snapshots in; 7 features out.",
+             why=["Hof's own pre-DF features: no SNR, no source count, no truth.",
+                  "Scale-free: they read the shape, not the power."],
+             syms=["fvec", "dom1", "cnu", "bpk", "bgm", "nu", "i", "N", "g"],
+             ex={"dom1": V("mft_1", r"\delta_1"), "cnu": V("mft_1", r"c_\nu"), "bpk": V("mft_1", r"\beta_{\mathrm{pk}}"),
+                 "N": "5"},
+             note="Hof's other Lambda features are constant for one array at one frequency (frequency, mutual and mean "
+                  "coherence, cond A) or read the simulation's SNR (SNR_dB, crlb_proxy, snr_times_M): left out. "
+                  f"This scene: eigRatio {V('mft_1', 'eigRatio [dB]')} dB, logCond {V('mft_1', 'logCond')}, "
+                  f"eigEntropy {V('mft_1', 'eigEntropy')}, secondEigRatio {V('mft_1', 'secondEigRatio [dB]')} dB.",
+             code=f"HofDOA.scene_features ({loc(HF, 'scene_features')}), eig_features ({loc(HF, 'eig_features')}), "
+                  f"peak_beam_ratio ({loc(HF, 'peak_beam_ratio')})"),
+        dict(title="λ, p estimator", arrow=r"$(\hat\lambda,\hat p)$", fig="mft_2", scene="pair",
+             eqs=[r"tree: $(\hat\lambda,\hat p)=$ the grid pair stored at leaf $\mathcal L(\mathbf f)$",
+                  r"net: $\displaystyle \mathbf o=\mathbf W_2\tanh(\mathbf W_1\tilde{\mathbf f}+\mathbf b_1)+\mathbf b_2$",
+                  r"$\displaystyle \operatorname{logit}\hat\lambda=l_1+(u_1-l_1)\operatorname{sig}(o_1)$;\ $\hat p$ from $o_2$ alike",
+                  r"both fitted to $\min\sum_{\text{scenes}}\operatorname{GOSPA}^2$ of MFOCUSS",
+                  r"one fit per regime: $M=1$, and $M\ge2$"],
+             does="picks one λ and one p for this scene from its features.",
+             io="the features and M in; (λ̂, p̂) out, the same in every layer.",
+             why=[f"Validation GOSPA, Synth, mean of 5 scene types: MFOCUSS {lp_val(LP_HOF):.2f}°, best fixed pair "
+                  f"{lp_val('fixed'):.2f}°, tree {lp_val('tree'):.2f}°, net {lp_val('net'):.2f}°.",
+                  f"The per-scene best grid pair (it reads the truth) reaches {lp_val('oracle'):.2f}°.",
+                  f"Deployed: the {lpf['winner']} (the net unless the tree is over 1 % better)."],
+             syms=["lphat", "fvec", "leaf", "ftil", "W12", "onet", "lu", "sigf", "logit", "GOS", "M"],
+             ex={"lphat": "net " + V("mft_2", r"(\hat\lambda,\hat p)\ net") + "; tree " + V("mft_2", r"(\hat\lambda,\hat p)\ tree"),
+                 "GOS": "net " + V("mft_2", "GOSPA net") + ", tree " + V("mft_2", "GOSPA tree") + ", MFOCUSS "
+                        + V("mft_2", "GOSPA MFOCUSS"), "M": "2"},
+             note=f"Grid: {len(lpf['domains']['synth']['lam_grid'])} λ × {len(lpf['domains']['synth']['p_grid'])} p; "
+                  "tree depth and fixed pair per regime (Synth): "
+                  + "; ".join(f"M{'=1' if m == '1' else '≥2'}: depth {d}, fixed ({l:g}, {p:g})" for m, (d, l, p) in lp_regime().items())
+                  + f". Tree: Hof's lambda_rule learner (minLeaf {lpf['settings']['tree_min_leaf']}, bootstrap "
+                  f"{lpf['settings']['boot']} at {lpf['settings']['boot_conf']}). Net: {lpf['settings']['net_hidden']} tanh units, "
+                  f"Adam on each scene's GOSPA² surface. DataSim: tree {lp_val('tree', 'datasim'):.2f}°, net "
+                  f"{lp_val('net', 'datasim'):.2f}°, MFOCUSS {lp_val(LP_HOF, 'datasim'):.2f}°.",
+             code="lp_estimator.LpTree.predict, LpNet.predict (src/methods_pack/lp_estimator.py); fit: deck/mf_lp_fit.py"),
+        dict(title="MFOCUSS layers at (λ̂, p̂)", arrow=r"$\mathbf B$", fig="mft_3", scene="pair",
+             eqs=[r"$\lambda_k=\hat\lambda,\ \ p_k=\hat p$ in every layer $k$: the MFOCUSS layer of section "
+                  + str(sec("mfocuss")),
+                  r"$\displaystyle \gamma_g\leftarrow\Big(\tfrac1T\sum_t|B_{gt}|^2\Big)^{1-\hat p/2}$"],
+             does="runs Hof's MFOCUSS layers with this scene's own λ and p.",
+             io="the snapshots and (λ̂, p̂) in; the source estimate out.",
+             why=["the same code as MFOCUSS; its stop rule still ends the run.",
+                  "The plot shows these layers against MFOCUSS's last one."],
+             syms=["lphat", "lam", "p", "k", "gamma", "Bm", "T", "theta", "tstar"],
+             ex={"lam": V("mft_3", r"\lambda_k"), "p": V("mft_3", r"p_k"), "k": V("mft_3", "layers run") + " layers run",
+                 "tstar": gt_txt("pair")},
+             code=f"HofDOA.mfocuss_core ({loc(HF, 'mfocuss_core')}) via HofDOA.mfocuss ({loc(HF, 'mfocuss')})"),
+        dict(title="Power spectrum + peaks", arrow=r"own $\hat{\boldsymbol\theta}$", fig="mft_4", scene="pair",
+             eqs=[r"$S_{\mathrm{MF}}(\theta_g)=\text{MFOCUSS's power spectrum of }\mathbf B$",
+                  r"$\operatorname{findpeaks}_M^{\,\delta_{\min}}(S_{\mathrm{MF}})$, drop peaks $<-120$ dB"],
+             does="reads the M largest peaks, as MFOCUSS does.",
+             io="the source estimate in; its own output (“MFOCUSS tuned (raw)”) out.",
+             why=[f"Short of two on {short_pct('MFOCUSS tuned (raw)'):.0f} % of pair scenes (MFOCUSS: {short_pct('MFOCUSS (Hof raw)'):.0f} %).",
+                  f"Own output vs MFOCUSS's: {words('MFOCUSS tuned (raw)', 'MFOCUSS (Hof raw)')}."],
+             syms=["SMF", "Bm", "thg", "fp", "that", "M", "dmin", "theta", "tstar"],
+             ex={"that": V("mft_4", "raw"), "M": "2", "dmin": r"3^\circ", "tstar": gt_txt("pair")},
+             code=f"HofDOA.mfocuss ({loc(HF, 'mfocuss')})"),
+        refine_block("mft_5", "MFOCUSS tuned", "MFOCUSS tuned (raw)", "MFOCUSS tuned"),
+    ],
+    pseudo=[(r"$\mathbf f\leftarrow(\delta_1,c_\nu,\beta_{\mathrm{pk}},\dots)$ of $\hat{\mathbf R}$ and the beam",
+             "the scene's shape", 1, "HofDOA.scene_features"),
+            (r"$(\hat\lambda,\hat p)\leftarrow$ tree: leaf $\mathcal L(\mathbf f)$; net: "
+             r"$\operatorname{sig}(\mathbf W_2\tanh(\mathbf W_1\tilde{\mathbf f}+\mathbf b_1)+\mathbf b_2)$ in the box",
+             "per-scene regularisation", 2, "LpTree.predict / LpNet.predict"),
+            (r"if $\arg\max_g s(\theta_g)\in\{1,G\}$: \textbf{return} $\emptyset$", "as MFOCUSS", 3, "_skip_edge_ml"),
+            (r"$\gamma\leftarrow s/\lVert s\rVert_2$; MFOCUSS's layers with $\lambda_k=\hat\lambda$, $p_k=\hat p$ $\to\mathbf B$",
+             "sparse recovery", 3, "mfocuss_core"),
+            (r"$S_{\mathrm{MF}}$; findpeaks; drop $<-120$ dB", "own output", 4, "mfocuss, _peaks"),
+            (r"$\hat{\boldsymbol\theta}\leftarrow\operatorname{ml\_refine\_count}(\mathbf X,\text{own},M)$",
+             "fit M sources (section 4)", 5, "ml_refine_count")],
+    pseudo_syms=["fvec", "dom1", "cnu", "bpk", "R", "lphat", "leaf", "W12", "ftil", "sigf", "s", "thg", "G", "gamma", "lam", "p",
+                 "k", "Bm", "SMF", "fp", "mlrc", "X", "M", "thatv"],
+)
+
+# ---------------------------------------------------------------- 8. IAA + ML refine
 ALGS["iaa"] = dict(
     name="IAA + ML refine", theme="Background",
     sub="Bench row “IAA + ML refine”: Hof's iterative adaptive approach, then the count-aware ML refinement",
@@ -1040,7 +1174,7 @@ ALGS["du"] = dict(
     sub="Bench row “DU-MFOCUSS + prior refine”: MFOCUSS unrolled with learned per-layer shifts on λ and p",
     inp=IN_X, out=r"$\hat{\boldsymbol\theta}$ \small($M$)",
     intro=[("What:", "MFOCUSS's own layers with learned shifts on λ and p, both inside (0, 1). Then a MAP refinement."),
-           ("Special case:", "all coefficients 0 give MFOCUSS exactly; training starts there."),
+           ("Special case:", f"all coefficients 0 give MFOCUSS tuned (section {sec('mft')}) exactly."),
            ("Learned:", "12 coefficients per count; trained by an evolution strategy, no backprop.")],
     diag_syms=["X", "N", "T", "lam0", "dlam", "lam", "p", "Bm", "thraw", "thref", "thatv"], diag_ex=EX0,
     notes=f"DUHofMFOCUSS.__call__ ({loc(DUF, '__call__')}); ml_refine_count ({loc(EV, 'ml_refine_count')}); "
@@ -1048,12 +1182,12 @@ ALGS["du"] = dict(
     blocks=[
         dict(title="MFOCUSS front end", arrow=r"$\gamma^{(0)},\ (\lambda^0_k,p^0_k)$", fig="du_1", scene="pair",
              eqs=[r"$\displaystyle \gamma^{(0)}_g=\frac{s(\theta_g)}{\lVert s\rVert_2},\qquad"
-                  r"(\lambda^0_k,p^0_k)=\text{MFOCUSS's schedule (section 6, block 2)}$"],
-             does="runs MFOCUSS's own start: beamscan weights and its λ, p schedule.",
-             io="the snapshots in; starting weights and the schedule out.",
-             why=["DU changes only what MFOCUSS learns badly; the rest stays Hof's.",
-                  "So DU holds MFOCUSS as its special case."],
-             syms=["gamma", "s", "thg", "lam0", "k", "theta", "tstar"],
+                  r"(\lambda^0_k,p^0_k)=(\hat\lambda,\hat p)\ \text{of MFOCUSS tuned (section " + str(sec("mft")) + r", block 2)}$"],
+             does="runs MFOCUSS tuned's start: beamscan weights and its per-scene λ and p.",
+             io="the snapshots in; starting weights and the anchor schedule out.",
+             why=["DU changes only the schedule; the rest stays Hof's.",
+                  "So DU holds MFOCUSS tuned as its special case."],
+             syms=["gamma", "s", "thg", "lam0", "lphat", "k", "theta", "tstar"],
              ex={"lam0": V("du_1", r"\lambda^0") + ", " + V("du_1", "p^0"), "tstar": gt_txt("pair")},
              code=f"DUHofMFOCUSS.schedules ({loc(DUF, 'schedules')}) -> HofDOA.mfocuss_schedules ({loc(HF, 'mfocuss_schedules')})"),
         dict(title="Learned layer shifts", arrow=r"$(\lambda_k,p_k)$", fig="du_2", scene="learned weights (Synth); pair: the example scene's schedule",
@@ -1065,7 +1199,7 @@ ALGS["du"] = dict(
              io="MFOCUSS's schedule in; DU's schedule out, both strictly inside (0, 1).",
              why=["six cosines per shift: few weights, smooth over the 50 layers.",
                   "the log-odds map keeps λ and p inside (0, 1); Δ = 0 gives MFOCUSS exactly.",
-                  f"DU's own output vs MFOCUSS's: {words('DU-MFOCUSS (raw)', 'MFOCUSS (Hof raw)')}."],
+                  f"DU's own output vs MFOCUSS tuned's: {words('DU-MFOCUSS (raw)', 'MFOCUSS tuned (raw)')}."],
              syms=["dlam", "dmax", "logit", "vth", "lam0", "lam", "p", "k", "K"],
              ex={"lam": V("du_2", r"\lambda_k\ (pair)"), "p": V("du_2", r"p_k\ (pair)"),
                  "dmax": V("du_2", r"\Delta_{\max}"), "K": "50"},
@@ -1073,22 +1207,22 @@ ALGS["du"] = dict(
         dict(title="Unrolled MFOCUSS layers", arrow=r"$\mathbf B$", fig="du_3", scene="pair",
              eqs=[r"$\displaystyle \omega_i=\frac{\sqrt{\varsigma_i}}{\varsigma_i+\sqrt{\lambda_k}},\quad"
                   r"\gamma_g\leftarrow\Big(\tfrac1T\sum_t|B_{gt}|^2\Big)^{1-p_k/2}$",
-                  r"the MFOCUSS layer of section 6, with DU's $(\lambda_k,p_k)$"],
+                  r"the MFOCUSS layer of section " + str(sec("mfocuss")) + r", with DU's $(\lambda_k,p_k)$"],
              does="runs Hof's MFOCUSS layers with DU's schedule.",
              io="the weights and DU's schedule in; the source estimate out.",
              why=["the same code as MFOCUSS: only the schedule differs.",
-                  "The plot shows DU's layers against MFOCUSS's last one."],
+                  "The plot shows DU's layers against MFOCUSS tuned's last one."],
              syms=["om", "vs", "lam", "p", "gamma", "Bm", "T", "k", "theta", "tstar"],
              ex={"lam": V("du_3", r"\lambda_k"), "k": V("du_3", "layers run") + " layers run", "tstar": gt_txt("pair")},
              code=f"HofDOA.mfocuss_core ({loc(HF, 'mfocuss_core')}) via HofDOA.mfocuss ({loc(HF, 'mfocuss')})"),
         dict(title="Power spectrum + peaks", arrow=r"$\hat{\boldsymbol\theta}^{\mathrm{raw}}$", fig="du_4", scene="pair",
-             eqs=[r"$\displaystyle S_{\mathrm{MF}}(\theta_g)=10\log_{10}\Big(\tfrac1T\sum_t|B_{gt}|^2\Big),\quad"
+             eqs=[r"$S_{\mathrm{MF}}(\theta_g)=\text{MFOCUSS's power spectrum of }\mathbf B,\quad"
                   r"\operatorname{findpeaks}_M^{\,\delta_{\min}}$"],
              does="reads DU's own angles as MFOCUSS reads its own.",
              io="the source estimate in; DU's own output (“DU-MFOCUSS (raw)”) out.",
              why=["the same read-out keeps DU comparable to MFOCUSS, block for block.",
-                  f"Short of two on {short_pct('DU-MFOCUSS (raw)'):.0f} % of pair scenes (MFOCUSS: {short_pct('MFOCUSS (Hof raw)'):.0f} %)."],
-             syms=["SMF", "Bm", "fp", "thraw", "dmin", "M", "theta", "tstar"],
+                  f"Short of two on {short_pct('DU-MFOCUSS (raw)'):.0f} % of pair scenes (MFOCUSS tuned: {short_pct('MFOCUSS tuned (raw)'):.0f} %)."],
+             syms=["SMF", "Bm", "thg", "fp", "thraw", "dmin", "M", "theta", "tstar"],
              ex={"thraw": V("du_4", "raw (DU)"), "dmin": r"3^\circ", "M": "2", "tstar": gt_txt("pair")},
              code=f"HofDOA.mfocuss ({loc(HF, 'mfocuss')})"),
         dict(title="ML refine, edge angles kept", arrow=r"$\hat{\boldsymbol\theta}^{\mathrm{ref}}$", fig="du_5", scene="pair",
@@ -1120,7 +1254,8 @@ ALGS["du"] = dict(
                   f"Example GOSPA raw / plain refine / prior: {V('du_6', 'GOSPA raw / ML refine / prior')} deg.",
              code=f"du_deploy ({loc(EV, 'du_deploy')}), fit_pairs ({loc(EV, 'fit_pairs')}), coherence ({loc(EV, 'coherence')})"),
     ],
-    pseudo=[(r"$(\lambda^0_k,p^0_k)\leftarrow$ MFOCUSS's schedule; $\gamma\leftarrow s/\lVert s\rVert_2$", "MFOCUSS's own start", 1,
+    pseudo=[(r"$(\lambda^0_k,p^0_k)\leftarrow(\hat\lambda,\hat p)$ of MFOCUSS tuned; $\gamma\leftarrow s/\lVert s\rVert_2$",
+             "MFOCUSS tuned's start", 1,
              "DUHofMFOCUSS.schedules"),
             (r"$\operatorname{logit}\lambda_k\leftarrow\operatorname{logit}\lambda^0_k+\Delta^{\lambda}_k$, $p_k$ likewise",
              "learned schedule, inside (0, 1)", 2, "DUHofMFOCUSS.shifts, bounded"),
@@ -1134,7 +1269,7 @@ ALGS["du"] = dict(
              "how far to trust the fit", 6, "coherence, du_deploy"),
             (r"$\hat{\boldsymbol\theta}\leftarrow\arg\min_{\mathcal C}w\,NT\ln\operatorname{tr}[\mathbf P_A^\perp\hat{\mathbf R}]"
              r"+\sum_m(\theta_m-\hat\theta^{\mathrm{raw}}_m)^2$", "MAP pair near DU's angles", 6, "du_deploy, fit_pairs")],
-    pseudo_syms=["lam0", "dlam", "logit", "lam", "p", "gamma", "s", "Bm", "SMF", "thraw", "thref", "mlrc", "X", "rho", "w", "WW", "Cset", "Pp", "R", "N", "T", "M", "thatv"],
+    pseudo_syms=["lam0", "lphat", "dlam", "logit", "lam", "p", "gamma", "s", "Bm", "SMF", "thraw", "thref", "mlrc", "X", "rho", "w", "WW", "Cset", "Pp", "R", "N", "T", "M", "thatv"],
 )
 
 
@@ -1389,7 +1524,6 @@ def net_params(pre):
 
 
 # ---------------------------------------------------------------- opening, special and closing slides
-SECTIONS = ["ml", "ml2d", "mlap", "ref", "music", "mfocuss", "iaa", "du", "ssn", "dfm", "lite"]
 
 
 def build_algs():
@@ -1430,10 +1564,13 @@ def title_slide():
 
 
 def map_slide():
-    sl = slide("The algorithms in this deck", "Overview", "Eleven sections: ten bench rows and the refinement four of them share")
+    n_ref = sum(1 for k in SECTIONS if k in ALGS and any(b["title"] == "Count-aware ML refinement" for b in ALGS[k]["blocks"])) + 1
+    sl = slide("The algorithms in this deck", "Overview",
+               f"{len(SECTIONS)} sections: {len(SECTIONS) - 1} bench rows and the refinement {n_ref} of them share")
     rows = [["§", "Algorithm", "Bench row", "Blocks", "Kind"]]
     kind = {"ml": "classical (Hof)", "ml2d": "classical", "mlap": "classical", "ref": "shared stage", "music": "classical (Hof) + refine",
-            "mfocuss": "classical (Hof) + refine", "iaa": "classical (Hof) + refine", "du": "unfolded MFOCUSS",
+            "mfocuss": "classical (Hof) + refine", "mft": "Hof + (λ, p) estimator + refine",
+            "iaa": "classical (Hof) + refine", "du": "unfolded MFOCUSS",
             "ssn": "network + MUSIC", "dfm": "network + MAP", "lite": "network + MAP"}
     for i, k in enumerate(SECTIONS):
         if k in ALGS:

@@ -577,16 +577,17 @@ def add_opt_problem_slide():
 
 def add_admm_slide():
     hp = _hof_parity()
-    one = (f"ONE atom kept on the MATLAB check's {hp['pair_scenes']} pairs: {hp['mfocuss_prod_one_atom_pair_scenes']} with the "
-           f"Lambda stage, {hp['mfocuss_one_atom_pair_scenes']} at a fixed λ = 0.99"
+    one = (f"ONE atom kept on the MATLAB check's {hp['pair_scenes']} pairs: {hp['mfocuss_prod_one_atom_pair_scenes']} with "
+           f"Hof's lambda_rule, {hp['mfocuss_one_atom_pair_scenes']} at a fixed λ = 0.99"
            + (f", {hp['mfocuss_bench_one_atom_pair_scenes']} at the bench's pair λ = {hp['pair_lambda']:g}."
               if "mfocuss_bench_one_atom_pair_scenes" in hp else ".")
            if hp and "pair_scenes" in hp else "[run python deck/hof_parity.py]")
-    lam = (f"Over the {hp['scenes']} MATLAB-check scenes, singles and pairs, the stage picks λ = 0.01 on "
-           f"{hp['mfocuss_prod_lambda_hist'].get('0.01', 0)}."
-           if hp and "mfocuss_prod_lambda_hist" in hp else "")
+    lam_top = max(hp["mfocuss_prod_lambda_hist"], key=hp["mfocuss_prod_lambda_hist"].get) \
+        if hp and "mfocuss_prod_lambda_hist" in hp else None
+    lam = (f"Over the {hp['scenes']} MATLAB-check scenes, singles and pairs, the rule picks λ = {lam_top} on "
+           f"{hp['mfocuss_prod_lambda_hist'][lam_top]}." if lam_top else "")
     sl = add_blank("5 · Classical MFOCUSS — Hof's algorithm, the baseline", theme="DUNCS",
-                   subtitle=f"cArray.MFOCUSS_Core, Hof's defaults, ported line for line and MATLAB-checked. λ: Lambda stage (one source), {_PAIR_LAM:g} (pairs).")
+                   subtitle=f"cArray.MFOCUSS_Core, Hof's defaults, ported line for line and MATLAB-checked. λ: Hof's lambda_rule (one source), {_PAIR_LAM:g} (pairs).")
     _add_card(sl, 0.4, 1.15, 12.5, 1.2, fill=COL_CARD_BG2)
     _eq(sl, r"A_{\mathcal{I}}\,\mathrm{diag}(\sqrt{\gamma_{\mathcal{I}}})=U\,\mathrm{diag}(s)\,V^{H},\qquad "
             r"\mu_{\mathcal{I}}=\mathrm{diag}(\sqrt{\gamma_{\mathcal{I}}})\,V\,\mathrm{diag}\!\Big(\frac{\sqrt{s}}{s+\sqrt{\lambda}}\Big)U^{H}Y",
@@ -594,7 +595,7 @@ def add_admm_slide():
     steps = [
         ("1. Scale & start", "RMS 15 · ML weights", r"Y=15\,X/\mathrm{rms}(X),\qquad \gamma^{(0)}=s_{\mathrm{ML}}/\|s_{\mathrm{ML}}\|_2"),
         ("2. Prune & factor", "atoms above −150 dB", r"\mathcal{I}=\{g:\gamma_g>10^{-7.5}\},\qquad A_{\mathcal{I}}\,\mathrm{diag}(\sqrt{\gamma_{\mathcal{I}}})=U\,\mathrm{diag}(s)\,V^{H}"),
-        ("3. Update", f"λ: Lambda stage · pairs {_PAIR_LAM:g}", r"\mu\leftarrow\mu\;\|Y\|_F\,/\,\|A_{\mathcal{I}}\mu\|_F"),
+        ("3. Update", f"λ: lambda_rule · pairs {_PAIR_LAM:g}", r"\mu\leftarrow\mu\;\|Y\|_F\,/\,\|A_{\mathcal{I}}\mu\|_F"),
         ("4. Reweight & stop", "p = 0.01, fixed", r"\gamma_g=\big(\|\mu_{g,:}\|_2^{2}/T\big)^{1-p/2},\qquad \leq 50\ \mathrm{iterations}"),
         ("5. Read DoAs", "findpeaks · ML refinement", r"P_g=\tfrac{1}{T}\sum_t|X_{g,t}|^{2}\ \Rightarrow\ M\ \mathrm{largest\ peaks},\ \geq 3^\circ\ \mathrm{apart},\ |\theta|\leq 70^\circ"),
     ]
@@ -602,8 +603,8 @@ def add_admm_slide():
         "1. Scale & start": "Hof scales the snapshots to RMS 15, the scale its λ values were set for. The old Python port scaled to RMS 1: about 225× the regularization, so it drew a beamformer. The weights start from the ML (beamscan) spectrum on the 0.1° grid over ±85°.",
         "2. Prune & factor": "An atom whose weight falls below −150 dB leaves for good. The SVD of the weighted dictionary gives the regularized pseudo-inverse in closed form.",
         "3. Update": "Hof's step weighs each singular value by √s/(s+√λ), then rescales μ so the fit explains all of ‖Y‖. "
-                     "One source: λ from the Lambda stage, the bucket of nearest median eigenvalue entropy. " + lam
-                     + f" Pairs: λ = {_PAIR_LAM:g}, below Hof's smallest bucket: the stage's large λ pruned them to one atom, "
+                     "One source: λ from Hof's lambda_rule (since 2026-12-22), a depth-2 tree on two eigenvalue features. " + lam
+                     + f" Pairs: λ = {_PAIR_LAM:g}: the retired Lambda stage's large λ pruned them to one atom, "
                        "and 0.01 still fused coherent pairs (the pair-λ slide).",
         "4. Reweight & stop": "p = 0.01 is nearly L0: winner-take-all. It stops after 50 iterations, or once ‖Δμ‖/‖μ‖ < 10⁻² three times running. " + one,
         "5. Read DoAs": "MATLAB findpeaks on the power spectrum. The bench supplies only the source count M and the ±70° cone. "
@@ -622,18 +623,19 @@ def add_admm_slide():
 
 def add_unfold_slide():
     du_b, du_t, du_n = _du_pair_wins()
-    g1 = {m: _E150_CELLS[f"single|{_E150_C0}|{m}"][4] for m in ("MFOCUSS", "DU-MFOCUSS")}
+    g1 = {m: _E150_CELLS[f"single|{_E150_C0}|{m}"][4] for m in ("MFOCUSS", _DU_SPECIAL, "DU-MFOCUSS")}
+    du_bt, du_tt, du_nt = _pair_tally("DU-MFOCUSS", _DU_SPECIAL)
     L_du, X_du, n_du, parts_du = _du_size()
     sl = add_blank("6 · From MFOCUSS to DU-MFOCUSS — deep unfolding", theme="DUNCS",
-                   subtitle="Unroll the MFOCUSS row into K layers; every layer shifts that row's own λ and p, inside (0, 1).")
+                   subtitle="Unroll MFOCUSS tuned into K layers; every layer shifts its per-scene λ̂ and p̂, inside (0, 1).")
     _add_card(sl, 0.4, 1.15, 6.1, 5.75)
     _add_text(sl, 0.6, 1.28, 5.7, 0.35, "Classical vs learned", size=14, bold=True, color=THEMES["DUNCS"][1])
     rows = [
         ("Iterations", "≤ 50, Hof's stop rule", f"{L_du} unrolled layers, same rule"),
-        ("λ (reg.)", f"Lambda stage; pairs {_PAIR_LAM:g}", "λ_MF, learned log-odds shift per layer"),
-        ("p (ℓp)", "0.01, fixed", "p_MF, learned log-odds shift per layer"),
+        ("λ (reg.)", f"lambda_rule; pairs {_PAIR_LAM:g}", "MFOCUSS tuned's λ̂, learned log-odds shift per layer"),
+        ("p (ℓp)", "0.01, fixed", "MFOCUSS tuned's p̂, learned log-odds shift per layer"),
         ("Schedules", "one", "one for M = 1, one for M ≥ 2"),
-        ("Training", "none", "CMA-ES, GOSPA ratio to MFOCUSS"),
+        ("Training", "none", "CMA-ES, GOSPA ratio to MFOCUSS tuned"),
         ("Params", "0", f"{n_du} ({parts_du})"),
     ]
     _add_text(sl, 0.6, 1.78, 1.6, 0.3, "Aspect", size=12, bold=True, color=COL_SUB)
@@ -645,32 +647,33 @@ def add_unfold_slide():
         _add_text(sl, 2.3, yy, 2.0, 0.5, b, size=11, color=COL_SUB)
         _add_text(sl, 4.4, yy, 2.0, 0.5, c, size=11, color=THEMES["DUNCS"][1])
     _add_text(sl, 0.6, 5.55, 5.7, 1.3,
-              "Every layer is one iteration of Hof's MFOCUSS_Core, unchanged. logit λ_k − logit λ_MF and the same for p are "
-              "bounded cosine series in k, so λ_k, p_k stay inside (0, 1); λ_MF, p_MF are what the MFOCUSS row uses on the "
-              "scene. All coefficients zero IS the MFOCUSS row: checked against MATLAB scene by scene.",
+              "Every layer is one iteration of Hof's MFOCUSS_Core, unchanged. logit λ_k − logit λ̂ and the same for p are "
+              "bounded cosine series in k, so λ_k, p_k stay inside (0, 1); λ̂, p̂ are MFOCUSS tuned's picks for the "
+              "scene. All coefficients zero IS MFOCUSS tuned.",
               size=11.5, color=COL_SUB)
     _add_card(sl, 6.65, 1.15, 6.25, 5.75, fill=COL_CARD_BG2)
     _add_text(sl, 6.85, 1.25, 5.9, 0.35, "The deep-unfolding gain (measured)", size=14,
               bold=True, color=THEMES["Final"][1])
     logs = {d: _du_log(d) for d in ("synth", "datasim")}
     one = lambda d: (logs[d]["regimes"]["1"]["mfocuss_val"]["single/raw"], logs[d]["regimes"]["1"]["du_val"]["single/raw"])
-    val = ("Validation GOSPA, MFOCUSS → DU, own output: one source "
+    val = ("Validation GOSPA, MFOCUSS tuned → DU, own output: one source "
            + ", ".join(f"{a:.2f} → {b:.2f}° ({d})" for d in logs for a, b in [one(d)])
            + ". Pairs: worst type and row at " + ", ".join(
-               f"{max(logs[d]['regimes']['2']['best_val_ratios'].values()):.2f} × MFOCUSS ({d})" for d in logs) + ".") \
+               f"{max(logs[d]['regimes']['2']['best_val_ratios'].values()):.2f} × MFOCUSS tuned ({d})" for d in logs) + ".") \
         if all(logs.values()) else "[run python deck/train_du_hof.py and --datasim]"
     bullets(sl, 6.9, 1.78, 5.85, 2.6, [
         val,
-        f"Today ({_E150_C0}, GOSPA): one source, DU {_du_word('single')} MFOCUSS ({g1['DU-MFOCUSS']:.2f}° vs {g1['MFOCUSS']:.2f}°). "
-        f"Pairs: it beats MFOCUSS in {du_b} of {du_n} cells, ties {du_n - du_b - du_t}, trails {du_t} (paired bootstrap, 95\u202f%).",
+        f"Today ({_E150_C0}, GOSPA): one source, DU {_pair_word('single', _E150_C0, 'DU-MFOCUSS', _DU_SPECIAL)} MFOCUSS tuned "
+        f"({g1['DU-MFOCUSS']:.2f}° vs {g1[_DU_SPECIAL]:.2f}°). Pairs: it beats MFOCUSS tuned in {du_bt} of {du_nt} cells, ties "
+        f"{du_nt - du_bt - du_tt}, trails {du_tt}; MFOCUSS (Hof): beats {du_b}, trails {du_t} (paired bootstrap, 95\u202f%).",
         f"Interpretable (each layer is one Hof iteration) and compact: {n_du} learned numbers.",
     ], size=12)
-    _eq(sl, r"\min_{c}\ \overline{\rho}+\max(0,\,\max\,\rho-1),\quad \rho=\mathrm{GOSPA}^{\mathrm{DU}}/\mathrm{GOSPA}^{\mathrm{MF}}",
+    _eq(sl, r"\min_{c}\ \overline{\rho}+\max(0,\,\max\,\rho-1),\quad \rho=\mathrm{GOSPA}^{\mathrm{DU}}/\mathrm{GOSPA}^{\mathrm{MF\,tuned}}",
         6.9, 4.6, h=0.42, center_w=5.85)
     _add_text(sl, 6.9, 5.45, 5.9, 1.3,
               "Not backprop: pruning removes atoms for good, and once one atom is left the spectrum is one-hot, "
               "so every gradient is zero. ρ: per scene type and row (own output, refined). "
-              "The coefficients are kept only if they lose to MFOCUSS on no validation type.",
+              "The coefficients are kept only if they lose to MFOCUSS tuned on no validation type.",
               size=11, color=COL_SUB)
     return sl
 
@@ -1120,10 +1123,10 @@ def add_mfocuss_flow_slide():
     subtitle = "Hof's cArray MFOCUSS, no training, ported line for line in src/methods_pack/hof_doa.py."
     phases = [
         ("A · Lambda stage + ML start", "HofDOA.lambda_opt() · HofDOA.mfocuss()   [hof_doa.py]", [
-            ("Eigen-entropy → λ", "one source: H = −Σ pᵢ log pᵢ of eig(R/max|R|) · nearest bucket median → λ", [
-                "Calc_DOA_Core's Lambda stage, Hof's deployed lambda_threshold rule: 13 λ buckets, one feature.",
-                "One dominant eigenvalue (low entropy) gives λ = 0.01.",
-                f"Pairs skip the stage: the bench sets λ = {_PAIR_LAM:g}; the stage's large λ pruned them to one atom."]),
+            ("Eigen features → λ", "one source: c_ν = std/mean of eig 2..N, δ₁ = eig₁/Σ eig of R/max|R| · tree → λ", [
+                "Hof's deployed lambda_rule (Train_Lambda_Rule, 2026-11-23): a no-harm tree, two features.",
+                f"Its leaves: λ {_RULE_LEAVES}; the eigen-entropy table it replaced is retired.",
+                f"Pairs skip the stage: the bench sets λ = {_PAIR_LAM:g}."]),
             ("ML spectrum → weights", "bf_spectrum · γ⁰ = s/‖s‖₂ (Determine_gamma_init)", [
                 "The beamscan power on Hof's 0.1° grid over ±85° seeds one weight per atom.",
                 "Recovery starts where the beamformer sees energy."]),
@@ -1184,12 +1187,12 @@ def add_iaa_flow_slide():
 
 def add_dumfocuss_flow_slide():
     """Detailed hierarchical block diagram of one DU-MFOCUSS pass (the MFOCUSS row's MFOCUSS_Core, unrolled)."""
-    subtitle = ("The MFOCUSS row unrolled into K layers; each layer shifts that row's own (λ, p) in log-odds, inside (0, 1). "
-                "Zero coefficients reproduce the MFOCUSS row exactly.")
+    subtitle = ("MFOCUSS tuned unrolled into K layers; each layer shifts its per-scene (λ̂, p̂) in log-odds, inside (0, 1). "
+                "Zero coefficients reproduce MFOCUSS tuned exactly.")
     phases = [
         ("A · Schedule", "DUHofMFOCUSS.__call__()   [du_hof_mfocuss.py]", [
-            ("Scale MFOCUSS's own schedule", "λ_k = λ_MF·e^(Bc_λ) · p_k = p_MF·e^(Bc_p)", [
-                "λ_MF, p_MF: what MFOCUSS itself uses on this scene (Lambda stage on one source, the pair λ on two).",
+            ("Shift MFOCUSS tuned's (λ̂, p̂)", "λ_k = σ(logit λ̂ + Δλ_k) · p_k = σ(logit p̂ + Δp_k)", [
+                "λ̂, p̂: MFOCUSS tuned's picks on this scene, from its (λ, p) estimator.",
                 "B is a cosine basis over the layer index; the source count picks the regime's coefficients."]),
         ]),
         ("B · Unrolled MFOCUSS_Core (K layers)", "HofDOA.mfocuss_core()   [hof_doa.py]", [
@@ -2151,7 +2154,7 @@ def add_dumfocuss_deriv2_slide():
         'Row reweighting': 'One weight per GRID ROW (not per entry) enforces the shared support - a direction is either active for all T snapshots or dies for all of them.',
         'Regularized layer (Hof)': "Hof's regularized pseudo-inverse in SVD form, weighting each singular value by sqrt(s)/(s+sqrt(lambda_k)); rows below -150 dB are pruned first. lambda_k trades data fit against sparsity.",
         'Spectrum & readout': "The recovered row powers form the spatial spectrum, and MATLAB findpeaks reads the M largest peaks off it - Hof's own readout. With pruning it is a hard, non-differentiable choice.",
-        'Unfolding (learned)': "K iterations become K layers; each layer shifts the MFOCUSS row's own (λ, p) in log-odds, inside (0, 1), by an amount CMA-ES learns on the bench score. Zero coefficients give no shift, so the untrained network IS the MFOCUSS row, its Lambda stage and pair λ included.",
+        'Unfolding (learned)': "K iterations become K layers; each layer shifts MFOCUSS tuned's per-scene (λ̂, p̂) in log-odds, inside (0, 1), by an amount CMA-ES learns on the bench score. Zero coefficients give no shift, so the untrained network IS MFOCUSS tuned.",
     }
     y = 1.16
     for i, (name, eq) in enumerate(rows):
@@ -3719,8 +3722,12 @@ _E150_PRE = _E150.with_name("eval_150_pre_mfo_iaa.json")
 # alternate. DU-MFOCUSS-guarded matches DU-MFOCUSS on 100% of single-source and 84% of
 # reuse-15 scenes (the classical-floor guard rarely fires). Both remain in eval_150.json.
 _E150_METHODS = ["ML (beamscan)", "ML-2D (joint)", "MUSIC (classical)",
-                 "MFOCUSS", "IAA", "SubspaceNet-MUSIC", "DoAFormer", "DoAFormer-Lite",
+                 "MFOCUSS", "MFOCUSS tuned", "IAA", "SubspaceNet-MUSIC", "DoAFormer", "DoAFormer-Lite",
                  "DU-MFOCUSS"]
+_DU_SPECIAL = "MFOCUSS tuned"      # DU-MFOCUSS's special case since 2026-12-22 (Task 70): its zero-shift output
+# Hof's deployed lambda_rule (MFOCUSS's one-source lambda since 2026-12-22): its leaves' lambda, read from the rule file
+_RULE_LEAVES = ", ".join(f"{v:g}" for v in _json.loads(Path(r"C:/GitHub/DUNCS/src/methods_pack/hof_lambda_rule.json")
+                                                        .read_text(encoding="utf-8"))["tree"]["lambda"] if v is not None)
 # Every row is the method's own output: the local-ML polish that SPICE and DoAFormer once ended
 # with is gone (see "MFOCUSS was not Hof's MFOCUSS"), so there are no "own readout" twins to show.
 _E150_OWN = {}
@@ -4001,7 +4008,7 @@ def _seed_gap_txt(col="Synth-to-Synth"):
 
 def _refined_eq_ml(p=None):
     """(k, n): single-source seeds, over all columns, on which every count-refined row's estimate is ML's
-    (p: a run's traces, default today's)."""
+    (p: a run's traces, default today's; a row that run did not have is skipped)."""
     import numpy as _np
     p = _E150.with_name("eval_150_traces.npz") if p is None else p
     if not p.exists() or not _E150_LABEL:
@@ -4012,6 +4019,8 @@ def _refined_eq_ml(p=None):
         ml = _np.asarray(tr[f"single__{col}____est__ML (beamscan)"], float)
         eq = _np.ones(len(ml), bool)
         for m in _E150_LABEL:
+            if f"single__{col}____est__{m}" not in tr.files:
+                continue
             eq &= _np.all(_np.isclose(_np.asarray(tr[f"single__{col}____est__{m}"], float), ml, atol=1e-9), axis=1)
         k, n = k + int(eq.sum()), n + len(ml)
     return k, n
@@ -4021,7 +4030,8 @@ def _refined_eq_ml_txt():
     r = _refined_eq_ml()
     if r is None:
         return "[run python deck/eval_150.py 400 --add-count]"
-    return (f"The four refined rows (three + ML refine, and DU-MFOCUSS's gate, which refines every single source) return "
+    n_ml = sum(v.endswith("+ ML refine") for v in _E150_LABEL.values())
+    return (f"The {len(_E150_LABEL)} refined rows ({n_ml} + ML refine, and DU-MFOCUSS's gate, which refines every single source) return "
             f"ML's estimate on {r[0]:,} of {r[1]:,} seeds. "
             f"On one source the refinement climbs to the beamscan top, on ML's own {_ML_GRID_DEG:g}° grid.")
 
@@ -4051,7 +4061,10 @@ _E150_READ = {
         _refined_eq_ml_txt(),
         f"Their own outputs differ. Share of seeds within 0.01° of ML: {_seed_gap_txt()}.",
         "SNR is per element at element 3, as in the MATLAB simulation. Under the old whole-array label every row read about 2°.",
-        "ML, MUSIC, MFOCUSS and IAA run Hof's own code, checked against MATLAB. MUSIC, MFOCUSS, IAA and DU-MFOCUSS then take a count-aware ML refinement: the + ML refine rows.",
+        "ML, MUSIC, MFOCUSS and IAA run Hof's own code, checked against MATLAB. "
+        + (lambda a: ", ".join(a[:-1]) + " and " + a[-1])([_shown(m).replace(" + ML refine", "") for m, v in _E150_LABEL.items()
+                                                          if v.endswith("+ ML refine")])
+        + " then take a count-aware ML refinement: the + ML refine rows. DU-MFOCUSS takes the prior refine.",
     ],
     "reuse15": [
         f"Two independent sources ≥15° apart. Lowest GOSPA: {_top_gospa('reuse15')}. Fewest misses: {_fewest_md('reuse15')}.",
@@ -4849,7 +4862,10 @@ _TRADEOFF_ROWS = [   # (row title, colour, methods summarized, what the method I
     ("MUSIC (classical)", COL_WARN, ("MUSIC (classical)",),
      "Training-free subspace method. It needs a clean noise subspace, which coherence corrupts. It ends in the count-aware ML refinement."),
     ("MFOCUSS (classical)", COL_WARN, ("MFOCUSS",),
-     f"Hof's MFOCUSS_Core, training-free sparse recovery: Hof's Lambda stage on one source, λ = {_PAIR_LAM:g} on pairs. Coherent pairs can fuse into one atom; the count-aware ML refinement then splits them."),
+     f"Hof's MFOCUSS_Core, training-free sparse recovery: Hof's lambda_rule on one source, λ = {_PAIR_LAM:g} on pairs. Coherent pairs can fuse into one atom; the count-aware ML refinement then splits them."),
+    ("MFOCUSS tuned", COL_WARN, ("MFOCUSS tuned",),
+     "Hof's MFOCUSS with one λ and one p per scene, picked from the scene's eigen and beam features by a fitted estimator "
+     "(a tree or a small net). It ends in the count-aware ML refinement."),
     ("IAA (classical)", COL_WARN, ("IAA",),
      "Hof's IAA, training-free weighted least squares. It models the sources as uncorrelated, which coherent pairs violate. "
      "On this short aperture its fixed point also grows false lobes near ±40°, even on noise alone. It ends in the count-aware ML refinement."),
@@ -4860,9 +4876,9 @@ _TRADEOFF_ROWS = [   # (row title, colour, methods summarized, what the method I
      "Transformer set predictor: an angle and a spread per source, then a MAP search with the ML fit "
      "(DoAFormer-Lite's design, at DoAFormer's own size)."),
     ("DU-MFOCUSS", THEMES["DUNCS"][1], ("DU-MFOCUSS",),
-     "The MFOCUSS row unrolled, with a learned shift on its own \u03bb and p per layer, both kept inside (0, 1); zero coefficients reproduce the MFOCUSS row exactly. It ends in a MAP search near its own angles: the pair within 6° of them, its own pair or MFOCUSS's ML refinement, whichever fits best for its move."),
+     "MFOCUSS tuned unrolled, with a learned shift on its per-scene \u03bb and p per layer, both kept inside (0, 1); zero coefficients reproduce MFOCUSS tuned exactly. It ends in a MAP search near its own angles: the pair within 6° of them, its own pair or MFOCUSS's ML refinement, whichever fits best for its move."),
     ("DU-MFOCUSS-guarded", THEMES["DUNCS"][1], ("DU-MFOCUSS-guarded",),
-     "Per-sample better-of(always-refined DU, MFOCUSS) by reconstruction residual: no ground truth needed. It predates DU's gate and does not use it."),
+     "Per-sample better-of(always-refined DU, MFOCUSS tuned) by reconstruction residual: no ground truth needed. It predates DU's gate and does not use it."),
 ]
 
 
@@ -6327,8 +6343,8 @@ def add_du_retrain_slide():
     raw_pre, raw_now = vs_mf(du + " (raw)", mf + " (Hof raw)", _E150_PRE_DURETRAIN), vs_mf(du + " (raw)", mf + " (Hof raw)")
     # multipath: DU's own output against every row that ends in the ML refinement, and the joint-ML optimum itself
     mp = [s_ for s_ in scens if s_.startswith("multipath")]
-    refined_rows = [*_E150_LABEL, "ML-2D (joint)"]
     rc = _run_cells(rnd)
+    refined_rows = [r for r in (*_E150_LABEL, "ML-2D (joint)") if f"{mp[0]}|{cols[0]}|{r}" in rc]   # the rows that run had
     lead = sum(rc[f"{s_}|{c_}|{du} (raw)"][4] < min(rc[f"{s_}|{c_}|{r}"][4] for r in refined_rows)
                for s_ in mp for c_ in cols)
     cl = cols[-1]
@@ -7367,6 +7383,105 @@ def add_du_bounds_slide():
              f"Own outputs: {vs_mf['DU-MFOCUSS (raw)']}.{ref}", COL_OK, 0.55),
         ])
 
+
+
+# 2026-12-22 (Task 70): MFOCUSS's lambda and p per scene, and DU-MFOCUSS on that anchor
+_E150_PRE_LP = _E150.with_name("eval_150_pre_lp.json")           # the bench before Task 70 (traces beside it)
+_LP_FIT = _E150.with_name("mf_lp_fit.json")                      # deck/mf_lp_fit.py: the estimators' validation table
+_LP_REF = _E150.with_name("mf_lp_refcheck.json")                 # the MATLAB reference agent's record (2026-12-22)
+_DU_LEVER = _E150.with_name("du_single_lever.json")              # DU's one-source start in the old DU's basin: tried
+_LP_HOF, _LP_TAB = "Hof rule (bench's Hof raw)", "retired table"  # mf_lp_fit.json's rows for the two one-source rules
+_LP_SCEN = ("single", "reuse15", "reuse25", "multipath15", "multipath25")
+
+
+def _tally(words):
+    return f"beats {words.count('beats')}, ties {words.count('ties with')}, trails {words.count('trails')}"
+
+
+def add_mf_lp_slide():
+    """2026-12-22: Hof's deployed lambda_rule for one source; a gridded and a gridless (lambda, p) estimator per scene."""
+    title = "MFOCUSS's λ and p per scene — Hof's rule, two estimators"
+    if not (_LP_FIT.exists() and _E150_PRE_LP.exists() and f"single|Synth→Synth|{_DU_SPECIAL}" in _E150_CELLS):
+        return _journey_slide(title, "DUNCS", "[run deck/mf_lp_sweep.py, deck/mf_lp_fit.py, eval_150.py --add]", [])
+    import numpy as _np
+    fit = _json.loads(_LP_FIT.read_text(encoding="utf-8"))
+    val = lambda dom, row, s_: fit["domains"][dom]["val"][row][s_]["gospa"]
+    mean = lambda dom, row, pairs: float(_np.mean([val(dom, row, s_) for s_ in _LP_SCEN if (s_ != "single") == pairs]))
+    cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
+    cells = [(s_, c_) for s_ in _E150_SOURCES for c_ in cols]
+    one = [(s_, c_) for s_, c_ in cells if s_ == "single"]
+    hof_one = _tally([_run_word(s_, c_, "MFOCUSS (Hof raw)", _E150_PRE_LP, _E150) for s_, c_ in one])
+    old_c = _run_cells(_E150_PRE_LP)
+    o_ = lambda cc, r: ", ".join(f"{cc[f'single|{c_}|{r}'][4]:.2f}" for _, c_ in one)
+    t_mf = _tally([_pair_word(s_, c_, _DU_SPECIAL, "MFOCUSS") for s_, c_ in cells])
+    t_raw = _tally([_pair_word(s_, c_, f"{_DU_SPECIAL} (raw)", "MFOCUSS (Hof raw)") for s_, c_ in cells])
+    st = fit["settings"]
+    lg = fit["domains"]["synth"]
+    ref = ""
+    if _LP_REF.exists():
+        rc = _json.loads(_LP_REF.read_text(encoding="utf-8"))
+        ref = f" Hof's MATLAB ({rc['verdict']}): {rc['summary'].rstrip('.')}."
+    return _journey_slide(
+        title, "DUNCS",
+        "The user (22 Dec): Hof's λ, not the retired table; generalize Hof's trained λ estimator to λ and p; "
+        "both a gridless and a gridded estimator, with a switch; GOSPA as the objective.",
+        [
+            ("① One source: Hof's rule", f"The retired λ table gave way to Hof's deployed lambda_rule, a tree on c_ν and "
+             f"δ₁ (leaves λ {_RULE_LEAVES}), a byte copy of Hof's file. Bench, MFOCUSS's own output, one source "
+             f"({', '.join(c_ for _, c_ in one)}): {o_(old_c, 'MFOCUSS (Hof raw)')} → "
+             f"{o_(_E150_CELLS, 'MFOCUSS (Hof raw)')}° ({hof_one} vs the table). Pairs unchanged.",
+             COL_OK, 0.55),
+            ("② The room: a sweep", f"Every scene runs MFOCUSS on a {len(lg['lam_grid'])} λ × {len(lg['p_grid'])} p grid. "
+             f"The best pair per scene (validation, synthetic) reaches {mean('synth', 'oracle', False):.2f}° on one source "
+             f"and {mean('synth', 'oracle', True):.2f}° on pairs; Hof's rule {mean('synth', _LP_HOF, False):.2f}° and "
+             f"{mean('synth', _LP_HOF, True):.2f}°.", THEMES["DUNCS"][1], 0.55),
+            ("③ Two estimators", f"From {len(lg['features'])} scene features: a tree (gridded: Hof's rule learner, each leaf "
+             f"one grid pair) and a net (gridless: {st['net_hidden']} tanh units, any point of the grid's box). "
+             f"Fitted to squared GOSPA. Mean validation GOSPA: tree {fit['mean_val_gospa']['tree']:.2f}°, net "
+             f"{fit['mean_val_gospa']['net']:.2f}°. The switch: eval_150.LP_ESTIMATOR = \"{fit['winner']}\".",
+             THEMES["DUNCS"][1], 0.6),
+            ("④ MFOCUSS tuned on the bench", f"{_shown(_DU_SPECIAL)} vs {_shown('MFOCUSS')}: {t_mf}. Own outputs, "
+             f"vs MFOCUSS (Hof raw): {t_raw}. Paired bootstrap, same scenes, {len(cells)} cells.{ref}",
+             COL_OK, 0.6),
+        ])
+
+
+def add_du_tuned_slide():
+    """2026-12-22: DU-MFOCUSS anchored on MFOCUSS tuned; retrained, both regimes and domains."""
+    title = "DU-MFOCUSS on MFOCUSS tuned — retrained"
+    logs = {d: _du_log(d) for d in ("synth", "datasim")}
+    if not (_E150_PRE_LP.exists() and all(logs.values()) and all("lp_estimator" in lg.get("anchor", {}) for lg in logs.values())):
+        return _journey_slide(title, "DUNCS", "[run train_du_hof.py (both domains), eval_150.py --add, --add-count]", [])
+    import numpy as _np
+    cols = _json.loads(_E150.read_text(encoding="utf-8"))["columns"]
+    cells = [(s_, c_) for s_ in _E150_SOURCES for c_ in cols]
+    rows = ("DU-MFOCUSS", "DU-MFOCUSS (raw)")
+    vs_old = {r: _tally([_run_word(s_, c_, r, _E150_PRE_LP, _E150) for s_, c_ in cells]) for r in rows}
+    vs_t = {r: _tally([_pair_word(s_, c_, r, _DU_SPECIAL + (" (raw)" if "raw" in r else "")) for s_, c_ in cells]) for r in rows}
+    old_c, new_c = _run_cells(_E150_PRE_LP), _run_cells(_E150)
+    pair = lambda cc, r: float(_np.mean([cc[f"{s_}|{c_}|{r}"][4] for s_, c_ in cells if s_ != "single"]))
+    v = lambda d: " / ".join(f"{logs[d]['regimes'][M]['best_val_objective']:.3f}" for M in ("1", "2"))
+    lever = ""
+    if _DU_LEVER.exists():
+        lv = _json.loads(_DU_LEVER.read_text(encoding="utf-8"))["val_objective"]
+        lever = (f" Tried: a start re-anchored on the old DU's schedule; validation {lv['reanchored_synth']:.3f} vs "
+                 f"{lv['first_pass']['synth']:.3f} (synthetic, one source): not adopted.")
+    return _journey_slide(
+        title, "DUNCS",
+        "The user (22 Dec): DU-MFOCUSS starts from the estimator's λ and p and updates them by deep unfolding.",
+        [
+            ("① The anchor", "λ_k = σ(logit λ̂ + Δ_k), p_k = σ(logit p̂ + Δ'_k), |Δ| ≤ 20: λ̂, p̂ are MFOCUSS tuned's per-scene "
+             "picks, the same in every layer. Zero coefficients give MFOCUSS tuned exactly.", THEMES["DUNCS"][1], 0.5),
+            ("② Retrained", f"CMA-ES on the bench's score, warm-started from the 20 Dec DU's shifts. Validation × MFOCUSS "
+             f"tuned, one source / pairs: synthetic {v('synth')}; DataSim {v('datasim')}.", THEMES["DUNCS"][1], 0.5),
+            ("③ Bench vs the 20 Dec DU", f"{_shown('DU-MFOCUSS')}: {vs_old['DU-MFOCUSS']}; own output: "
+             f"{vs_old['DU-MFOCUSS (raw)']}. Own output, mean over pair cells "
+             f"{pair(old_c, 'DU-MFOCUSS (raw)'):.2f} → {pair(new_c, 'DU-MFOCUSS (raw)'):.2f}°.", COL_OK, 0.5),
+            ("④ Against its anchor", f"{_shown('DU-MFOCUSS')} vs {_shown(_DU_SPECIAL)}: {vs_t['DU-MFOCUSS']}. Own outputs: "
+             f"{vs_t['DU-MFOCUSS (raw)']}.", COL_OK, 0.45),
+            ("⑤ One source", "DU's own output ties MFOCUSS tuned; the 20 Dec DU was better on two DataSim cells. "
+             f"Its schedule (small λ, tiny p) sat on the retired table's per-scene λ.{lever}", COL_WARN, 0.6),
+        ])
 
 
 # 2026-12-18: why each lambda_k and p_k (deck/du_layer_sweep.py, figures deck/du_layer_sweep_plot.py), and the
@@ -9849,6 +9964,8 @@ def main():
         ("Why each λ and p — one block of layers at a time, two sources", lambda: add_du_sweep_slide(2)),
         ("What should the last layers converge to?", add_du_sweep_end_slide),
         ("A converging λ, p schedule — tried, not adopted", add_du_converge_slide),
+        ("MFOCUSS's λ and p per scene — Hof's rule, two estimators", add_mf_lp_slide),
+        ("DU-MFOCUSS on MFOCUSS tuned — retrained", add_du_tuned_slide),
         ("Training order — single and pair batches, interleaved", add_batch_order_slide),
         ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
         ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -10075,6 +10192,8 @@ def main():
         ("Why each λ and p — one block of layers at a time, two sources", lambda: add_du_sweep_slide(2)),
         ("What should the last layers converge to?", add_du_sweep_end_slide),
         ("A converging λ, p schedule — tried, not adopted", add_du_converge_slide),
+        ("MFOCUSS's λ and p per scene — Hof's rule, two estimators", add_mf_lp_slide),
+        ("DU-MFOCUSS on MFOCUSS tuned — retrained", add_du_tuned_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),
@@ -10210,6 +10329,8 @@ def main():
         ("Why each λ and p — one block of layers at a time, two sources", lambda: add_du_sweep_slide(2)),
         ("What should the last layers converge to?", add_du_sweep_end_slide),
         ("A converging λ, p schedule — tried, not adopted", add_du_converge_slide),
+        ("MFOCUSS's λ and p per scene — Hof's rule, two estimators", add_mf_lp_slide),
+        ("DU-MFOCUSS on MFOCUSS tuned — retrained", add_du_tuned_slide),
             ("Training order — single and pair batches, interleaved", add_batch_order_slide),
             ("DoAFormer-Lite — a small DoAFormer with an ML readout", add_lite_slide),
             ("DoAFormer-Lite — building the readout", add_lite_journey_slide),

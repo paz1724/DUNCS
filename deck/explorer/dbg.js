@@ -127,6 +127,7 @@ Dbg.move = function (d) {
 Dbg.draw = function () {
   const it = Dbg.item, q = s => Dbg.host.querySelector(s);
   if (!it) return;
+  App.st.step = Math.max(0, Math.min(App.st.step || 0, Dbg.steps.length - 1));   // a link may name a step this scene lacks
   const cur = Dbg.steps[App.st.step];
   q("#d-pills").innerHTML = Dbg.STAGES.map(([k, l]) => `<span class="pill ${cur.stage === k ? "on" : ""}" data-stage="${k}">${l}</span>`).join("");
   for (const p of q("#d-pills").children) p.addEventListener("click", () => {
@@ -232,10 +233,10 @@ Dbg.schedule = function (div, it) {
     line: { color: App.color(alg), width: 2 }, legendgroup: name,
     marker: { symbol: App.symbol(alg, deployed), size: 8, color: App.color(alg), line: { color: App.color(alg), width: 1.5 } },
     hovertemplate: `layer %{x}: %{y:.3g}<extra>${Tex.esc(name)}</extra>` });
-  const own = du ? "DU-MFOCUSS" : "MFOCUSS";
+  const own = App.name(it.alg), ba = L.base_alg || "mfocuss", bn = App.name(ba);   // DU's anchor: MFOCUSS tuned
   const tr = [line(`${own} λ<sub>k</sub>`, L.sched.lam, "y", it.alg, true), line(`${own} p<sub>k</sub>`, L.sched.p, "y2", it.alg, true)];
-  if (L.base) tr.push(Object.assign(line("MFOCUSS's own λ", L.base.lam, "y", "mfocuss", false), { line: { color: App.color("mfocuss"), width: 1.5, dash: "dot" } }),
-                      Object.assign(line("MFOCUSS's own p", L.base.p, "y2", "mfocuss", false), { line: { color: App.color("mfocuss"), width: 1.5, dash: "dot" } }));
+  if (L.base) tr.push(Object.assign(line(`${bn}'s own λ`, L.base.lam, "y", ba, false), { line: { color: App.color(ba), width: 1.5, dash: "dot" } }),
+                      Object.assign(line(`${bn}'s own p`, L.base.p, "y2", ba, false), { line: { color: App.color(ba), width: 1.5, dash: "dot" } }));
   const bound = yref => ({ type: "line", xref: "paper", yref, x0: 0, x1: 1, y0: 1, y1: 1, line: { color: Mc.INK, width: 1.5, dash: "dot" } });
   const lay = Mc.layout({ title: { text: "layer k (one MFOCUSS iteration)" }, range: [0.5, L.K + 0.5], anchor: "y2" }, {}, {
     yaxis: ax("λ<sub>k</sub> (log)", [0.54, 1]), yaxis2: ax("p<sub>k</sub> (log)", [0, 0.46]),
@@ -251,7 +252,8 @@ Dbg.schedule = function (div, it) {
   const inside = [...L.sched.lam, ...L.sched.p].every(v => v > 0 && v < 1);
   Dbg.say(`<ul class="b"><li><b>${own}'s λ<sub>k</sub> and p<sub>k</sub></b> on this scene: λ ${rng(L.sched.lam)}, p ${rng(L.sched.p)}.
       ${inside ? "Both stay strictly inside (0, 1)." : "<b>Not inside (0, 1) on every layer.</b>"}</li>
-    ${du ? `<li>${Tex.html("$v_k=\\sigma(\\mathrm{logit}\\,v^{0}_k+\\Delta_k)$")}: DU shifts MFOCUSS's own value (hollow diamonds) in log-odds; |Δ<sub>k</sub>| ≤ ${L.s_max}.</li>` : ""}
+    ${du ? `<li>${Tex.html("$v_k=\\sigma(\\mathrm{logit}\\,v^{0}_k+\\Delta_k)$")}: DU shifts ${bn}'s own value (hollow ${App.GLYPH[App.alg(ba).marker][1]}) in log-odds; |Δ<sub>k</sub>| ≤ ${L.s_max}.</li>` : ""}
+    ${it.alg === "mft" ? `<li>One λ and one p for every layer: the ${L.estimator} estimator's pick from this scene's features.</li>` : ""}
     <li>It ran ${L.run} of ${L.K} layers${L.run < L.K ? "; grey: after Hof's stop rule" : ""}. MCP: none in this ${own}.</li></ul>`);
 };
 Dbg.heat = function (div, it) {
@@ -298,7 +300,7 @@ Dbg.sparse = function (div, it) {
   const last = L.above[L.above.length - 1];
   Dbg.say(`<ul class="b"><li><b>How sparse each layer is:</b> ${L.G} atoms at the start; ${L.atoms[L.atoms.length - 1]} kept at the last layer,
       ${last} of them within ${-L.floor} dB of its maximum.</li>
-    <li>A sparse last layer keeps about M = ${it.M} atom${it.M > 1 ? "s" : ""} above the floor.</li></ul>`);
+    <li>The readout then takes the M = ${it.M} largest peak${it.M > 1 ? "s" : ""} among the ${last} atoms within ${-L.floor} dB.</li></ul>`);
 };
 Dbg.stems = function (div, it) {
   const o = it.output, L = it.layers, xs = [], ys = [], tx = [], ty = [];

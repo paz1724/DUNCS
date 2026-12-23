@@ -34,6 +34,8 @@ Desktop.ini
 data/weights/
 data/datasets/
 data/simulations/
+# nightly regression runs and reports (the golden lives in regress/golden/)
+data/regress/
 
 # MATLAB generated
 *.asv

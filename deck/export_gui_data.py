@@ -27,7 +27,7 @@ COL_TABLE = {"Synth-to-Synth": "Synth\u2192Synth", "Synth-to-Sim": "Synth\u2192S
 # Each "(Hof raw)" / "(raw)" row sits under the row that ends in the count-aware ML refinement of it. Rows are
 # keyed by their results-file names here; the GUI gets each under the name it is shown by (the run's meta.labels).
 METHODS = ["ML (beamscan)", "ML-2D (joint)", "ML-AP (alt. proj.)", "MUSIC (classical)", "MUSIC (Hof raw)",
-           "MFOCUSS", "MFOCUSS (Hof raw)", "IAA", "IAA (Hof raw)", "SubspaceNet-MUSIC", "SubspaceNet-MUSIC (raw)",
+           "MFOCUSS", "MFOCUSS (Hof raw)", "MFOCUSS tuned", "MFOCUSS tuned (raw)", "IAA", "IAA (Hof raw)", "SubspaceNet-MUSIC", "SubspaceNet-MUSIC (raw)",
            "DoAFormer", "DoAFormer (raw)", "DoAFormer-Lite", "DU-MFOCUSS", "DU-MFOCUSS (raw)",
            "DU-MFOCUSS-guarded"]   # a row the run lacks is skipped
 

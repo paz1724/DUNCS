@@ -116,7 +116,8 @@ Pages.estimator = {
   build(sec) {
     sec.innerHTML = `
     <div class="card"><h2>Candidates</h2>
-      <div class="sub">Each algorithm as deployed, on the full bench (${App.reg.scene.bench_n} scenes per cell). Click a row to set it up below.</div>
+      <div class="sub">Each algorithm as deployed, on the full bench (${App.reg.scene.bench_n} scenes per cell${
+        App.reg.provenance ? `, stored ${App.reg.provenance.bench[App.reg.chosen]}` : ""}). Click a row to set it up below.</div>
       <div class="sub">One source: every deployed chain ends with the ML fit, an ML refine or an ML-weighted MAP, so that column
         nearly agrees by design. Pairs separate the algorithms.</div>
       <div class="sub"><label><input type="checkbox" id="c-rankall"> <b>Rank with the pilot designs</b></label>
@@ -143,7 +144,7 @@ Pages.estimator = {
     $("#c-rankall").addEventListener("change", () => this.cand());
     this.cand();
     this.form = { alg: App.reg.chosen, params: {}, refine: null, refine_params: {}, cells: [App.st.cell],
-                  first: 1, n: App.reg.defaults.n, snr: null, rho: null };
+                  first: 1, n: App.reg.defaults.n, snr: null, rho: null, recompute: false };
     this.setup();
     const cellSel = () => this.setCell(`${$("#c-scen", sec).value}|${$("#c-col", sec).value}`);
     $("#c-scen", sec).addEventListener("change", cellSel);
@@ -184,6 +185,7 @@ Pages.estimator = {
       else if (st && st.status === "error") status = `<span class="tag trails" title="${Tex.esc(st.error || "")}">error</span>`;
       else if (s.variant && !id) status = `<button class="btn small" data-here="${key}">run on this cell</button>`;
       else if (on && !id) status = `<span class="small muted">loading …</span>`;
+      else if (s.variant && st && st.stale) status = `${App.staleTag(st)} <button class="btn small" data-redo="${id}">recompute</button>`;
       const lab = s.variant ? `${App.glyph(s.alg, false)}${Tex.esc(App.varText(s.setup))}`
         : `${App.glyph(key)}<b>${App.name(key)}</b>${key === App.reg.chosen ? ' <span class="tag chosen">chosen</span>' : ""}`;
       return `<div class="ent ${s.variant ? "var" : ""} ${s.variant && !id ? "off" : ""}"><label><input type="checkbox" data-sel="${key}"
@@ -197,6 +199,7 @@ Pages.estimator = {
     for (const c of host.querySelectorAll("[data-sel]")) c.addEventListener("change", () =>
       this.tick(c.checked ? [...App.st.sel, c.dataset.sel] : App.st.sel.filter(k => k !== c.dataset.sel)));
     for (const b of host.querySelectorAll("[data-here]")) b.addEventListener("click", () => this.runHere(b.dataset.here));
+    for (const b of host.querySelectorAll("[data-redo]")) b.addEventListener("click", () => this.redo(b.dataset.redo));
     for (const b of host.querySelectorAll("[data-stop]")) b.addEventListener("click", () => App.api("stop", { id: b.dataset.stop }).catch(e => App.toast(e.message)));
     for (const b of host.querySelectorAll("[data-drop]")) b.addEventListener("click", () => App.dropVar(b.dataset.drop));
   },
@@ -209,7 +212,16 @@ Pages.estimator = {
       App.saveHash(); App.emit(); App.load();
     } catch (e) { App.toast(e.message); }
   },
-  pick(k) { this.form.alg = k; this.form.params = {}; this.form.refine = null; this.form.refine_params = {}; this.setup(); },
+  async redo(id) {                  // a run of older code, made again with the code and weights in use
+    const setup = App.runs[id].setup;
+    try {
+      await App.startRun(setup);
+      App.baselines(setup);
+      App.emit(); App.load();
+    } catch (e) { App.toast(e.message); }
+  },
+  // another algorithm starts from its deployed setting on the cell's own scenes
+  pick(k) { Object.assign(this.form, { alg: k, params: {}, refine: null, refine_params: {}, snr: null, rho: null, recompute: false }); this.setup(); },
   cand() {
     // option A (Task 67): off = the bench's own ranking (won / lost among its deployed rows; pilot rows unranked, listed
     // after them); on = every row ranked together (won_all / lost_all), as the Swin/Caps design deck
@@ -223,7 +235,7 @@ Pages.estimator = {
       <th class="num" title="cells where it beats / trails another ranked algorithm, by the paired bootstrap; ${n - 1} rivals in each of 15 cells">cells won / lost${all ? " (all)" : ""}</th>
       <th class="num">s / scene</th><th>why it is here</th><th></th></tr>` +
       ks.map(k => { const c = C[k], a = R.algorithms[k];
-        return `<tr class="click ${a.chosen ? "chosen" : ""}" data-k="${k}"><td>${App.dot(k)}<b>${a.name}</b> ${a.chosen ? '<span class="tag chosen">chosen</span>' : ""}</td>
+        return `<tr class="click ${a.chosen ? "chosen" : ""}" data-k="${k}"><td>${App.dot(k)}<b>${a.name}</b> ${a.chosen ? '<span class="tag chosen">chosen</span>' : ""} ${App.benchTag(k)}</td>
           <td>${a.kind}</td><td class="num">${App.fmt(c.pair[0])} <span class="muted">[${App.fmt(c.pair[1])}, ${App.fmt(c.pair[2])}]</span></td>
           <td class="num">${App.fmt(c.single[0])}</td><td class="num">${ranked(k) ? `${wl(k)[0]} / ${wl(k)[1]}` : '<span class="muted" title="a pilot design: tick Rank with the pilot designs">unranked</span>'}</td><td class="num">${tm(k)}</td>
           <td class="small">${Tex.esc(a.why)}</td><td><button class="btn small" data-blocks="${k}">Blocks</button></td></tr>`; }).join("");
@@ -319,7 +331,9 @@ Pages.estimator = {
       f.snr = m ? [parseFloat(m[1]), parseFloat(m[2])] : null; this.estimate(); });
     const rho = App.el("label", { class: "f", title: "blank: the cell's own coherence (0 for reuse, 0.9 for multipath)" }, `pair coherence ρ<input type="text" placeholder="cell's own" value="${f.rho === null ? "" : f.rho}">`);
     rho.querySelector("input").addEventListener("change", e => { f.rho = e.target.value.trim() === "" ? null : parseFloat(e.target.value); this.estimate(); });
-    opt.append(snr, rho);
+    const re = App.el("label", { class: "f", title: "the deployed setting on the bench's own scenes is read from the stored bench; tick to compute it with the code and weights in use" }, `recompute<input type="checkbox" id="s-recompute" style="width:auto;align-self:flex-start;margin:8px 0" ${f.recompute ? "checked" : ""}>`);
+    re.querySelector("input").addEventListener("change", e => { f.recompute = e.target.checked; this.estimate(); });
+    opt.append(snr, rho, re);
     sc.appendChild(opt);
     host.appendChild(sc);
     const bar = App.el("div", { class: "bar" });
@@ -333,8 +347,8 @@ Pages.estimator = {
     if (!el) return;
     if (!f.cells.length) { el.textContent = "pick at least one cell"; return; }
     const dep = App.isDeployed({ ...f, params: this.full("params"), refine_params: this.full("refine_params"), refine: f.refine });
-    if (dep && !f.snr && f.rho === null && f.first + f.n - 1 <= R.scene.bench_n) {
-      el.textContent = "the deployed setting on the bench's own scenes: opens at once from the stored bench"; return;
+    if (dep && !f.recompute && !f.snr && f.rho === null && f.first + f.n - 1 <= R.scene.bench_n) {
+      el.textContent = "the deployed setting on the bench's own scenes: opens at once from the stored bench (tick recompute to run it)"; return;
     }
     // a scene's full time in a run (drawing it, estimating, scoring), per algorithm
     const per = k => { const x = R.algorithms[k].s_per_scene; return x && (x.wall || x); };
@@ -361,10 +375,10 @@ Pages.estimator = {
     if (!f.cells.length) return App.toast("pick at least one cell");
     try {
       const id = await App.startRun({ alg: f.alg, params: this.full("params"), refine: f.refine, refine_params: this.full("refine_params"),
-                                      cells: f.cells, first: f.first, n: f.n, snr: f.snr, rho: f.rho });
+                                      cells: f.cells, first: f.first, n: f.n, snr: f.snr, rho: f.rho, recompute: f.recompute });
       const s = App.runs[id].setup;
       // the deployed setting on the bench's own scenes is (part of) that algorithm's row; anything else is a variant
-      const key = App.isDeployed(s) && App.benchScenes(s) ? s.alg : App.addVar(id);
+      const key = App.isDeployed(s) && App.benchScenes(s) && !s.recompute ? s.alg : App.addVar(id);
       App.baselines(s);
       if (!App.st.sel.includes(key)) App.st.sel.push(key);
       if (!s.cells.includes(App.st.cell)) App.st.cell = s.cells[0];          // show a cell the run covers
@@ -467,6 +481,7 @@ Pages.score = {
       <ul class="b"><li>Deterministic (Stoica–Nehorai) bound for this scene's own waveforms.</li>
         <li>Per scene: the RMS over sources; per cell: the RMS over scenes.</li>
         <li>On GOSPA's scale it is multiplied by ${Tex.html("$\\sqrt{M}$")}: GOSPA adds the sources.</li>
-        <li>It holds for unbiased estimators; a learned prior can sit below it.</li></ul></div>`;
+        <li>It holds for unbiased estimators; a learned prior can sit below it.</li>
+        <li>A reference, not a floor: GOSPA caps a large error, the CRLB does not. In hard cells a row can score below it.</li></ul></div>`;
   },
 };

@@ -3,7 +3,7 @@
     python deck/explorer/selftest.py [--port 8790]
 
 Checks, each printed PASS/FAIL, then SELFTEST PASS/FAIL:
- 1. registry: 15 algorithms (10 deployed, 5 pilot designs); every parameter's "where" (file:line) is a real line
+ 1. registry: 16 algorithms (11 deployed, 5 pilot designs); every parameter's "where" (file:line) is a real line
     that names it
  2. blocks.json is the export of the current deck/build_algo_deck.py and deck/build_swincaps_deck.py (source hashes)
  3. candidates: each algorithm's per-cell GOSPA equals the bench table's (eval_150.json, index 4), the pilot designs'
@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EDGE = Path(r"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe")
 TOL = 0.006                       # GOSPA [deg]: the bench table rounds to 0.01, the summary to 0.001
 RUN_TIMEOUT_S = 600
+N_ALGS, N_PILOT = 16, 5             # the registry: 11 deployed (MFOCUSS tuned since 2026-12-22) and 5 pilot designs
 EDGE_BUDGET_MS = 60000            # virtual time for the page to load, fetch and render
 EDGE_WALL_S = 240                 # wall-clock cap on one headless Edge dump
 FAILS = []
@@ -87,12 +88,14 @@ def main():
             key = p["name"].upper() if p["apply"] == "arg" and p["name"] in ("w_inc", "w_coh") else p["name"]
             names = {key, p["name"], "use_map" if p["name"] == "readout" else p["name"],
                      {"w_inc": "DU_PRIOR_W_INC", "w_coh": "DU_PRIOR_W_COH", "drop_edge": "REFINE_DROP_EDGE",
-                      "interior": "REFINE_INTERIOR", "monotone": "REFINE_MONOTONE", "pair_lambda": "PAIR_LAMBDA"}.get(p["name"], p["name"])}
+                      "interior": "REFINE_INTERIOR", "monotone": "REFINE_MONOTONE", "pair_lambda": "PAIR_LAMBDA",
+                      "estimator": "LP_ESTIMATOR"}.get(p["name"], p["name"])}
             if not any(n in line for n in names):
                 bad.append(f"{k}.{p['name']} -> {p['where']}: {line.strip()[:60]}")
     n_pil = sum(a["pilot"] for a in reg["algorithms"].values())
-    check("1 registry: 15 algorithms (5 pilot), every parameter's code line names it",
-          len(reg["algorithms"]) == 15 and n_pil == 5 and not bad, "; ".join(bad[:3]))
+    check(f"1 registry: {N_ALGS} algorithms ({N_PILOT} pilot), every parameter's code line names it",
+          len(reg["algorithms"]) == N_ALGS and n_pil == N_PILOT and not bad,
+          "; ".join(bad[:3]) or f"{len(reg['algorithms'])} algorithms, {n_pil} pilot")
 
     # 2
     blocks = json.loads((ROOT / "deck/explorer/blocks.json").read_text(encoding="utf-8"))

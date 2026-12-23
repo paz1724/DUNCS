@@ -38,9 +38,10 @@ PAIRS = SCEN[1:]
 BASE = "MFOCUSS"                                  # the classical baseline row (shown as MFOCUSS + ML refine)
 DU = "DU-MFOCUSS"
 # the deployed rows, results-file names, in the order the deck lists them
-DEPLOYED = ["ML (beamscan)", "ML-2D (joint)", "MUSIC (classical)", "MFOCUSS", "IAA", "SubspaceNet-MUSIC", "DoAFormer",
+DEPLOYED = ["ML (beamscan)", "ML-2D (joint)", "MUSIC (classical)", "MFOCUSS", "MFOCUSS tuned", "IAA", "SubspaceNet-MUSIC", "DoAFormer",
             "DoAFormer-Lite", "DU-MFOCUSS"]
 RAW = {"MUSIC (classical)": "MUSIC (Hof raw)", "MFOCUSS": "MFOCUSS (Hof raw)", "IAA": "IAA (Hof raw)",
+       "MFOCUSS tuned": "MFOCUSS tuned (raw)",                                     # Task 70, 2026-12-22
        "DU-MFOCUSS": "DU-MFOCUSS (raw)", "SubspaceNet-MUSIC": "SubspaceNet-MUSIC (raw)",
        "DoAFormer": "DoAFormer (raw)"}                  # the networks' raw rows since 2026-12-07
 shown = lambda m: LAB.get(m, m)
@@ -50,6 +51,7 @@ g4 = lambda s, c, m, cells=CELLS: cells[f"{s}|{c}|{m}"][4]          # GOSPA [deg
 STYLE = {"ML (beamscan)": ("#0F6E5C", "o", True), "ML-2D (joint)": ("#B4531A", "x", False),
          "MUSIC (classical)": ("#8A2E5D", "s", True), "MUSIC (Hof raw)": ("#4E7A29", "s", False),
          "MFOCUSS": ("#14201E", "D", True), "MFOCUSS (Hof raw)": ("#2E7D8C", "D", False),
+         "MFOCUSS tuned": ("#8811EE", "*", True), "MFOCUSS tuned (raw)": ("#B266FF", "*", False),   # the explorer's
          "IAA": ("#7A5C15", "^", True), "IAA (Hof raw)": ("#6D4C9F", "^", False),
          "SubspaceNet-MUSIC": ("#CC8317", "v", True), "DoAFormer": ("#51A0AD", "<", True),
          "DoAFormer-Lite": ("#643E0F", "p", True), "DU-MFOCUSS": ("#8970CE", "h", True),

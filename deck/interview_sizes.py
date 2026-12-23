@@ -56,6 +56,7 @@ def sizes(D):
         "UV": r"$\mathbf U$: $%d\times%d$; $\mathbf V$: $m_k\times %d$" % (N, N, N), "vs": per(SCALAR, N, "N"),
         "om": per(SCALAR, N, "N"), "lam": SCALAR + " per layer", "p": SCALAR + " per layer", "lamp": SCALAR,
         "lam0": per(SCALAR, z["K"], "K") + " each", "dlam": per(SCALAR, z["K"], "K") + " each",
+        "lphat": "2 scalars per scene",
         "dmax": SCALAR, "logit": OP, "vth": r"$%d$ per shift" % z["nb"], "SMF": per(SCALAR + " per angle", G, "G"),
         # the network
         "Z": mat("(N{+}T)", "2N", N + T, 2 * N), "zn": mat("1", "2N", 1, 2 * N), "Hm": mat("(N{+}T)", "d", N + T, d),

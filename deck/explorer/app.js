@@ -18,6 +18,7 @@ const App = {
   DEFAULT_SEL_N: 4,             // ticked at first: the chosen algorithm and the best other deployed rows by pair GOSPA
   VAR_DASH: ["dot", "dash", "dashdot", "longdash"],     // a variant's line: the k-th ticked variant of one algorithm
   POLL_MS: 800,
+  loadErr: {},      // cell -> the last failed load's message, shown in place of "loading …"
 };
 
 App.api = async function (name, params = {}) {
@@ -62,7 +63,7 @@ App.M = c => App.reg.scenarios[c.split("|")[0]].M;
 
 // Unicode glyph of each Plotly marker, filled and hollow: the algorithm list shows the plots' shapes, not colour alone
 App.GLYPH = { circle: "●○", x: "✕✕", cross: "✚✚", square: "■□", diamond: "◆◇", "triangle-up": "▲△", hexagon: "⬢⬡",
-              "triangle-down": "▼▽", "triangle-left": "◀◁", pentagon: "⬟⬠",
+              "triangle-down": "▼▽", "triangle-left": "◀◁", pentagon: "⬟⬠", "star-diamond": "✦✧",
               "triangle-right": "▶▷", "triangle-ne": "◥◹", star: "★☆", bowtie: "⧓⋈", hourglass: "⧗⧖" };   // the pilot designs
 App.glyph = (k, filled = true) => { const g = App.GLYPH[(App.reg.algorithms[k] || {}).marker] || App.GLYPH.circle;
   return `<span class="glyph" style="color:${App.color(k)}">${g[filled ? 0 : 1]}</span>`; };
@@ -72,6 +73,7 @@ App.diff = function (setup) {
   const a = App.alg(setup.alg), out = [];
   for (const p of a.params) {
     const v = setup.params[p.name];
+    if (v === undefined) { out.push(`${p.label}: older run, before it existed`); continue; }   // e.g. lambda_model (12-22)
     if (p.apply === "net" ? v !== null : v !== p.default) out.push(`${p.label} ${v}`);
   }
   if (setup.refine !== a.refine) out.push(`refine: ${App.reg.refines[setup.refine].label}`);
@@ -86,14 +88,29 @@ App.isDeployed = s => App.diff({ ...s, snr: null, rho: null }).length === 0;
 App.benchScenes = s => !s.snr && (s.rho === null || s.rho === undefined) && s.first + s.n - 1 <= App.reg.scene.bench_n;
 // a setup without its cells: the runs of one variant on different cells share it
 App.skey = s => JSON.stringify([s.alg, Object.entries(s.params).sort(), s.refine, Object.entries(s.refine_params).sort(),
-                                s.first, s.n, s.snr, s.rho]);
+                                s.first, s.n, s.snr, s.rho, !!s.recompute]);
 
 // ---------------------------------------------------------------- series: what the Estimator tab compares
 App.isVar = key => !App.reg.algorithms[key];
 App.varText = function (s) {        // a variant, briefly: what it changes, and its scenes when not the whole bench
   const d = App.diff(s);
   if (s.first !== 1 || s.n !== App.reg.scene.bench_n) d.push(`scenes ${s.first}–${s.first + s.n - 1}`);
-  return (App.isDeployed(s) ? ["deployed", ...d] : d).join(", ");
+  return (App.isDeployed(s) ? [s.recompute ? "deployed, recomputed" : "deployed", ...d] : d).join(", ");
+};
+// where a number comes from, when it is not from the code and weights in use (2026-12-20): a run made by older code,
+// and a stored bench row older than its algorithm's weights. Empty when there is nothing to warn about
+App.staleTag = st => st && st.stale ? `<span class="tag old" title="made ${st.made} with other code or weights than this runner holds: recompute it">older code</span>` : "";
+App.benchTag = function (alg) {
+  const p = App.reg.provenance, w = p && p.newer[alg];
+  return w ? `<span class="tag old" title="the stored bench is from ${p.bench[alg]}, this algorithm's weights from ${w}: the bench has to be run again">bench older than weights</span>` : "";
+};
+// a runner that started before the code or weights on disk changed still computes with the old ones
+App.banner = function () {
+  const p = App.reg.provenance, cmd = '<span class="mono">python deck/gui/open_gui.py</span>';
+  const msg = !p ? `This runner was started on an older version of its code. Stop it and start it again (${cmd}).`
+    : p.changed.length ? `${p.changed.length} file${p.changed.length > 1 ? "s" : ""} changed after this runner started (${p.started}): ` +
+      `${p.changed.map(f => Tex.esc(f)).join(", ")}. It still computes with the old ones. Stop it and start it again (${cmd}).` : null;
+  if (msg) document.getElementById("main").before(App.el("div", { id: "banner", role: "alert" }, msg));
 };
 // a series' look on every plot: its algorithm's colour and marker; a variant is hollow, with its own line dash
 App.ser = function (key) {
@@ -119,7 +136,7 @@ App.serRun = function (key, cell) {
 // the deployed run of an algorithm on the scenes of setup s, on a cell: the stored bench, or a run on those same scenes
 App.baseRun = function (alg, s, cell) {
   if (App.benchScenes(s)) return App.dep[`${alg}|${cell}`] || null;
-  return App.findRun(x => x.alg === alg && App.isDeployed(x) && x.cells.includes(cell) && x.first === s.first && x.n === s.n &&
+  return App.findRun((x, r) => !(r.state && r.state.stale) && x.alg === alg && App.isDeployed(x) && x.cells.includes(cell) && x.first === s.first && x.n === s.n &&
                           JSON.stringify(x.snr) === JSON.stringify(s.snr) && x.rho === s.rho);
 };
 App.defaultSel = function () {
@@ -150,6 +167,11 @@ App.dropVar = function (id) {
 // ---------------------------------------------------------------- runs
 App.startRun = async function (setup) {
   const { setup: full, ...st } = await App.api("run", { setup: JSON.stringify(setup) });
+  const was = App.runs[st.id];
+  if (was && was.state && was.state.stale && !st.stale) {       // made again: drop the old records and differences
+    delete was.result;
+    for (const k of Object.keys(Mc._cmp)) if (k.split("|").includes(st.id)) delete Mc._cmp[k];
+  }
   App.runs[st.id] = Object.assign(App.runs[st.id] || {}, { state: st });
   if (!App.runs[st.id].setup) App.runs[st.id].setup = full;     // the runner's setup: every parameter filled in
   App.poll(st.id);
@@ -166,13 +188,14 @@ App.baselines = function (setup) {
 };
 // every ticked series on the shown cell, and the deployed rows they are paired with: the stored bench opens at once
 App.load = async function () {
-  const cell = App.st.cell, algs = new Set([App.reg.chosen]);
+  const cell = App.st.cell, algs = new Set([App.reg.chosen]), fail = e => { App.loadErr[cell] = e.message; return null; };
+  delete App.loadErr[cell];                                   // picking the cell again retries
   for (const k of App.st.sel) { const s = App.ser(k); if (s) algs.add(s.alg); }
   await Promise.all([...algs].filter(a => !App.dep[`${a}|${cell}`]).map(async a => {
     App.dep[`${a}|${cell}`] = await App.startRun({ alg: a, cells: [cell], first: 1, n: App.reg.scene.bench_n });
-  })).catch(e => App.toast(e.message));
+  })).catch(e => { fail(e); App.toast(e.message); });
   const ids = [...algs].map(a => App.dep[`${a}|${cell}`]).concat(App.st.sel.map(k => App.serRun(k, cell))).filter(Boolean);
-  await Promise.all(ids.map(id => App.result(id).catch(() => null)));
+  await Promise.all(ids.map(id => App.result(id).catch(fail)));
   App.emit();
 };
 App.poll = async function (id) {
@@ -324,6 +347,7 @@ App.start = async function () {
       <p>Start it with <span class="mono">python deck/gui/open_gui.py</span>, then reload. (${Tex.esc(e.message)})</p></div>`;
     return;
   }
+  App.banner();
   App.readHash();
   const main = document.getElementById("main");
   for (const t of App.TABS) {

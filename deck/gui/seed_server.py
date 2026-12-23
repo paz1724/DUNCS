@@ -308,6 +308,7 @@ def spectra(x, M, dom, est, refine_deg, ssn_from):
            # so its curve is that likelihood: the beamscan for one source, the joint-ML profile for a pair.
            # DoAFormer does the same since 2026-12-07 (the Lite class at DoAFormer's size).
            "DoAFormer-Lite": ml if M == 1 else joint_profile(x, E.A, E.MG),      # Hof's ML grid, as ML-2D (was 1 deg)
+           "MFOCUSS tuned (raw)": hof(L["mft"]),
            "DU-MFOCUSS (raw)": hof(L["du"])}
     out["DoAFormer"] = out["DoAFormer-Lite"]
     # A count-refined row draws its own method's spectrum (MFOCUSS's sparse atoms, MUSIC's pseudo-spectrum):
@@ -317,7 +318,7 @@ def spectra(x, M, dom, est, refine_deg, ssn_from):
         out[row] = out[base]
     out["SubspaceNet-MUSIC"] = out[ssn_from]                    # the spectrum the kept climb started from
     took_du = np.array_equal(est["DU-MFOCUSS-guarded"], est[E.DU_REFINED_KEY])   # the guard picks refined rows
-    out["DU-MFOCUSS-guarded"] = out["DU-MFOCUSS"] if took_du else out["MFOCUSS"]
+    out["DU-MFOCUSS-guarded"] = out["DU-MFOCUSS"] if took_du else out[E.DU_GUARD_FALLBACK]
     for row, base in E.REFINED.items():
         out[row] = ml if refine_deg else out[base]
     return out, took_du
@@ -435,7 +436,7 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
                "spec": None, "peaks": None, "peak_db": None}
         notes = []                                          # every reason that applies, in order
         if m == "DU-MFOCUSS-guarded":
-            kept = "DU-MFOCUSS, always refined" if took_du else E.ROW_LABEL.get("MFOCUSS", "MFOCUSS")   # not the gated row
+            kept = "DU-MFOCUSS, always refined" if took_du else E.ROW_LABEL.get(E.DU_GUARD_FALLBACK, E.DU_GUARD_FALLBACK)
             notes.append(f"kept {kept} (smaller LS residual), whose curve this is")
         base = E.REFINED.get(m)
         if m == "DoAFormer (raw)" or (base == "DoAFormer (raw)" and not refine_deg):
@@ -480,7 +481,7 @@ def analyse(gt, x, snr_db, dom, refine_deg=E.REFINE_DEG):      # and a server ma
         # a count-refined row ends with M angles; fewer means drop_cone_edge removed some (not DU's: REFINE_KEEP_EDGE)
         dropped = M - len(e) if E.REFINE_DROP_EDGE and M >= 2 and (
             (cbase and m not in E.REFINE_KEEP_EDGE) or (m == "DU-MFOCUSS-guarded" and not took_du)) else 0
-        start = cbase or (E.COUNT_REFINED["DU-MFOCUSS" if took_du else "MFOCUSS"] if m == "DU-MFOCUSS-guarded" else None)
+        start = cbase or (E.COUNT_REFINED["DU-MFOCUSS" if took_du else E.DU_GUARD_FALLBACK] if m == "DU-MFOCUSS-guarded" else None)
         if m == "DU-MFOCUSS-guarded" and start and not len(np.atleast_1d(est[start])):   # the kept row's start returned
             notes.append(COUNT_REFINE_NONE_NOTE.format(base=start, all_m=all_of(M)))     # nothing (Hof's skip): J2 row 11
         origins, gone = refine_origins(x, est[start], e, M) if start else (None, [])

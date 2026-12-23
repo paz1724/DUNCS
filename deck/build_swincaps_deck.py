@@ -786,6 +786,7 @@ QUAL = {  # per row: kind, uncertainty out, how it handles a coherent pair (the 
     I.BASE: ("classical + ML refine", "no", "sparse fit; no rank needed"),
     "IAA": ("classical + ML refine", "no", "no rank needed; iterative"),
     DU: ("unfolded MFOCUSS + prior refine", "no", "learned MFOCUSS schedule"),
+    "MFOCUSS tuned": ("classical + ML refine", "no", "sparse fit at a per-scene λ, p"),   # Task 70
     SSN: ("network + MUSIC + ML refine", "no", "learned covariance restores rank"),
     DFM: ("network + likelihood", "yes", "prior plus the exact fit"),
     LITE: ("network + likelihood", "yes", "prior plus the exact fit"),
@@ -1888,33 +1889,34 @@ def s_pilot():
 N_EXPLORER = 2              # the Explorer slides between the verdict and the summary
 X_CAND = REPO / "data/simulations/explorer/candidates.json"
 X_PILOT = {"swin": SWIN, "swin_a": SWIN_A, "swin_b": SWIN_B0, "swin_c": SWIN_C, "caps": CAPS}   # Explorer key -> row
-X_RIVALS = len(X_PILOT) + 10 - 1    # every other row of the Explorer's 15 (its 10 bench algorithms and the 5 designs)
 X_ROUNDS = ("J9", "J9b", "J9c")    # Task 67's gui-check rounds in explorer_check.json
 
 
 def s_explorer_rank():
     """The Estimator tab's Candidates card with the pilot designs ranked with the bench (the toggle ticked)."""
     cand = json.loads(X_CAND.read_text(encoding="utf-8"))["algs"]
-    assert len(cand) == X_RIVALS + 1, (len(cand), X_RIVALS + 1)
+    assert set(X_PILOT) <= set(cand), sorted(set(X_PILOT) - set(cand))
+    n_all = len(cand)                  # the Explorer's bench algorithms and the pilot designs
+    n_bench, rivals = n_all - len(X_PILOT), n_all - 1
     order = sorted(cand, key=lambda k: (cand[k]["lost_all"] - cand[k]["won_all"], cand[k]["pair"][0]))
     rk = lambda k: order.index(k) + 1
     best = min(X_PILOT, key=rk)
     sl = A.slide("Explorer — the pilot designs next to the bench", "Final",
-                 "The Estimator tab's Candidates card: all 15 ranked together")
+                 f"The Estimator tab's Candidates card: all {n_all} ranked together")
     w, h = B._x_shot(sl, "cand_pilots", 0.4, 1.2, w=7.4, h=6.0, marks=["#c-rankall", f"#cand tr[data-k={best}]"])
     x = 0.4 + w + 0.3
     A.bullets(sl, x, 1.2, B.SLIDE_W - 0.4 - x, 5.9, [
-        f"The {len(X_PILOT)} pilot designs join the Explorer's 10 bench algorithms.",
-        "① Ticked: all 15 ranked together. Unticked: the bench's own ranking.",
+        f"The {len(X_PILOT)} pilot designs join the Explorer's {n_bench} bench algorithms.",
+        f"① Ticked: all {n_all} ranked together. Unticked: the bench's own ranking.",
         "Unticked, the pilot designs read \"unranked\", listed after the bench rows.",
         f"② {SHORT[X_PILOT[best]]}: {cand[best]['won_all']} cells won, {cand[best]['lost_all']} lost, "
-        f"against {X_RIVALS} rivals.",
-        "Ranks of 15, by won minus lost: " + ", ".join(f"{SHORT[X_PILOT[k]]} {rk(k)}"
+        f"against {rivals} rivals.",
+        f"Ranks of {n_all}, by won minus lost: " + ", ".join(f"{SHORT[X_PILOT[k]]} {rk(k)}"
                                                      for k in sorted(X_PILOT, key=rk)) + ".",
         "Their stored rows: this pilot's bench run, scenes 1–400 in every cell.",
     ], size=14)
     A.notes(sl, f"Screenshot: deck/explorer/shots.py view cand_pilots. Counts: {X_CAND.relative_to(REPO)} (won_all, "
-                "lost_all: the bench's paired bootstrap, seed 0, in all 15 cells). The Explorer's 10 bench rows hold "
+                f"lost_all: the bench's paired bootstrap, seed 0, in all 15 cells). The Explorer's {n_bench} bench rows hold "
                 "ML-AP, not raw MFOCUSS, so its counts differ from this deck's ranking table; the pilot ranks agree.")
     return sl
 
