@@ -7,7 +7,7 @@ diagram and all the required equation derivation in latex." The design was appro
 a 15-minute talk plus a whiteboard; generic names outside Part C (no internal code or data-set names on the slides
 shown to an interviewer); DoAFormer-Lite, DU-MFOCUSS, MUSIC and the ML refinement in full, the others as cards.
 
-Parts: A the talk, B the whiteboard kit, C four algorithms block by block (build_algo_deck's own slides),
+Parts: A the talk, B the whiteboard kit, C five algorithms block by block (build_algo_deck's own slides),
 D derivations, E trade-offs, F questions and answers, G cheat sheet. Every number is read at build time from the
 bench files: build_impl_deck's ranking (eval_150.json and its traces), top3_holdout.json, net_cost.json,
 du_params.json, the explorer's timing.json and the Lite checkpoint. Equations, arrow labels and legends are LaTeX
@@ -83,6 +83,7 @@ NAME = lambda m: gen(C.shown(m))
 SC, CO, PAIRS = C.SCEN, C.COLS, C.PAIRS
 LITE, DFM, DU, BASE, RAW = I.LITE, I.DFM, I.DU, I.BASE, I.RAW_MF
 ML_BS, ML_2D, MUSIC_ROW, SSN, IAA = I.ML_BS, I.ML_2D, "MUSIC (classical)", "SubspaceNet-MUSIC", "IAA"
+MFT = "MFOCUSS tuned"
 pair, single = I.mean_pair, I.mean_single
 N_EL, T_SN = I.N_EL, I.T_SNAP
 WL, SP, AP = I.WAVELEN, S.ELEMENT_SPACING_M, I.APERTURE
@@ -99,7 +100,7 @@ ARR_DB = 10 * np.log10(N_EL)                   # array SNR minus per-element SNR
 GRID = I.GRID_STEP
 N_GRID = int(round(2 * CONE / GRID)) + 1       # one-source search points within the cone
 N_PAIRS2D = N_GRID * (N_GRID - 1) // 2
-TKEY = {ML_BS: "ml", ML_2D: "ml2d", MUSIC_ROW: "music", BASE: "mfocuss", "MFOCUSS tuned": "mft", IAA: "iaa", DU: "du", SSN: "ssn",
+TKEY = {ML_BS: "ml", ML_2D: "ml2d", MUSIC_ROW: "music", BASE: "mfocuss", MFT: "mft", IAA: "iaa", DU: "du", SSN: "ssn",
         DFM: "dfm", LITE: "lite"}
 ms = lambda m, k="pair": 1e3 * TIMING[TKEY[m]][k]          # explorer parity run: seconds per scene -> ms
 W_SSN = I.COST["params"][SSN]
@@ -178,7 +179,7 @@ NEW_SYM = {
     "vrho": (r"\varrho", r"true correlation of the two path waveforms (%g in multipath scenes)" % RHO, "--"),
 }
 A.SYM.update(NEW_SYM)
-PART_C = [("C1", "lite"), ("C2", "du"), ("C3", "music"), ("C4", "ref")]
+PART_C = [("C1", "lite"), ("C2", "du"), ("C3", "music"), ("C4", "ref"), ("C5", "mft")]
 OVERRIDDEN = ("c", "eta", "ell")
 
 # ---------------------------------------------------------------- slide registry and links
@@ -389,11 +390,11 @@ def s_title():
 
 PARTS = [("A", "The 15-minute talk", "The slides you present" + ("" if SAN else ", with a spoken script in the notes"),
           "Overview"),
-         ("B", "Whiteboard kit", "Five diagrams to draw: purpose, order, what to say", "Background"),
-         ("C", "Algorithms, block by block", "Lite, DU-MFOCUSS, MUSIC, ML refinement: plots, LaTeX, pseudocode",
+         ("B", "Whiteboard kit", "Six diagrams to draw: purpose, order, what to say", "Background"),
+         ("C", "Algorithms, block by block", "Lite, DU-MFOCUSS, MUSIC, ML refinement, MFOCUSS tuned: plots, LaTeX, pseudocode",
           "SubspaceNet"),
          ("D", "Derivations", "Twelve derivations, step by step, each with a trap question", "DUNCS"),
-         ("E", "Trade-offs and the choice", "Decision table, where each wins, why not the others", "Results"),
+         ("E", "Trade-offs and the choice", "Decision table, why not the others, what I dropped, a hard scene", "Results"),
          ("F", "Questions and answers", "Likely questions with short answers", "Final"),
          ("G", "Cheat sheet", "Numbers to memorise; ten things to remember", "Code")]
 
@@ -820,9 +821,197 @@ def b_eval():
     A.notes(sl, "Draw in about 45 s. The generator and its splits are where leaks happen; say how you avoided one.")
 
 
-# ================================================================ Part C: four algorithms, block by block
+# ---------------------------------------------------------------- facts read from the training script and stored studies
+HARD_OLD = REPO / "data/simulations/results/pre_gen1130/ml_refine_hard_seed.json"   # the scene before the 11-30 fix
+HARD_NEW = REPO / "data/simulations/results/ml_refine_hard_seed.json"               # the same seed, today's generator
+GOLDEN = REPO / "regress/golden/golden.json"                                         # the nightly regression's golden
+
+
+def _train_recipe():
+    """The networks' training settings, read from deck/retrain_150.py's source: importing it would train."""
+    import ast
+    import inspect
+    from src.models_pack.doa_former_lite import DoAFormerLite
+    tree = ast.parse((REPO / "deck/retrain_150.py").read_text(encoding="utf-8"))
+    lit, r = {}, {}
+    for nd in tree.body:
+        if not isinstance(nd, ast.Assign):
+            continue
+        t = nd.targets[0]
+        names = [t.id] if isinstance(t, ast.Name) else [e.id for e in getattr(t, "elts", []) if isinstance(e, ast.Name)]
+        v = nd.value.orelse if isinstance(nd.value, ast.IfExp) else nd.value      # the non-smoke branch
+        if names == ["EPOCHS"]:
+            r["epochs"] = ast.literal_eval(v.value)["doaformerlite"]
+        elif names == ["N_TR", "N_VA"]:
+            r["n_val"] = ast.literal_eval(v.elts[1])
+        elif names == ["opt"]:
+            r["opt"] = v.func.attr
+            r.update({k.arg: ast.literal_eval(k.value) for k in v.keywords})
+        elif names == ["sch"]:
+            r["sched"] = v.func.attr
+        else:
+            try:
+                val = ast.literal_eval(v)
+            except (ValueError, TypeError, SyntaxError):
+                continue
+            if len(names) == 1:
+                lit[names[0]] = val
+            elif isinstance(val, tuple) and len(val) == len(names):
+                lit.update(zip(names, val))
+    clip = next(c for c in ast.walk(tree) if isinstance(c, ast.Call) and getattr(c.func, "attr", "") == "clip_grad_norm_")
+    r.update(n_train=lit["N_TR_DEFAULT"], batch=lit["BATCH"], single=lit["SINGLE_FRAC"], coh=lit["COH_FRAC"],
+             wide_rho=lit["TRAIN_RHO_RANGE"], wide_snr=lit["TRAIN_SNR_DB_RANGE"], clip=ast.literal_eval(clip.args[1]),
+             nll_w=inspect.signature(DoAFormerLite.__init__).parameters["nll_weight"].default)
+    return r
+
+
+def b_train():
+    tr = _train_recipe()
+    sl = new("B6. Training the networks", "Background", "Data, batches, losses, schedule: the recipe behind every net",
+             part="B")
+    col = C.C_ACC("Background")
+    chain(sl, ["Scene\ngenerator", f"{tr['n_train']:,} train\n{tr['n_val']:,} validation", "batches of\none count",
+               "network", "loss", "best validation\ncheckpoint", "readout tuned\non validation"], None, col,
+          y=1.45, h=1.1, x0=0.4, x1=12.9, gap=0.35, size=11)
+    pct = lambda f: f"{100 * f:.0f} %"
+    b_cols(sl, "shows the training is clean and repeatable.",
+           ["the chain, left to right.", "then the mix under the first box."],
+           [f"Mix: {pct(tr['single'])} one source, {pct(1 - tr['single'] - tr['coh'])} independent pairs, "
+            f"{pct(tr['coh'])} coherent pairs (correlation {RHO:g}); SNR {SNR_LO:g}–{SNR_HI:g} dB.",
+            "Loss: angle error in the best source order, plus the spread's Gaussian NLL on the detached residual, "
+            "plus the count's cross-entropy.",
+            f"{tr['opt']}, learning rate {tr['lr']:g}, weight decay {tr['weight_decay']:g}, cosine schedule; batch "
+            f"{tr['batch']}, {tr['epochs']} epochs, gradient clip {tr['clip']:g}.",
+            "The readout's likelihood weights are tuned on the validation scenes only; the bench never."],
+           "why one count per batch? The decoder holds one query per source. Both counts are shuffled together "
+           "every epoch.",
+           [])
+    A.notes(sl, f"Read from deck/retrain_150.py (N_TR_DEFAULT, N_VA, SINGLE_FRAC, COH_FRAC, BATCH, EPOCHS, the {tr['opt']} "
+                f"and {tr['sched']} lines, clip_grad_norm_) and DoAFormerLite's nll_weight default ({tr['nll_w']:g}). "
+                "The sim-domain weights use the same recipe on scenes with added echoes (the sim-domain switch).")
+
+
+def fig_hard():
+    """The hard scene: the truth and each method's estimates on one angle axis (stored results, no rerun)."""
+    d = json.loads(HARD_OLD.read_text(encoding="utf-8"))
+    rows = [("ML-2D (joint)", "ML-2D, joint search", "s"), ("MUSIC + ML refine", "MUSIC + ML refine", "o"),
+            ("MFOCUSS + ML refine", "MFOCUSS + ML refine", "D"), ("IAA + ML refine", "IAA + ML refine", "v"),
+            ("DU-MFOCUSS + prior refine", "DU-MFOCUSS + prior refine", "^"),
+            ("SubspaceNet-MUSIC", "SubspaceNet + MUSIC", "P"), ("DoAFormer", "DoAFormer", "X"),
+            ("DoAFormer-Lite", "DoAFormer-Lite", "*")]
+    with plt.rc_context({"text.usetex": False}):
+        fig, ax = plt.subplots(figsize=(6.4, 4.2))
+        for t in d["truth"]:
+            ax.axvline(t, color="#1C2129", ls="--", lw=1.2)
+        for k, (key, lab, mk) in enumerate(rows):
+            est = d["rows"][key]["est"]
+            ax.plot(est, [k] * len(est), lw=0, marker=mk, ms=8, color="#1F4E79" if k < 5 else "#7D3C98",
+                    markerfacecolor="white" if k >= 5 else None, label=None)
+        ax.set_yticks(range(len(rows))); ax.set_yticklabels([r[1] for r in rows], fontsize=9)
+        ax.invert_yaxis()
+        ax.set_xlim(-60, 0); ax.set_xlabel("azimuth [deg]")
+        for t in d["truth"]:   # on a white patch, so the dashed line does not cross the word
+            ax.text(t, -0.9, "truth", ha="center", va="center", fontsize=9, zorder=3,
+                    bbox=dict(facecolor="white", edgecolor="none", pad=1.5))
+        ax.set_ylim(len(rows) - 0.5, -1.3)
+        ax.grid(axis="x", alpha=0.3)
+        fig.tight_layout()
+        out = FIGD / "hard_scene.png"
+        fig.savefig(out, dpi=200); plt.close(fig)
+    return out, d
+
+
+def _tried_counts():
+    """E6's counts, read from the pilots' result files (never typed)."""
+    R = REPO / "data/simulations/results"
+    rd = lambda f: json.loads((R / f).read_text(encoding="utf-8"))
+    def vs_lite(split, row):   # (beats, ties, trails) over the pair cells of one Swin/Caps pilot split
+        w = [c[f"{row} | DoAFormer-Lite"] for k, c in rd(f"swincaps_pilot_{split}.json")["words"].items()
+             if not k.startswith("single")]
+        return tuple(w.count(x) for x in ("beats", "ties", "trails")), len(w)
+    def edge(var):             # pooled words over pair cells; a classical row's Synth->Sim cell shares Sim->Sim's scenes
+        n = {"beats": 0, "ties": 0, "trails": 0}
+        for row, r in rd(f"refine_edge_check_{var}.json")["rows"].items():
+            for k, w in r["words"].items():
+                if k.endswith("single") or (row in ("MUSIC", "MFOCUSS", "IAA") and k.startswith("Synth->Sim|")):
+                    continue
+                n[w] += 1
+        return n, sum(n.values())
+    wide = rd("shift_cells_nets_wide.json")["verdict"]
+    nw = sorted(len(v["trails_bench"]) for v in wide.values())
+    auc = rd("du_refine_gate.json")["auc_own_better"].values()
+    return dict(swin={s: vs_lite(s, "DoA-Swin") for s in ("dev", "held", "bench")},
+                caps={s: vs_lite(s, "DoA-Caps") for s in ("dev", "held", "bench")},
+                tok={s: vs_lite(s, "DoA-Swin-Tok") for s in ("dev", "held", "bench")},
+                interior=edge("interior"), monotone=edge("monotone"),
+                wide=(nw[0], nw[-1]), wide_each={k: len(v["trails_bench"]) for k, v in wide.items()},
+                auc=(min(auc), max(auc)))
+
+
+def e_tried():
+    tr = _train_recipe()
+    q = _tried_counts()
+    sw_t = min(q["swin"][s][0][2] for s in q["swin"]); n_pair = q["swin"]["bench"][1]
+    (cb_b, cb_t, cb_r), _ = q["caps"]["bench"]; (_, ch_t, ch_r), _ = q["caps"]["held"]
+    (_, tk_t, tk_r), _ = q["tok"]["held"]
+    ni, nin = q["interior"]; nm, nmn = q["monotone"]
+    sl = new("E6. What I tried and dropped", "Results", "Each idea, its result, and why it went", part="E")
+    rows = [["Idea", "What it was", "Result", "Decision"],
+            ["Swin-style windows", "attention inside angle windows",
+             f"trails Lite in {sw_t} of {n_pair} pair cells, on every split", "dropped"],
+            ["Capsule routing", "Lite's encoder plus routing",
+             f"bench: ties Lite in {cb_t} of {n_pair}; held-out: trails in {ch_r} of {n_pair}",
+             "dropped: no gain for a new step"],
+            ["Covariance token", "the covariance as an extra token for Swin",
+             f"held-out: still trails Lite in {tk_r} of {n_pair} (Swin: {q['swin']['held'][0][2]})",
+             "pilot stopped"],
+            ["Wider training ranges", f"correlation {tr['wide_rho'][0]:g}–{tr['wide_rho'][1]:g}, "
+             f"SNR {tr['wide_snr'][0]:g}–{tr['wide_snr'][1]:g} dB",
+             f"trails the deployed nets in {q['wide'][0]}–{q['wide'][1]} of {NCELL} cells", "kept the bench ranges"],
+            ["Gates for DU", "coherence or fit tests choose DU's output",
+             f"AUC {q['auc'][0]:.2f}–{q['auc'][1]:.2f}: near chance at 8 snapshots", "a prior refine instead"],
+            ["Refine rules at the cone edge", "interior peaks only; monotone moves",
+             f"interior: trails in {ni['trails']} of {nin} pair cells; monotone: ties {nm['ties']}, "
+             f"beats {nm['beats']} of {nmn}", "the drop-edge rule kept"]]
+    C.table(sl, 0.4, 1.2, 12.5, rows, [2.6, 3.4, 4.2, 2.3], size=12, head_fill=B.THEMES["Results"][0])
+    A.bullets(sl, 0.4, 5.75, 12.5, 1.4, [
+        ("Say:", "every idea had a measured result and a stated reason to stop."),
+        ("Follow-up:", "why stop the pilots? Lite already led; they could only tie it.")], size=14)
+    fmt = lambda d: " ".join(f"{k} {v[0][0]}/{v[0][1]}/{v[0][2]}" for k, v in d.items())
+    A.notes(sl, "Sources (beats/ties/trails vs Lite over pair cells): swincaps_pilot_{dev,held,bench}.json: "
+                f"Swin {fmt(q['swin'])}; Caps {fmt(q['caps'])}; Swin-Tok (step C) {fmt(q['tok'])}; "
+                "pilot stopped by the user 2026-12-21 (tasks.md Task 67). Wide nets: shift_cells_nets_wide.json, "
+                f"bench cells trailing: {q['wide_each']}. Gates: du_refine_gate.json auc_own_better. Edge rules: "
+                "refine_edge_check_{interior,monotone}.json, pooled words; MUSIC/MFOCUSS/IAA skip Synth->Sim "
+                "(it shares Sim->Sim's scenes).")
+
+
+def e_fails(hard_png, d):
+    new_d = json.loads(HARD_NEW.read_text(encoding="utf-8"))
+    sl = new("E7. When it fails: one hard scene", "Results", "Every method misses it, and the data say why", part="E")
+    sl.shapes.add_picture(str(hard_png), Inches(0.4), Inches(1.2), Inches(6.4))
+    e1, e2 = d["end_errors"]
+    r1, r2 = d["crb_ratio"]
+    A.bullets(sl, 7.0, 1.2, 5.9, 6.0, [
+        ("Scene:", f"multipath ≥25°, sim data, SNR {d['snr_db']:.1f} dB, correlation {d['coherence']['rho']:g}, "
+                   f"{d['snapshots']} snapshots."),
+        ("Fit:", f"the truth leaves {d['eps_truth']:.2f} % of the power unexplained; ML-2D's pair "
+                 f"leaves {d['eps_ml2d']:.2f} %."),
+        ("So:", "the data favour a wrong pair. Every likelihood method lands near it."),
+        ("ML-2D's error:", f"{e1:.1f}° and {e2:.1f}°: {r1:.2f}× and {r2:.2f}× the CRB. No method could do much better."),
+        ("Today:", f"the same seed on today's generator: truth {new_d['eps_truth']:.2f} %, ML-2D's pair "
+                   f"{new_d['eps_ml2d']:.2f} %; ML-2D errors {new_d['end_errors'][0]:.1f}° and "
+                   f"{new_d['end_errors'][1]:.1f}°."),
+        ("Answer:", "it fails when noise and echoes make a wrong pair fit better: low SNR, coherent paths.")], size=14)
+    A.text(sl, 0.4, 5.55, 6.4, 0.9, "Dashed: the two true angles. Filled: classical rows; hollow: learned rows. "
+           "Scene from the generator before its 11-30 path-phase fix.", size=11, color=A.COL_SUB)
+    A.notes(sl, f"Data: {HARD_OLD.relative_to(REPO).as_posix()} (rows, eps_truth, eps_ml2d, end_errors, crb_ratio) and "
+                f"{HARD_NEW.relative_to(REPO).as_posix()}; computed by deck/ml_refine_hard_seed.py.")
+
+
+# ================================================================ Part C: five algorithms, block by block
 def c_intro():
-    sl = new("C. Four algorithms, block by block", "SubspaceNet",
+    sl = new("C. Five algorithms, block by block", "SubspaceNet",
              "Diagram, one slide per block (real plot, LaTeX, legend), then pseudocode", part="C", key="C")
     for k, (no, key) in enumerate(PART_C):
         alg = A.ALGS[key]
@@ -1124,8 +1313,9 @@ def e_where():
 
 WHY_NOT = [
     (DFM, "most accurate: {won} won, {lost} lost", "{mem} of weights; {ratio:.0f}× Lite", "ties Lite in {tie} of 15; memory decided"),
-    (DU, "{w} learned numbers; never trails MFOCUSS", "two sources {pair:.2f}° vs Lite {lite:.2f}°", "Lite beats it in {lb} of 15 cells"),
+    (DU, "{w} learned numbers; {du_vs_mft}", "two sources {pair:.2f}° vs Lite {lite:.2f}°", "Lite beats it in {lb} of 15 cells"),
     (SSN, "learned covariance, then MUSIC + refinement", "{lost} cells lost; {pair:.2f}°", "Lite beats it in {lb} of 15 cells"),
+    (MFT, "no training; λ and p set per scene", "a (λ, p) estimator to fit; {pair:.2f}°", "Lite beats it in {lb} of 15 cells"),
     (BASE, "no training; sparse spectrum", "regularisation tuning; {pair:.2f}°", "Lite beats it in {lb} of 15 cells"),
     (ML_2D, "exact joint ML", "{ms:.0f} ms per scene; no prior", "Lite beats it in {lb} of 15 cells"),
     (IAA, "no hyper-parameters", "{ms:.0f} ms per scene; {pair:.2f}°", "Lite beats it in {lb} of 15 cells"),
@@ -1141,7 +1331,9 @@ def e_whynot():
         w = WEIGHTS.get(m, 0)
         kw = dict(won=I.WON[m], lost=I.LOST[m], mem=(f"{kb(w) / 1e3:.2f} MB" if w and kb(w) >= 1e3 else f"{kb(w):.1f} kB"),
                   ratio=(w / I.N_LEARNED if w else 0), tie=h2h(LITE, m)[1], w=w, pair=pair(m), lite=pair(LITE),
-                  lb=h2h(LITE, m)[0], ms=(ms(m) if m in TKEY else float("nan")))
+                  lb=h2h(LITE, m)[0], ms=(ms(m) if m in TKEY else float("nan")),
+                  du_vs_mft=("never trails MFOCUSS tuned" if not h2h(DU, MFT)[2]
+                             else f"trails MFOCUSS tuned in {h2h(DU, MFT)[2]} of 15"))
         vals.append([NAME(m), best.format(**kw), cost.format(**kw), why.format(**kw)])
     for k, part in enumerate((vals[:5], vals[5:])):
         sl = new(f"E{3 + k}. Why not the others ({k + 1} of 2)", "Results", "Best at, costs, and the reason it lost",
@@ -1173,6 +1365,9 @@ def e_rule():
 # ================================================================ Part F: questions and answers
 def qa_cards():
     lite_gap = col_pair(LITE, "Synth→Sim") - col_pair(LITE, "Sim→Sim")
+    rec = _train_recipe()
+    gold = json.loads(GOLDEN.read_text(encoding="utf-8"))
+    gold_cells = len(gold["cells"])
     b, t, tr = h2h(LITE, DFM)
     return [
         ("Fundamentals", [
@@ -1210,7 +1405,7 @@ def qa_cards():
             ("Why a transformer?", [f"Attention over {N_EL + T_SN} sensor and snapshot tokens.",
                                     f"Width {I.D} keeps it at {kb(I.N_LEARNED):.0f} kB."]),
             ("What is deep unfolding?", ["Iterations become layers with learned parameters.",
-                                         f"DU-MFOCUSS: {I.DU_PARAMS} numbers on MFOCUSS's schedule."]),
+                                         f"DU-MFOCUSS: {I.DU_PARAMS} numbers on MFOCUSS tuned's schedule."]),
             ("Synthetic-to-sim gap?", [f"Lite, trained synthetic, tested sim: {lite_gap:+.2f}° vs sim-trained.",
                                         "Mixing sim data into training is the next step."])]),
         ("Engineering and you", [
@@ -1237,6 +1432,20 @@ def qa_cards():
                                                    "Then score detection and angles together."]),
             ("Why is one source equal for all methods?", [f"Every refined row ends at the ML peak: ≈ {single(LITE):.2f}°.",
                                                           "So pairs decide the ranking."])]),
+        ("In depth", [
+            ("How did you train it?", [f"{rec['n_train']:,} generated scenes; {rec['opt']}, {rec['epochs']} epochs.",
+                                       "Angle loss in the best order, plus the spread's NLL (B6)."]),
+            ("What else did you try?", ["Swin-style windows trailed Lite; capsules mostly tied it.",
+                                        "Wider ranges and gates gave nothing (E6)."]),
+            ("When does it fail?", ["When noise and echoes make a wrong pair fit better.",
+                                    "Then every likelihood method lands there, near the CRB (E7)."]),
+            ("Did you test on real recordings?", ["Early field data found a bug: no frequency input across the band.",
+                                                  "Fixed then; today's models are not re-scored on it yet."]),
+            ("Why not ESPRIT or root-MUSIC?", ["Both need the ideal array: shift invariance, polynomial roots.",
+                                               "The measured table breaks it: ~10° phase, ~13 % gain spread."]),
+            ("How do you stop regressions?", [f"A golden run: {len(gold['rows'])} algorithms × {gold_cells} cells, "
+                                              "re-run nightly.",
+                                              "Any changed estimate fails unless registered first as intended."])]),
     ]
 
 
@@ -1287,7 +1496,7 @@ def g_ten():
         ("3.", "Deterministic ML minimises the power left off the steering vectors. Lite's readout uses its log."),
         ("4.", "The network proposes an angle and a spread. The MAP search fits within that spread."),
         ("5.", "The spread is trained by a Gaussian NLL on the detached residual."),
-        ("6.", f"DU-MFOCUSS: {I.DU_PARAMS} learned numbers, CMA-ES, starts as MFOCUSS."),
+        ("6.", f"DU-MFOCUSS: {I.DU_PARAMS} learned numbers, CMA-ES, starts as MFOCUSS tuned."),
         ("7.", f"Ranking: DoAFormer {I.WON[DFM]}/{I.LOST[DFM]}, Lite {I.WON[LITE]}/{I.LOST[LITE]} (won/lost)."),
         ("8.", f"Lite ties DoAFormer in {h2h(LITE, DFM)[1]} of {NCELL} cells with {I.DF_PARAMS / I.N_LEARNED:.0f}× fewer weights."),
         ("9.", "Below the CRB is possible: the prior is biased, errors are capped."),
@@ -1426,14 +1635,16 @@ def main():
     a_pitch(); a_problem(); a_hard(beam_png, w3); a_model(); mark("model"); a_families(); a_bench(); mark("bench"); a_rank()
     a_cost(cost_png, front); a_lite(); a_map(A.FIGS / "lite_5.png"); mark("map"); a_why(); a_validation(); a_limits()
     a_takeaways()
-    b_system(); b_families(); b_lite(); b_du(); b_eval()
+    b_system(); b_families(); b_lite(); b_du(); b_eval(); b_train()
     c_intro(); c_sections()
     d_map()
     for dv in DERIV:
         d_slide(dv)
         if DEEP:
             DEEP.after(dv["key"])
-    e_table(); e_where(); e_whynot(); e_rule()
+    e_table(); e_where(); e_whynot(); e_rule(); e_tried()
+    hard_png, hard = fig_hard()
+    e_fails(hard_png, hard)
     for k, (title, cards) in enumerate(qa_cards(), 1):
         qa_slide(k, title, cards)
     g_numbers(); g_ten()

@@ -23,6 +23,7 @@ SAN_RES = REPO / "data/simulations/results/san"
 SAN_MAP = [
     (r" ?\((?:the legacy |Hof['’]s )?\\texttt\{[^{}]*\}\)", ""),      # a code name in brackets: dropped
     (r" ?\([a-z]{2,}(?:_[a-z0-9]{2,})+\)", ""),
+    (r" ?\((?:the legacy |Hof['’]s )[a-z]+[A-Z][A-Za-z]*\)", ""),    # a legacy feature name in brackets: dropped
     (r"^ml_refine_count: ", ""),                                     # the C4 subtitle: the title names the stage
     (r"ml\\?_refine\\?_count", "refine"),                             # the stage's symbol in equations and legends
     (r"HofHakshatot", "the reference system"),

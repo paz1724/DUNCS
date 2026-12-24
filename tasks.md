@@ -1413,6 +1413,32 @@ Status: Done
 - `[ ]` Note: on this PC Excel.Application is registered to WPS (et.exe), so Hof's MATLAB writer drives WPS, where its
   FormatColor/FormatConditions calls fail on doubles (int32 needed; Hof not edited)
 
+## Task 72: One combined improvements document; interview deck gaps; duplicate decks pruned
+Date: 2026-12-24
+Request: "Wht do we have so many improvements presentations in th3 drive / Combone them to a single long docx with
+table of content / And check that the interview presentation is covering all the important stuff ... design,
+equations, plots, considerations"; then "yes, implement all three"
+Status: Done
+- `[x]` deck/build_improvements_doc.py writes G:/My Drive/DOA_AI/MFOCUSS_AI_Improvements_Combined.docx: Part 1 the
+  Reworked deck (26), Part 2 Compact_Heatmap_AllBullets (129), Part 3 the full deck's slides Part 2 lacks plus 1
+  V3-only slide (81); each slide a heading, its picture (WPS render, cached per deck hash), its text; a hyperlinked
+  contents with page numbers from a WPS layout pass (0 of 239 off); A4 portrait, 313 pages; deck mtimes preserved
+- `[x]` build_deck.py: LEAN_V1 and OUT_V2 retired (subset / duplicate of the base; the builder exits if set); base
+  rebuild text-identical; Full_V2*, Lean_V1* and the stale 12-21 Compact_Heatmap_AllBullets.pptx (current: _2)
+  moved to Drive's trash (6 files, restorable 30 days)
+- `[x]` Interview deck (both variants; Full 152, Sanitized 89 slides; leak check 0 hits): C5 MFOCUSS tuned
+  (block slides, from the algo deck); B6 training recipe
+  (constants read from retrain_150.py); E6 designs tried and dropped; E7 one hard scene (figure from
+  ml_refine_hard_seed.json, old and today); F6 "In depth" cards (training, tried, fails, real recordings,
+  ESPRIT/root-MUSIC, regressions); E3/E4 MFOCUSS tuned row; G2 item 6 and F3 say "MFOCUSS tuned". Fixed on the way:
+  interview_sizes.py Sizes for the mft symbols; sanitize.py drops "(Hof's camelCaseName)" brackets
+- `[x]` Verifier (one, Sonnet; 12 claims): 9 CONFIRMED first round. Fixed after it: E6's stale ranks and typed counts
+  (now read from swincaps_pilot_*.json, shift_cells_nets_wide.json, du_refine_gate.json, refine_edge_check_*.json;
+  edge rules 4 of 48 trail, monotone 47 ties + 1 beat); Caps "ties" made exact (bench 9 of 12, held-out trails 5);
+  docx Part 2 intro says its Part 1 duplicates appear only there; PROJECT_CONTEXT.md variant list. Re-check of
+  claims 2 and 10: 2 CONFIRMED, 10's edge cell fixed to the verifier's count. Left: G:/My Drive/DOA_AI/Temp holds
+  an old Full_V2 (user's folder, not touched)
+
 ## In Progress
 
 

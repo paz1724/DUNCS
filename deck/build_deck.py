@@ -431,16 +431,6 @@ def add_agenda_slide():
             ("5.", "Performance on the recorded ULA3 at 150 MHz — GOSPA & MAP heatmaps, spectra, DF errors"),
             ("6.", "Real recordings, the CRB, model tradeoffs & conclusions"),
         ]
-    elif os.environ.get("LEAN_V1"):
-        items = [
-            ("1.", "Problem & signal model — sparse-array DoA at few snapshots"),
-            ("2.", "Algorithm derivations (LaTeX): MFOCUSS → DU-MFOCUSS, SubspaceNet, DoAFormer"),
-            ("3.", "Data sources: recorded ULA3 steering & the Mitvah field recording"),
-            ("4.", "Evaluation on REAL Mitvah data (single operating frequency, Hof MD/FA)"),
-            ("5.", "synth vs mitvah — ULA3-trained, sim vs real evaluation"),
-            ("6.", "Full ±180° azimuth & the back-lobe analysis (ESPRIT / covariance limits)"),
-            ("7.", "Improvements & conclusions"),
-        ]
     else:
         items = [
             ("1.", "Problem & signal model — sparse-array DoA at few snapshots"),
@@ -9873,6 +9863,8 @@ def add_toc_slide_at(pos, entries):
 
 
 def main():
+    if os.environ.get("LEAN_V1") or os.environ.get("OUT_V2"):   # retired 2026-12-24 (subset / duplicate of the base)
+        sys.exit("LEAN_V1 and OUT_V2 are retired: build the base, OUT_V3=1 or COMPACT_HM=1.")
     global prs
     prs = Presentation()
     prs.slide_width = Inches(SLIDE_W)
@@ -10057,60 +10049,8 @@ def main():
         ("Conclusions", add_conclusions_slide),
         ("Appendix · Repo map", add_appendix_slide),
     ]
-    # Lean / results-focused V1: keep only the relevant slides (LEAN_V1=1 → _V1 output).
     out_path = OUT_PATH
-    if os.environ.get("LEAN_V1"):
-        keep = {
-            "⚠ Performance numbers superseded",
-            "The problem", "Signal model & sample covariance",
-            "Sparse DoA recovery — the MFOCUSS problem", "Classical MFOCUSS — baseline algorithm",
-            "DU-MFOCUSS — derivation I: FOCUSS & IRLS", "DU-MFOCUSS — derivation II: MMV & unfolding",
-            "From MFOCUSS to DU-MFOCUSS — deep unfolding",
-            "DU-MFOCUSS in plain words — NN or classical ML?",
-            "DU-MFOCUSS — training: λ_k, p_k per layer by CMA-ES",
-            "SubspaceNet — learned subspace model",
-            "MFOCUSS — detailed block flow", "IAA — detailed block flow", "DU-MFOCUSS — detailed block flow",
-            "SubspaceNet — detailed block flow",
-            "DoAFormer — detailed block flow",
-            "NN training — loss curves",
-            "Flat loss curves — diagnosis & fix",
-            "NN training — FINAL loss curves",
-                        "SubspaceNet-MUSIC — readout window: A/B and reversal",
-            "Differentiable MUSIC — gradient flow",
-            "Array calibration — recorded vs ideal ULA & the Root-MUSIC fix",
-            "All models — end-to-end flow",
-            "DoAFormer — derivation I: attention encoder", "DoAFormer — derivation II: set prediction & loss",
-            "DoAFormer — concept", "Objectives & the Cramér–Rao bound", "CRB — derivation", "Datasets I — sources & generation", "Datasets II — training vs testing", "Compact — synthetic", "Compact — real (synthetic-trained)", "Compact — real (DataSim-trained)", "Compact — Data-from-Sim",
-            "The recorded ULA3 steering dictionary", "Mitvah field recording — evaluation reference",
-            "Steering vectors — measured vs manifold", "Experimental setup",
-            "Baseline + three methods — at a glance", "synth vs mitvah — overview",
-            "Detection-error CDF — mitvah", "synth vs mitvah — summary table",
-            "Metrics — what the table numbers mean",
-            "Single-source performance — synthetic · real · Data-from-Sim",
-            "Reuse / close-pair performance — synthetic · real · Data-from-Sim",
-            "Close-pair at 25° separation — aperture trend",
-            "Training data — real vs analytic multipath",
-            "Sim-to-real — improvement progress",
-            "Why 15° close pairs collapse at 150 MHz — aperture limit",
-            "Full ±180° azimuth — extending the learned methods",
-            "Why two-source back-lobe is hard — ESPRIT |sin| degeneracy",
-            "Why DoAFormer defaults to [−90,90] — covariance symmetry",
-            "Full performance table (all regimes)",
-            "Bug hunt — ESPRIT 48% miss-rate → fixed",
-            "Improved real-data results (matched levers)",
-            "Per-model improvements",
-            "Final results at a glance",
-            "DoAFormer-Lite — a small DoAFormer with an ML readout",   # the Conclusions name it
-            "MATLAB reference check — the bench now draws Hof's scenes",
-            "Training order — single and pair batches, interleaved",
-            EXPLORER_SLIDES[0][0],                                    # the Explorer's overview (Task 64)
-            "Three major improvements", "Conclusions", "Appendix · Repo map",
-        }
-        builders = [b for b in builders if b[0] in keep]
-        out_path = Path(r"G:/My Drive/DOA_AI/MFOCUSS_AI_Improvements_Lean_V1.pptx")
-    elif os.environ.get("OUT_V2"):
-        out_path = Path(r"G:/My Drive/DOA_AI/MFOCUSS_AI_Improvements_Full_V2.pptx")
-    elif os.environ.get("OUT_V3"):
+    if os.environ.get("OUT_V3"):
         # V3: structured around the reuse (non-coherent) vs multipath (coherent) challenge.
         builders = [
             # 1 — define the problem & the challenge

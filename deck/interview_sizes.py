@@ -21,6 +21,11 @@ def sizes(D):
     N, T, M, G, d, dh = z["N"], z["T"], z["M"], z["G"], z["d"], z["dh"]
     assert z["ntok"] == N + T and z["nfeat"] == 2 * N and d == z["nh"] * dh
 
+    import eval_150 as E                                   # the deployed (λ, p) estimator: MFOCUSS tuned's
+    from src.methods_pack.lp_estimator import load as lp_load
+    W1 = next(iter(lp_load(E.LP_ESTIMATOR, "synth").nets.values()))["W1"]
+    nh, nf = W1.shape                                      # hidden units, features
+
     def mat(rs, cs, r, c):
         return r"$%s\times %s=%d\times%d$" % (rs, cs, r, c)
 
@@ -67,6 +72,11 @@ def sizes(D):
         "fro": OP, "LN": OP, "MHA": OP, "FFN": OP, "fp": OP, "MLAP": OP, "mlrc": OP, "pick": OP, "climb": OP,
         "herm": OP, "transp": OP, "had": OP, "Ex": OP, "sg": OP, "star": OP, "CN": "distribution", "Ngauss": "distribution",
         "Pi": r"a matching of $M$ pairs",
+        # MFOCUSS tuned's (λ, p) estimator: sizes read from the deployed estimator
+        "GOS": SCALAR, "bgm": SCALAR + " per atom", "bpk": SCALAR, "cnu": SCALAR, "dom1": SCALAR,
+        "fvec": r"$%d\times1$" % nf, "ftil": r"$%d\times1$" % nf, "leaf": "one grid pair", "lu": "4 scalars",
+        "onet": "2 scalars", "sigf": OP,
+        "W12": r"$\mathbf W_1$: $%d\times%d$; $\mathbf W_2$: $2\times%d$; biases to match" % (nh, nf, nh),
         # the remaining algo-deck symbols
         "at": mat("N", "1", N, 1), "Xb": mat("N", "T", N, T), "Rb": mat("N", "N", N, N), "Y": mat("N", "1", N, 1),
         "Ri": mat("N", "N", N, N), "Cn": mat("N", "N", N, N), "Rz": mat("N", "N", N, N),

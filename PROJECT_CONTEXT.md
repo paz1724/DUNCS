@@ -290,8 +290,10 @@ directories at import, so do not import it as a passive check. It needs
 python-pptx and matplotlib. `deck/doa_plots_correct.py` still references an old
 Claude scratchpad path that will need attention when reviving that workflow.
 
-Nine known variants: base, `LEAN_V1`, `OUT_V2`, `OUT_V3`; each of those four
-also has a `BULLETS_ALL=1` twin; and `COMPACT_HM=1` (Compact Heatmap).
+Six variants: base, `OUT_V3=1` and `COMPACT_HM=1` (Compact Heatmap), each
+also with a `BULLETS_ALL=1` twin. `LEAN_V1` and `OUT_V2` were retired on
+2026-12-24 (a subset and a duplicate of the base); the builder exits if either
+is set. `deck/build_improvements_doc.py` combines the decks into one docx.
 Set only the intended variant flag for each build, and clear/restore flags
 between runs. The canonical corrected compact output is
 `G:/My Drive/DOA_AI/MFOCUSS_AI_Improvements_Compact_Heatmap.pptx`.
