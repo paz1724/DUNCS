@@ -34,6 +34,7 @@ import build_algo_deck as A          # LaTeX renderer, legends, symbol table, th
 import build_impl_deck as I          # the bench ranking and its rows
 import build_compact_deck as C
 import build_deck as B
+import pptx_runs
 import swincaps_data as SD
 
 OUT = Path(r"G:/My Drive/DOA_AI/DOA_AI_Design_SwinCaps.pptx")
@@ -953,7 +954,7 @@ def rank_rows(rows, seed):
 
 
 _r0 = rank_rows(list(I.ROWS), B._BOOT_SEED)
-assert _r0[0] == list(I.RANK) and _r0[1] == I.WON and _r0[2] == I.LOST, "rank_rows does not reproduce the bench ranking"
+assert _r0[0] == list(I.RANK_WL) and _r0[1] == I.WON and _r0[2] == I.LOST, "rank_rows does not reproduce the bench ranking"
 ROWS_EXT = list(I.ROWS) + list(BENCH_DESIGNS)
 RANK_ALL, WON_ALL, LOST_ALL = rank_rows(ROWS_EXT, B._BOOT_SEED)
 _ORD = [RANK_ALL] + [rank_rows(ROWS_EXT, sd)[0] for sd in range(B._BOOT_SEED + 1, B._BOOT_SEED + 1 + I.RANK_SEEDS)]
@@ -1995,6 +1996,7 @@ def main():
     assert len(B.prs.slides) == N_PILOT_LAST + N_EXPLORER + 1 + n_sec, (len(B.prs.slides), N_PILOT_LAST + N_EXPLORER + 1 + n_sec)
     lock = OUT.parent / f"~${OUT.name}"
     out = FIGD / "preview.pptx" if lock.exists() else OUT
+    pptx_runs.run_level_fonts(B.prs)   # every viewer: paragraph defaults onto the runs
     B.prs.save(out)
     print(f"SAVED {out} ({len(B.prs.slides)} slides)")
     for s in A.SCALE_LOG:

@@ -29,6 +29,7 @@ from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 import build_deck as B
+import pptx_runs
 from doa_scenes import gospa_sets
 from src.methods_pack.hof_doa import HofDOA
 
@@ -1634,6 +1635,7 @@ def main():
         pseudo_slides(no, alg)
         print(f"section {no} {k}: {len(alg['blocks'])} blocks", flush=True)
     out = OUT if not sys.argv[1:] else REPO / "data/simulations/Plots/algo/preview.pptx"
+    pptx_runs.run_level_fonts(B.prs)   # every viewer: paragraph defaults onto the runs
     B.prs.save(out)
     print(f"SAVED {out} ({len(B.prs.slides)} slides)")
     for s in SCALE_LOG:

@@ -19,6 +19,7 @@ from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 import build_deck as B
+import pptx_runs
 
 RES = Path(r"C:/GitHub/DUNCS/data/simulations/results")
 FIG = Path(r"C:/GitHub/DUNCS/data/simulations/Plots/compact")
@@ -760,6 +761,7 @@ def main():
     for i, sl in enumerate(B.prs.slides, 1):
         if i > 1:
             B._add_text(sl, 12.3, 7.1, 0.9, 0.3, f"{i} / {n}", size=10, color=B.COL_SUB, align=PP_ALIGN.RIGHT)
+    pptx_runs.run_level_fonts(B.prs)   # every viewer: paragraph defaults onto the runs
     B.prs.save(str(OUT))
     print(f"Wrote {OUT}\nSlides: {n}")
 

@@ -30,6 +30,7 @@ from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 import build_deck as B
+import pptx_runs
 import build_compact_deck as C
 
 OUT = Path(r"G:/My Drive/DOA_AI/DOA_AI_Progress.pptx")
@@ -116,7 +117,7 @@ def data_1217():
     I = SC.I
     S = I.S
     sh = C.shown
-    rows = list(I.RANK)
+    rows = list(I.RANK_WL)
     cls = [m for m in rows if "classical" in I.KIND[m]]
     best_cls = min(cls, key=I.mean_pair)
     ms = I.COST["cpu"]["ms_batch1"]
@@ -1108,9 +1109,11 @@ def main():
     total = len(B.prs.slides)
     for i, sl in enumerate(B.prs.slides, 1):
         if i > 1:
-            B._add_text(sl, 12.3, 7.1, 0.9, 0.3, f"{i} / {total}", size=FOOT_SIZE, color=B.COL_SUB, align=PP_ALIGN.RIGHT)
+            col = pptx_runs.readable(sl, 12.75, 7.25, B.COL_SUB, B.COL_SUB_ON_DARK)   # light on dark dividers
+            B._add_text(sl, 12.3, 7.1, 0.9, 0.3, f"{i} / {total}", size=FOOT_SIZE, color=col, align=PP_ALIGN.RIGHT)
     FIGD.mkdir(parents=True, exist_ok=True)
     out = OUT
+    pptx_runs.run_level_fonts(B.prs)   # every viewer: paragraph defaults onto the runs
     try:                                                       # a stale ~$ lock file is not a lock: try the deck itself
         B.prs.save(str(out))
     except PermissionError:                                    # open in PowerPoint: leave it, save a preview

@@ -1439,6 +1439,44 @@ Status: Done
   claims 2 and 10: 2 CONFIRMED, 10's edge cell fixed to the verifier's count. Left: G:/My Drive/DOA_AI/Temp holds
   an old Full_V2 (user's folder, not touched)
 
+## Task 73: Readable text in every viewer (phone / Drive preview)
+Date: 2026-12-24
+Request: "The agenda colors are white and cannot be seen by human eye, go over all the presentations and check and
+fix bugs like this"; then "yes, implement all and fix DOAI_Status too"
+Status: Done
+- `[x]` Cause: python-pptx paragraph.font writes a:pPr/a:defRPr; PowerPoint/WPS apply it, phone and Drive viewers
+  do not (white shape-style text on light buttons, black master text on dark bars, 18 pt). Scan of 15 decks:
+  2,150 runs under 3:1 in that model, ~18 in PowerPoint's
+- `[x]` deck/pptx_runs.py run_level_fonts: paragraph defaults onto every run (schema order kept, a run's own
+  property wins); called before prs.save in the 7 builders. WPS renders of 12 sample slides: 8 pixel-identical,
+  the rest only where intended
+- `[x]` build_deck flow slide: each column header was drawn twice (dark under white); the dark copy is gone
+- `[x]` Progress / Implementation: slide numbers on dark divider slides use pptx_runs.readable (COL_SUB_ON_DARK)
+- `[x]` All 13 built decks rebuilt; DOAI_Status.pptx fixed in place on request (backup in
+  data/simulations/results/backups/); the stale Compact_Heatmap_AllBullets_2 moved to Drive's trash. Rescan: 0
+  paragraph-only colours, 0 runs under 3:1 in both models, 0 overlapping duplicates, in all 15 decks
+- `[x]` Combined docx rebuilt from the new decks: 235 slides (26, 128, 81), 312 pages; Part 2 now also leaves out
+  the Explorer slide, whose words match Reworked slide 21 after both read the same GUI-check record
+- `[x]` Verifier (one, Sonnet; own contrast checker, 7 claims): all CONFIRMED; lowest contrast now 3.54:1; content
+  diffs only data-driven (tasks.md, explorer_check.json)
+
+## Task 74: GOSPA, MAP, RMS and MD instead of won/lost
+Date: 2026-12-25
+Request: "I dont understand this won and lost. Instead put gospa and map and rms and md"; then "yes, implement it
+in both decks"
+Status: Done
+- `[x]` build_impl_deck: RANK = two-source GOSPA order (rows 1–9 as before; the baseline and beamscan swap to
+  10/11); won/lost kept as RANK_WL for the Swin/Caps and progress decks (their output unchanged);
+  mean_pair_of + MAP_SLOT; ranking slide: GOSPA, MAP, RMS, MD (two-source means), one-source GOSPA
+- `[x]` Interview deck: A6, A7, A11, B5, D12 (steps 6–8: rank, MAP, RMS/MD; 4 new legend symbols), E1, E3, E5,
+  G2; pairwise beats/ties/trails kept; "MAP %" told apart from the MAP readout
+- `[x]` Rebuilt Implementation, Interview (Full + Sanitized; leak check 0), Progress, Swin/Caps, combined docx.
+  WPS renders: the Implementation ranking table overlapped its bullets (Kind column wrapped), fixed. Full D12's
+  legend continues on one extra slide (153 slides). Contrast scan: 0 runs under 3:1
+- `[x]` Verifier (one, Sonnet, 7 claims): all CONFIRMED. Two findings, fixed and re-confirmed: MD means now come
+  from the stored estimates (md_exact; the cells keep whole %, so DoAFormer read 0.2, is 0.3); "a miss costs
+  7.1°" now "a missing angle", and MD is "the share not detected"
+
 ## In Progress
 
 

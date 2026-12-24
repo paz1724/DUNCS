@@ -33,7 +33,7 @@ build_deck._pair_word); the build stops if its top 3 are not the three these sli
     CUDA_VISIBLE_DEVICES=-1 python deck/top3_holdout.py     (the top 3 on fresh held-out scenes)
     python deck/build_impl_deck.py     -> G:/My Drive/DOA_AI/DOA_Algorithms_for_Implementation.pptx
 """
-import sys, re, json, math, inspect, datetime
+import sys, re, json, math, inspect, datetime, functools
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, r"c:/GitHub/DUNCS")
@@ -50,6 +50,7 @@ from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.dml import MSO_LINE
 import build_deck as B
+import pptx_runs
 import build_compact_deck as C
 import doa_scenes as S
 from src.methods_pack.hof_doa import HofDOA
@@ -60,14 +61,14 @@ from src.methods_pack.music import MUSIC
 OUT = Path(r"G:/My Drive/DOA_AI/DOA_Algorithms_for_Implementation.pptx")
 REPO = Path(r"C:/GitHub/DUNCS")
 TOP_N = 3
-RANK_SEEDS = 20                  # the ranking is re-drawn with bootstrap seeds 1..RANK_SEEDS: a rank that moves shows as a range
+RANK_SEEDS = 20                  # the won/lost order is re-drawn with bootstrap seeds 1..RANK_SEEDS (the Swin/Caps deck's ranges)
 FOOT_SIZE = 10
 HILITE = RGBColor(0xE2, 0xF1, 0xE7)   # the top 3's rows; the chosen algorithm's row or column
 LITE, DFM, DU, BASE = "DoAFormer-Lite", "DoAFormer", C.DU, C.BASE
 ML_BS, ML_2D = "ML (beamscan)", "ML-2D (joint)"
 EXPECTED_TOP = [DFM, LITE, DU]   # the three these slides describe (2026-12-07: DoAFormer, now the Lite design at its
                                  # size with the MAP readout, ranks first; DU third)
-FIRST = DFM                      # the bench's first by cells won - lost
+FIRST = DFM                      # the bench's first by two-source GOSPA
 CHOSEN = LITE                    # chosen for memory: ties FIRST in most cells with ~11x fewer weights (2026-12-07)
 RAW_MF = C.RAW[BASE]             # "MFOCUSS (Hof raw)": the baseline, Hof's MFOCUSS as is, with no refinement
 ROWS = C.DEPLOYED + [RAW_MF]     # every algorithm table's rows and the ranking's (2026-11-29, the user: "add to all the
@@ -85,6 +86,7 @@ FINAL_ROW_H = 0.27               # the closing table's body rows [in]: its 18 ro
 # RMS and MD next to GOSPA (2026-11-29, the user: "in the presentation i want also the rms and md in addition to the
 # gospa"): the bench's own cell slots (eval_150.py's cell_layout), shown on one extra slide after each GOSPA table
 RMS_SLOT, MD_SLOT = 0, 1         # [0] RMS over the detected sources [deg], [1] MD, the share of sources missed [%]
+MAP_SLOT = 3                     # [3] MAP, the mean of max(0, 1 - error/budget) over all sources [%]
 DET_CAP = inspect.signature(S.score_scene).parameters["cap_deg"].default   # detected: within min(cap, half the gap)
 RMS_MD = ("RMS°", "MD %")        # each scenario's (or algorithm's) two sub-columns
 ALG_W = 3.3                      # the per-column RMS/MD table's algorithm column [in]
@@ -144,6 +146,25 @@ def mean_single(m):
     return float(np.mean([C.g4("single", c, m) for c in C.COLS]))
 
 
+@functools.lru_cache(maxsize=None)
+def md_exact(s, c, m):
+    """A cell's MD [%] recounted from the bench's stored estimates by its own score_scene: the cell table keeps
+    MD only to a whole percent, too coarse for a mean shown to 0.1 (checked against the table below)."""
+    ck = c.replace("→", "-to-")
+    miss = ng = 0
+    for e, t in zip(TR[f"{s}__{ck}____est__{m}"], TR[f"{s}__{ck}____az"]):
+        _, mi, n, _ = S.score_scene(e[np.isfinite(e)], t)
+        miss += mi; ng += n
+    return 100 * miss / max(ng, 1)
+
+
+def mean_pair_of(m, slot):
+    """An algorithm's mean of one cell field (RMS_SLOT, MD_SLOT or MAP_SLOT) over the two-source cells; MD from
+    md_exact."""
+    f = md_exact if slot == MD_SLOT else (lambda s, c, m: C.CELLS[f"{s}|{c}|{m}"][slot])
+    return float(np.mean([f(s, c, m) for s in C.PAIRS for c in C.COLS]))
+
+
 def gospa_table():
     """Per-scene GOSPA of every deployed row in every cell, from the bench's stored estimates (as _pair_word reads them)."""
     tr = TR
@@ -182,19 +203,31 @@ def ranking(seed, G):
 
 
 G_SCENES = gospa_table()
-RANK, WON, LOST, H2H = ranking(B._BOOT_SEED, G_SCENES)
+assert all(round(md_exact(s, c, m)) == C.CELLS[f"{s}|{c}|{m}"][MD_SLOT] for s in C.PAIRS for c in C.COLS for m in ROWS), \
+    "md_exact does not reproduce the bench's MD cells"
+RANK_WL, WON, LOST, H2H = ranking(B._BOOT_SEED, G_SCENES)   # head-to-head verdicts; won/lost for the Swin/Caps and
+                                                           # progress decks
+RANK = sorted(ROWS, key=lambda m: (mean_pair(m), mean_single(m)))   # the slides' order: two-source GOSPA, lower first
+                                                                    # (2026-12-25, the user: won/lost was unclear)
 for _a in EXPECTED_TOP:                     # the same verdicts as the bench's own _pair_word, on the rows the slides name
     for _b in ROWS:
         if _a != _b:
             _w = [B._pair_word(s, c, _a, _b) for s in C.SCEN for c in C.COLS]
             assert H2H[_a, _b] == [_w.count("beats"), _w.count("ties with"), _w.count("trails")], (_a, _b)
-ORDERS = [RANK] + [ranking(sd, G_SCENES)[0] for sd in range(B._BOOT_SEED + 1, B._BOOT_SEED + 1 + RANK_SEEDS)]
+ORDERS = [RANK_WL] + [ranking(sd, G_SCENES)[0] for sd in range(B._BOOT_SEED + 1, B._BOOT_SEED + 1 + RANK_SEEDS)]
 RANGE = {m: (min(o.index(m) for o in ORDERS) + 1, max(o.index(m) for o in ORDERS) + 1) for m in ROWS}
 TOP = RANK[:TOP_N]
 assert TOP[0] == FIRST and set(TOP) == set(EXPECTED_TOP), f"the bench's top {TOP_N} is now {TOP}"
 assert all(o[0] == FIRST and set(o[:TOP_N]) == set(EXPECTED_TOP) for o in ORDERS), \
     "the winner or the top-3 set depends on the bootstrap seed: revisit these slides"
-rank_txt = lambda m: f"{RANGE[m][0]}" if RANGE[m][0] == RANGE[m][1] else f"{RANGE[m][0]}–{RANGE[m][1]}"
+rank_txt = lambda m: f"{RANK.index(m) + 1}"
+
+
+def trails_txt(m):
+    """The rows m trails in some bench cell (paired bootstrap), and in how many cells."""
+    tr = {b: H2H[m, b][2] for b in ROWS if b != m and H2H[m, b][2]}
+    return ("Trails no algorithm in any bench cell" if not tr else
+            "Trails only " + ", ".join(f"{shown(b)}, in {n} of {len(C.SCEN) * len(C.COLS)} cells" for b, n in tr.items()))
 
 
 def hold_count(a, b, word):
@@ -300,43 +333,38 @@ def s_bench():
         f"GOSPA: each angle error capped at {S.GOSPA_C_DEG:g}°; a missing angle costs {S.GOSPA_C_DEG / np.sqrt(2):.1f}°",
         "Pairs: GOSPA adds both sources' squared errors (per source: GOSPA/√2)",
         "Lower GOSPA is better",
-        "Also shown: RMS over the detected sources, and MD, the share missed",
+        f"Also shown: MAP, the mean of max(0, 1 − error/{S.MAP_BUDGET_DEG:g}°), higher is better; "
+        "RMS over the detected sources; MD, the share not detected",
         f"Per cell, a paired bootstrap ({B._BOOT:,} resamples): beats, ties or trails",
-        f"Rank: cells won minus cells lost against the other {len(ROWS) - 1}",
+        "Rank: two-source GOSPA, lower first",
     ], size=15)
 
 
 def s_rank():
     sl = C.slide(f"Ranking of the {N_ALG} algorithms and the MFOCUSS baseline", "Results",
-                 f"Head-to-head over the 15 cells; the top {TOP_N} are compared next")
-    n_opp = len(ROWS) - 1
-    n_cmp = n_opp * len(C.SCEN) * len(C.COLS)
-    rows = [["#", "Algorithm", "Kind", f"Won (of {n_cmp})", f"Lost (of {n_cmp})", "Pairs: mean GOSPA", "One source"]]
+                 f"By two-source GOSPA, lower first; the top {TOP_N} are compared next")
+    pm = {k: (lambda m, k=k: mean_pair_of(m, k)) for k in (MAP_SLOT, RMS_SLOT, MD_SLOT)}
+    rows = [["#", "Algorithm", "Kind", "GOSPA°", "MAP %", "RMS°", "MD %", "One source"]]
     for m in RANK:
-        rows.append([rank_txt(m), shown(m), KIND[m], WON[m], LOST[m], f"{mean_pair(m):.2f}°", f"{mean_single(m):.2f}°"])
-    t = C.table(sl, 0.5, 1.25, 12.3, rows, [0.5, 3.4, 2.6, 1.3, 1.3, 2.0, 1.2], size=14,
+        rows.append([rank_txt(m), shown(m), KIND[m], f"{mean_pair(m):.2f}", f"{pm[MAP_SLOT](m):.1f}",
+                     f"{pm[RMS_SLOT](m):.2f}", f"{pm[MD_SLOT](m):.1f}", f"{mean_single(m):.2f}"])
+    t = C.table(sl, 0.5, 1.25, 12.3, rows, [0.5, 3.1, 2.9, 1.15, 1.0, 1.0, 1.0, 1.65], size=14,
                 head_fill=B.THEMES["Results"][0])
     for i in range(1, TOP_N + 1):
         hilite(t, i, range(3))
         for j in range(len(rows[0])):
             t.cell(i, j).text_frame.paragraphs[0].font.bold = True
     body = range(1, len(rows))
-    for j, (f, good, dg) in enumerate(((WON.get, False, 0), (LOST.get, True, 0), (mean_pair, True, 2),
-                                       (mean_single, True, 2)), 3):
+    for j, (f, good, dg) in enumerate(((mean_pair, True, 2), (pm[MAP_SLOT], False, 1), (pm[RMS_SLOT], True, 2),
+                                       (pm[MD_SLOT], True, 1), (mean_single, True, 2)), 3):
         heat(t, [(i, j) for i in body], [f(m) for m in RANK], low_good=good, digits=dg)
-    third = RANK[TOP_N - 1]
-    items = [f"Won / lost: cell verdicts against the {n_opp} others ({n_opp} × 15 = {n_cmp} per row)",
-             "A tie: the bootstrap's 95 % interval spans zero",
-             f"A range such as 2–3: the order changes with the bootstrap's random seed ({len(ORDERS)} seeds)",
-             "Equal won − lost: the lower two-source mean ranks first",
-             f"#1 and the top {TOP_N} are the same for every seed"]
-    for m in RANK[TOP_N:]:
-        if mean_pair(m) < mean_pair(third):
-            items.append(f"{shown(m)}: lower pair mean than {shown(third)} ({mean_pair(m):.2f}° vs "
-                         f"{mean_pair(third):.2f}°), but it loses {LOST[m]} cells to {LOST[third]} (bootstrap seed "
-                         f"{B._BOOT_SEED})")
-    items.append(BASELINE_NOTE)
-    C.pts(sl, 0.6, 5.0, 12.2, 2.2, items, size=14)
+    C.pts(sl, 0.6, 5.0, 12.2, 2.2, [
+        f"GOSPA, MAP, RMS, MD: means over the {len(C.PAIRS) * len(C.COLS)} two-source cells; "
+        f"one source: GOSPA over its {len(C.COLS)} cells",
+        f"GOSPA: errors capped at {S.GOSPA_C_DEG:g}°; a missing angle costs {S.GOSPA_C_DEG / np.sqrt(2):.1f}°",
+        f"MAP: the mean of max(0, 1 − error/{S.MAP_BUDGET_DEG:g}°) over all sources; higher is better",
+        f"RMS: over the detected sources; MD: the share not detected (error over min({DET_CAP:g}°, half the gap))",
+        BASELINE_NOTE], size=14)
 
 
 def s_top3():
@@ -372,11 +400,11 @@ def s_choice():
     h_trail = hold_count(CHOSEN, DFM, "trails") + hold_count(CHOSEN, DU, "trails")
     C.pts(sl, 9.2, 2.1, 3.95, 4.95, [
         f"{shown(DFM)} ranks first: {DF_PARAMS / N_LEARNED:.0f}× the weights for {tr1} better cells"
-        if FIRST != CHOSEN else f"Ranks first by cells won − lost",
+        if FIRST != CHOSEN else "Ranks first by two-source GOSPA",
         f"Against {shown(DFM)}: beats {b1}, ties {t1}, trails {tr1} of 15 cells "
         f"(held-out: beats {h1}, ties {ht1}, trails {hold_count(CHOSEN, DFM, 'trails')})",
         f"Beats {shown(DU)} in {b2}, ties {t2} (held-out: {h2}, ties {ht2})",
-        ("Trails no algorithm in any bench cell" if LOST[CHOSEN] == 0 else f"Trails in {LOST[CHOSEN]} cell comparisons")
+        trails_txt(CHOSEN)
         + ("; neither of the two held-out" if not h_trail else ""),
         f"Pairs: {mean_pair(CHOSEN):.2f}° vs {mean_pair(DFM):.2f}° and {mean_pair(DU):.2f}°",
         f"One source: {mean_single(CHOSEN):.2f}°, {mean_single(DFM):.2f}°, {mean_single(DU):.2f}°",
@@ -433,7 +461,7 @@ def heat_rgb(v, lo, mid, hi):
 
 def heat(t, cells, vals, low_good=True, digits=2):
     """Fill the table cells [(row, col)] by their values as shown (rounded to digits): the best green, the median
-    yellow, the worst red. low_good=False where more is better (cells won)."""
+    yellow, the worst red. low_good=False where more is better (MAP)."""
     v = np.round(np.asarray(vals, float), digits) * (1 if low_good else -1)
     lo, mid, hi = float(v.min()), float(np.median(v)), float(v.max())
     for (i, j), x in zip(cells, v):
@@ -680,8 +708,7 @@ def s_advantages():
     B._add_text(sl, 0.5, 2.85, 7.6, 0.4, "Advantages", size=17, bold=True, color=B.COL_OK)
     C.pts(sl, 0.5, 3.3, 7.6, 3.7, [
         f"Lowest GOSPA in {n_low} of {len(PAIR_CELLS)} two-source cells, among all {N_ALG} and the baseline",
-        f"Trails none of the other {len(ROWS) - 1} in any of the 15 cells" if LOST[CHOSEN] == 0
-        else f"Trails in {LOST[CHOSEN]} cell comparisons",
+        trails_txt(CHOSEN),
         "One source: ties every classical row" if one_ties else "One source: see the tables",
         f"Multipath, mean: {mp(CHOSEN):.2f}°; {shown(DU)} {mp(DU):.2f}°, {shown(BASE)} {mp(BASE):.2f}°, "
         f"{shown(ML_2D)} {mp(ML_2D):.2f}°",
@@ -2098,7 +2125,7 @@ def s_compare():
     C.pts(sl, 0.6, 5.55, 12.2, 1.45, [
         "Every algorithm is told the source count M",
         "The classical rows learn nothing; their columns differ only in the test scenes",
-        f"Rank: cells won minus lost against the other {len(ROWS) - 1} (slide {SLIDES.index(s_rank) + 1}). "
+        f"Rank: two-source GOSPA, lower first (slide {SLIDES.index(s_rank) + 1}). "
         f"{BASELINE_NOTE}",
     ], size=14)
 
@@ -2703,9 +2730,11 @@ def main():
     n = len(B.prs.slides)
     for i, sl in enumerate(B.prs.slides, 1):
         if i > 1:
-            B._add_text(sl, 12.3, 7.1, 0.9, 0.3, f"{i} / {n}", size=FOOT_SIZE, color=B.COL_SUB, align=PP_ALIGN.RIGHT)
+            col = pptx_runs.readable(sl, 12.75, 7.25, B.COL_SUB, B.COL_SUB_ON_DARK)   # light on dark dividers
+            B._add_text(sl, 12.3, 7.1, 0.9, 0.3, f"{i} / {n}", size=FOOT_SIZE, color=col, align=PP_ALIGN.RIGHT)
+    pptx_runs.run_level_fonts(B.prs)   # every viewer: paragraph defaults onto the runs
     B.prs.save(str(OUT))
-    print(f"Wrote {OUT}\nSlides: {n}\nRank: " + ", ".join(f"{shown(m)} {WON[m]}/{LOST[m]}" for m in RANK))
+    print(f"Wrote {OUT}\nSlides: {n}\nRank: " + ", ".join(f"{shown(m)} {mean_pair(m):.2f}°" for m in RANK))
 
 
 if __name__ == "__main__":

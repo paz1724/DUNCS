@@ -46,6 +46,7 @@ import build_algo_deck as A          # LaTeX renderer, legends, symbol table, th
 import build_impl_deck as I          # the bench ranking, head-to-heads, held-out verdicts, network sizes
 import build_compact_deck as C
 import build_deck as B
+import pptx_runs
 import doa_scenes as S
 import sanitize as Z                 # the sanitized variant's replacements, leak check and redrawn plots
 
@@ -95,7 +96,6 @@ CONE = I.DOA_HI
 GC = S.GOSPA_C_DEG
 NSC = C.META["N"]
 NCELL = len(SC) * len(CO)
-N_OPP = len(I.ROWS) - 1
 ARR_DB = 10 * np.log10(N_EL)                   # array SNR minus per-element SNR, for N equal elements
 GRID = I.GRID_STEP
 N_GRID = int(round(2 * CONE / GRID)) + 1       # one-source search points within the cone
@@ -120,6 +120,10 @@ LOST_TO = {b: h2h(LITE, b)[2] for b in I.ROWS if b != LITE and h2h(LITE, b)[2]}
 BOUND_1 = [I.bound("single", c) for c in CO]
 mp_mean = lambda m: float(np.mean([C.g4(s, c, m) for s in ("multipath15", "multipath25") for c in CO]))
 col_pair = lambda m, c: float(np.mean([C.g4(s, c, m) for s in PAIRS]))
+p_map = lambda m: I.mean_pair_of(m, I.MAP_SLOT)          # two-source means: MAP [%], RMS of the detected [deg], MD [%]
+p_rms = lambda m: I.mean_pair_of(m, I.RMS_SLOT)
+p_md = lambda m: I.mean_pair_of(m, I.MD_SLOT)
+N_PAIR_CELLS = len(PAIRS) * len(CO)
 CLASSICAL = [ML_BS, ML_2D, MUSIC_ROW, BASE, IAA]
 BEST_CL = min(CLASSICAL, key=pair)
 CELL_TXT = lambda s, c: f"{C.SCEN_LAB[s]}, {c}"
@@ -173,6 +177,10 @@ NEW_SYM = {
     "Mhat": (r"\hat M", "number of angles returned", "--"),
     "calG": (r"\mathcal G_1,\,\mathcal G_2", "RMS GOSPA of the two compared methods over a cell's scenes", "deg"),
     "star": (r"(\cdot)^\star", "the same quantity on one bootstrap resample", "--"),
+    "err": (r"\mathrm{err}_m", "angle error of source $m$ after one-to-one matching", "deg"),
+    "calS": (r"\mathcal S", "all sources of a cell's scenes", "--"),
+    "calD": (r"\mathcal D", "the detected sources: error within the cap and within half the pair's gap", "--"),
+    "cmap": (r"c_{\mathrm{MAP}}", "MAP's error budget: an error at or above it scores 0", "deg"),
     "Pab": (r"P_{12},\,P_{11},\,P_{22}", r"entries of $\mathbf P$", "power"),
     "herm": (r"(\cdot)^H", "conjugate transpose", "--"),
     "transp": (r"(\cdot)^T", "transpose (not the snapshot count)", "--"),
@@ -550,10 +558,12 @@ def a_bench():
     y = eq_lines(sl, [r"$\displaystyle\mathrm{GOSPA}=\Big(\min_{\Pi}\sum_{m}\min\big(|\hat\theta_{\Pi(m)}-\theta^\ast_m|,c\big)^2"
                       r"+\frac{c^2}{2}|M-\hat M|\Big)^{1/2}$"], 6.9, 1.25, 6.1, pt=17)
     items = [
-        ("Score:", f"GOSPA per scene; cap c = {GC:g}°; a miss costs {GC / np.sqrt(2):.1f}°."),
+        ("Score:", f"GOSPA per scene; cap c = {GC:g}°; a missing angle costs {GC / np.sqrt(2):.1f}°."),
         ("Cell:", f"RMS over its {NSC} scenes."),
         ("Verdict:", f"paired bootstrap, {B._BOOT:,} resamples, 95 %: beats, ties or trails."),
-        ("Rank:", f"cells won minus lost against the other {N_OPP} rows."),
+        ("Also shown:", f"MAP %, a precision score, not the MAP readout: the mean of max(0, 1 − error/{S.MAP_BUDGET_DEG:g}°). "
+                        "RMS of the detected sources. MD %: the share not detected."),
+        ("Rank:", "two-source GOSPA mean, lower first."),
         ("Honesty:", f"tuning on dev seeds; top 3 re-run on held-out seeds (+{I.HOLD['meta']['offset']:,}).")]
     A.bullets(sl, 6.9, y + 0.1, 6.1, 3.2, items, size=13)
     yr = y + 0.1 + A.bul_need(6.1, items, 13) + 0.1
@@ -564,22 +574,24 @@ def a_bench():
 
 
 def a_rank():
-    sl = new("A7. Results: the ranking", "Overview", f"Head-to-head over {NCELL} cells; green = best, red = worst",
+    sl = new("A7. Results: the ranking", "Overview",
+             f"Two sources: means over {N_PAIR_CELLS} cells; one source: GOSPA over {len(CO)}; green = best, red = worst",
              part="A")
-    rows = [["#", "Algorithm", "Family", f"Won (of {N_OPP * NCELL})", "Lost", "Two sources", "One source"]]
+    rows = [["#", "Algorithm", "Family", "GOSPA °", "MAP %", "RMS °", "MD %", "One source"]]
     for m in I.RANK:
-        rows.append([I.rank_txt(m), NAME(m), gen(I.KIND[m]), I.WON[m], I.LOST[m], f"{pair(m):.2f}°", f"{single(m):.2f}°"])
-    heat_table(sl, 0.5, 1.2, 12.3, rows, [0.6, 3.3, 3.0, 1.4, 1.0, 1.5, 1.5],
-               [(3, False, 0), (4, True, 0), (5, True, 2), (6, True, 2)], size=13, head_fill=B.THEMES["Results"][0])
+        rows.append([I.rank_txt(m), NAME(m), gen(I.KIND[m]), f"{pair(m):.2f}", f"{p_map(m):.1f}", f"{p_rms(m):.2f}",
+                     f"{p_md(m):.1f}", f"{single(m):.2f}°"])
+    heat_table(sl, 0.5, 1.2, 12.3, rows, [0.5, 3.2, 3.0, 1.05, 0.95, 0.95, 0.9, 1.75],
+               [(3, True, 2), (4, False, 1), (5, True, 2), (6, True, 1), (7, True, 2)], size=13,
+               head_fill=B.THEMES["Results"][0])
     A.bullets(sl, 0.6, 5.0, 12.2, 2.2, [
-        f"DoAFormer ranks first: {I.WON[DFM]} won, {I.LOST[DFM]} lost.",
-        f"DoAFormer-Lite: {I.WON[LITE]} won, {I.LOST[LITE]} lost; every loss is to DoAFormer." if set(LOST_TO) == {DFM}
-        else f"DoAFormer-Lite: {I.WON[LITE]} won, {I.LOST[LITE]} lost.",
+        f"{NAME(I.RANK[0])}: lowest two-source GOSPA, {pair(I.RANK[0]):.2f}°; MAP {p_map(I.RANK[0]):.1f} %.",
+        f"DoAFormer-Lite: {pair(LITE):.2f}°, {pair(LITE) - pair(I.RANK[0]):.2f}° behind; MAP {p_map(LITE):.1f} %.",
         f"One source: every refined row is within {max(single(m) for m in C.DEPLOYED) - min(single(m) for m in C.DEPLOYED):.2f}° "
         "of the others. Pairs decide the ranking.",
-        "Errors are GOSPA in degrees, lower is better."], size=14)
+        "GOSPA, RMS and MD: lower is better. MAP: higher is better."], size=14)
     A.notes(sl, "Script: two sources is where methods differ. Read the top three, then the baseline at the bottom. "
-                "Source: build_impl_deck.ranking with the bench's bootstrap seed.")
+                "Source: eval_150.json cells via build_impl_deck (mean_pair, mean_pair_of); order: two-source GOSPA.")
 
 
 def a_cost(cost_png, front):
@@ -642,13 +654,14 @@ def a_map(lite5):
 def a_why():
     sl = new("A11. Why DoAFormer-Lite", "Overview",
              f"DoAFormer is a little more accurate; Lite is {I.DF_PARAMS / I.N_LEARNED:.0f}× smaller", part="A")
-    rows = [["Algorithm", "Two sources", "One source", "Won / lost", "Weights", "Memory", "ms / scene"]]
+    rows = [["Algorithm", "GOSPA °", "MAP %", "RMS °", "MD %", "One source", "Weights", "Memory", "ms / scene"]]
     for m in (LITE, DFM, DU, BASE, RAW):
         w = WEIGHTS.get(m)
-        rows.append([NAME(m), f"{pair(m):.2f}°", f"{single(m):.2f}°", f"{I.WON[m]} / {I.LOST[m]}",
+        rows.append([NAME(m), f"{pair(m):.2f}", f"{p_map(m):.1f}", f"{p_rms(m):.2f}", f"{p_md(m):.1f}", f"{single(m):.2f}°",
                      f"{w:,}" if w else "none", (f"{kb(w):.1f} kB" if w and kb(w) < 1e3 else f"{kb(w) / 1e3:.2f} MB") if w else "--",
                      f"{ms(m):.1f}" if m in TKEY else "--"])
-    heat_table(sl, 0.5, 1.2, 12.3, rows, [3.3, 1.5, 1.4, 1.5, 1.4, 1.5, 1.7], [(1, True, 2), (2, True, 2)], size=13,
+    heat_table(sl, 0.5, 1.2, 12.3, rows, [3.0, 1.05, 0.95, 0.95, 0.9, 1.35, 1.25, 1.3, 1.55],
+               [(1, True, 2), (2, False, 1), (3, True, 2), (4, True, 1), (5, True, 2)], size=13,
                head_fill=B.THEMES["Results"][0])
     b, t, tr = h2h(LITE, DFM)
     hb, ht, htr = hold(LITE, DFM)
@@ -808,7 +821,7 @@ def b_eval():
     for t, y in splits:
         B._arrow(sl, 2.45, 2.0, 2.95, y + 0.2, col)
         B._box(sl, 3.0, y, 2.3, 0.45, t, col, size=11)
-    chain(sl, [f"{I.N_ALG} algorithms\n+ baseline", "GOSPA\nper scene", "paired\nbootstrap", "won − lost\nranking"], None, col,
+    chain(sl, [f"{I.N_ALG} algorithms\n+ baseline", "GOSPA\nper scene", "paired\nbootstrap", "GOSPA, MAP,\nRMS, MD table"], None, col,
           y=1.5, h=1.0, x0=5.9, x1=12.9, gap=0.5, size=12)
     B._arrow(sl, 5.35, 2.85, 5.88, 2.0, col)
     b_cols(sl, "shows why the numbers can be trusted.",
@@ -1233,19 +1246,24 @@ def build_derivations():
       ["beta", "ell", "thv", "X", "Ngauss", "mu", "sig", "N", "T", "Pp", "R", "thatv", "Pls", "Apinv", "rho", "Pab", "bb",
        "bs", "kap", "m", "herm"])
     lite_dfm = h2h(LITE, DFM)
-    d("D12", "D12. GOSPA and the paired bootstrap", "How a cell is scored and how two methods are compared",
+    d("D12", "D12. The scores and the paired bootstrap", "How a cell is scored and ranked, and how two methods are compared",
       [r"\textbf{1. GOSPA.} $\displaystyle\mathrm{GOSPA}=\Big(\min_{\Pi}\sum_{m}\min\big(|\hat\theta_{\Pi(m)}-\theta^\ast_m|,c\big)^2"
        r"+\frac{c^2}{2}|M-\hat M|\Big)^{1/2}$",
-       r"\textbf{2. A miss} costs $c/\sqrt2=%.1f^\circ$; here $c=%g^\circ$." % (GC / np.sqrt(2), GC),
+       r"\textbf{2. A missing angle} costs $c/\sqrt2=%.1f^\circ$; here $c=%g^\circ$." % (GC / np.sqrt(2), GC),
        r"\textbf{3. Cell score.} $\displaystyle\mathcal G_1=\Big(\frac{1}{%d}\sum_{\mathrm{scenes}}\mathrm{GOSPA}^2\Big)^{1/2}$ for method 1; $\mathcal G_2$ alike." % NSC,
        r"\textbf{4. Paired resample.} Draw %d scene indices with replacement, the same for both methods; %s times." % (NSC, f"{B._BOOT:,}".replace(",", "{,}")),
        r"\textbf{5. Verdict.} 95\,\% interval of $\mathcal G^\star_1-\mathcal G^\star_2$: below 0 beats, above 0 trails, else ties.",
-       r"\textbf{6. Rank.} Cells won $-$ cells lost against the other %d rows: %d comparisons each." % (N_OPP, N_OPP * NCELL)],
+       r"\textbf{6. Rank.} The mean of a method's $\mathcal G_1$ over the %d two-source cells; lower first." % N_PAIR_CELLS,
+       r"\textbf{7. MAP.} $\displaystyle\mathrm{MAP}=\frac{1}{|\mathcal S|}\sum_{m\in\mathcal S}\max\Big(0,\,1-\frac{\mathrm{err}_m}"
+       r"{c_{\mathrm{MAP}}}\Big)$, $c_{\mathrm{MAP}}=%g^\circ$; higher is better." % S.MAP_BUDGET_DEG,
+       r"\textbf{8. RMS, MD.} $\displaystyle\mathrm{RMS}=\Big(\frac{1}{|\mathcal D|}\sum_{m\in\mathcal D}\mathrm{err}_m^2\Big)^{1/2},"
+       r"\quad\mathrm{MD}=1-\frac{|\mathcal D|}{|\mathcal S|}$"],
       ["Pairing removes scene difficulty from the comparison.",
        f"A tie is a real outcome: {lite_dfm[1]} of {NCELL} for Lite vs DoAFormer.",
-       "The top 3 were re-run on held-out seeds."],
+       "The top 3 were re-run on held-out seeds.",
+       "MAP, RMS and MD sit beside GOSPA; they never set the rank."],
       ("Why not mean ± standard deviation?", "Scenes are shared, so a paired test is more sensitive. Capped errors are not Gaussian."),
-      ["Pi", "m", "that", "tstar", "c", "M", "Mhat", "calG", "star"])
+      ["Pi", "m", "that", "tstar", "c", "M", "Mhat", "calG", "star", "err", "calS", "calD", "cmap"])
 
 
 def d_map():
@@ -1279,18 +1297,21 @@ def d_slide(dv):
 def e_table():
     sl = new("E1. The decision table", "Results", "Every algorithm on the criteria that decided; green = best",
              part="E", key="E")
-    rows = [["Algorithm", "Family", "Two src", "One src", "Multipath", "Synth→Sim", "Won/lost", "ms/scene", "Learned"]]
+    rows = [["Algorithm", "Family", "Two src", "One src", "Multipath", "Synth→Sim", "MAP %", "RMS °", "MD %", "ms/scene",
+             "Learned"]]
     for m in I.RANK:
         w = WEIGHTS.get(m)
         rows.append([NAME(m), gen(I.KIND[m]), f"{pair(m):.2f}", f"{single(m):.2f}", f"{mp_mean(m):.2f}",
-                     f"{col_pair(m, 'Synth→Sim'):.2f}", f"{I.WON[m]}/{I.LOST[m]}",
+                     f"{col_pair(m, 'Synth→Sim'):.2f}", f"{p_map(m):.1f}", f"{p_rms(m):.2f}", f"{p_md(m):.1f}",
                      f"{ms(m):.1f}" if m in TKEY else "--",
                      ("none" if not w else f"{kb(w):.1f} kB" if kb(w) < 1e3 else f"{kb(w) / 1e3:.2f} MB")])
-    heat_table(sl, 0.35, 1.15, 12.6, rows, [2.75, 2.65, 0.9, 0.9, 1.05, 1.1, 1.05, 1.05, 1.15],
-               [(2, True, 2), (3, True, 2), (4, True, 2), (5, True, 2), (7, True, 1)], size=11,
+    heat_table(sl, 0.35, 1.15, 12.6, rows, [2.45, 2.35, 0.8, 0.8, 1.0, 1.05, 0.8, 0.8, 0.75, 0.9, 0.9],
+               [(2, True, 2), (3, True, 2), (4, True, 2), (5, True, 2), (6, False, 1), (7, True, 2), (8, True, 1),
+                (9, True, 1)], size=11,
                head_fill=B.THEMES["Results"][0])
     A.bullets(sl, 0.5, 5.35, 12.3, 1.9, [
         "Errors: GOSPA in degrees, means over cells. Multipath: both separations, all columns.",
+        "MAP, RMS, MD: two-source means. MAP: higher is better; the rest: lower.",
         "Synth→Sim: trained on clean scenes, tested on scenes with reflections (two sources).",
         "Time: one scene at a time, this laptop, deployed setting. Learned: float32 weights."], size=13)
     A.notes(sl, "Sources: eval_150.json via build_impl_deck; timing.json (deck/explorer/parity.py); net_cost.json.")
@@ -1312,9 +1333,9 @@ def e_where():
 
 
 WHY_NOT = [
-    (DFM, "most accurate: {won} won, {lost} lost", "{mem} of weights; {ratio:.0f}× Lite", "ties Lite in {tie} of 15; memory decided"),
+    (DFM, "most accurate: GOSPA {pair:.2f}°, MAP {map:.1f} %", "{mem} of weights; {ratio:.0f}× Lite", "ties Lite in {tie} of 15; memory decided"),
     (DU, "{w} learned numbers; {du_vs_mft}", "two sources {pair:.2f}° vs Lite {lite:.2f}°", "Lite beats it in {lb} of 15 cells"),
-    (SSN, "learned covariance, then MUSIC + refinement", "{lost} cells lost; {pair:.2f}°", "Lite beats it in {lb} of 15 cells"),
+    (SSN, "learned covariance, then MUSIC + refinement", "misses {md:.1f} % of sources; {pair:.2f}°", "Lite beats it in {lb} of 15 cells"),
     (MFT, "no training; λ and p set per scene", "a (λ, p) estimator to fit; {pair:.2f}°", "Lite beats it in {lb} of 15 cells"),
     (BASE, "no training; sparse spectrum", "regularisation tuning; {pair:.2f}°", "Lite beats it in {lb} of 15 cells"),
     (ML_2D, "exact joint ML", "{ms:.0f} ms per scene; no prior", "Lite beats it in {lb} of 15 cells"),
@@ -1329,14 +1350,14 @@ def e_whynot():
     vals = []
     for m, best, cost, why in WHY_NOT:
         w = WEIGHTS.get(m, 0)
-        kw = dict(won=I.WON[m], lost=I.LOST[m], mem=(f"{kb(w) / 1e3:.2f} MB" if w and kb(w) >= 1e3 else f"{kb(w):.1f} kB"),
+        kw = dict(map=p_map(m), md=p_md(m), mem=(f"{kb(w) / 1e3:.2f} MB" if w and kb(w) >= 1e3 else f"{kb(w):.1f} kB"),
                   ratio=(w / I.N_LEARNED if w else 0), tie=h2h(LITE, m)[1], w=w, pair=pair(m), lite=pair(LITE),
                   lb=h2h(LITE, m)[0], ms=(ms(m) if m in TKEY else float("nan")),
                   du_vs_mft=("never trails MFOCUSS tuned" if not h2h(DU, MFT)[2]
                              else f"trails MFOCUSS tuned in {h2h(DU, MFT)[2]} of 15"))
         vals.append([NAME(m), best.format(**kw), cost.format(**kw), why.format(**kw)])
     for k, part in enumerate((vals[:5], vals[5:])):
-        sl = new(f"E{3 + k}. Why not the others ({k + 1} of 2)", "Results", "Best at, costs, and the reason it lost",
+        sl = new(f"E{3 + k}. Why not the others ({k + 1} of 2)", "Results", "Best at, costs, and why it was not chosen",
                  part="E")
         C.table(sl, 0.4, 1.2, 12.5, [["Algorithm", "Best at", "Costs", "Why not chosen"]] + part, [3.0, 3.4, 3.1, 3.0],
                 size=13, head_fill=B.THEMES["Results"][0])
@@ -1346,7 +1367,7 @@ def e_whynot():
 def e_rule():
     sl = new("E5. How I decided", "Results", "Criteria in order; the rule that picked Lite", part="E")
     A.bullets(sl, 0.6, 1.25, 6.0, 6.0, [
-        ("1. Accuracy:", "cells won minus lost; two-source mean as tie-break."),
+        ("1. Accuracy:", "two-source GOSPA; MAP, RMS and MD beside it."),
         ("2. Robustness:", "held-out seeds; the Synth→Sim column."),
         ("3. Memory:", "weights the target must store."),
         ("4. Run time:", "per scene, the search included."),
@@ -1386,7 +1407,7 @@ def qa_cards():
         ("Design choices", [
             ("Why give the count to every method?", ["It isolates angle accuracy from detection.",
                                                       "Count estimation is a separate, open stage."]),
-            ("Why GOSPA?", ["One number for error and misses.", f"Errors capped at {GC:g}°; a miss costs {GC / np.sqrt(2):.1f}°."]),
+            ("Why GOSPA?", ["One number for error and misses.", f"Errors capped at {GC:g}°; a missing angle costs {GC / np.sqrt(2):.1f}°."]),
             ("How did you avoid tuning on the test set?", ["Tuning on separate dev seeds; the bench untouched.",
                                                             "Top 3 re-run on fresh held-out seeds."]),
             ("How do you know the baselines are right?", ["Exact ports of the reference MATLAB code.",
@@ -1497,7 +1518,7 @@ def g_ten():
         ("4.", "The network proposes an angle and a spread. The MAP search fits within that spread."),
         ("5.", "The spread is trained by a Gaussian NLL on the detached residual."),
         ("6.", f"DU-MFOCUSS: {I.DU_PARAMS} learned numbers, CMA-ES, starts as MFOCUSS tuned."),
-        ("7.", f"Ranking: DoAFormer {I.WON[DFM]}/{I.LOST[DFM]}, Lite {I.WON[LITE]}/{I.LOST[LITE]} (won/lost)."),
+        ("7.", f"Ranking by two-source GOSPA: DoAFormer {pair(DFM):.2f}°, Lite {pair(LITE):.2f}°."),
         ("8.", f"Lite ties DoAFormer in {h2h(LITE, DFM)[1]} of {NCELL} cells with {I.DF_PARAMS / I.N_LEARNED:.0f}× fewer weights."),
         ("9.", "Below the CRB is possible: the prior is biased, errors are capped."),
         ("10.", "Rigour: exact reference ports, paired bootstrap, held-out seeds.")], size=17)
@@ -1664,6 +1685,7 @@ def main():
     if (OUT.parent / f"~${OUT.name}").exists():
         out = REPO / f"data/simulations/Plots/interview/{OUT.stem}_preview.pptx"
         print(f"{OUT.name} is open in PowerPoint: writing {out}")
+    pptx_runs.run_level_fonts(B.prs)   # every viewer: paragraph defaults onto the runs
     B.prs.save(out)
     print(f"SAVED {out} ({len(B.prs.slides)} slides); beam -3 dB width {w3:.1f} deg; Pareto front {front}")
     for s in A.SCALE_LOG:

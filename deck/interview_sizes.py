@@ -52,6 +52,7 @@ def sizes(D):
         "J": mat("M", "M", M, M), "Adot": mat("N", "M", N, M), "Cset": r"$\le %d^2+2$ pairs" % z["win"],
         "w": SCALAR, "WW": SCALAR, "beta": SCALAR, "bb": SCALAR, "bs": SCALAR, "kap": SCALAR, "dmin": SCALAR, "c": SCALAR,
         "calG": SCALAR, "LNLL": SCALAR, "Lang": SCALAR, "Lcnt": SCALAR, "rm": SCALAR + " per source",
+        "err": SCALAR + " per source", "calS": "set of sources", "calD": r"subset of $\mathcal S$", "cmap": SCALAR,
         # MUSIC
         "nu": per(SCALAR, N, "N"), "e": mat("N", "1", N, 1), "En": mat("N", "(N-M)", N, N - M),
         "SMU": per(SCALAR + " per angle", G, "G"), "Slin": per(SCALAR + " per angle", G, "G"),

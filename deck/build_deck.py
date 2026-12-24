@@ -57,6 +57,7 @@ from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.enum.shapes import MSO_SHAPE, MSO_CONNECTOR
 from pptx.dml.color import RGBColor
+import pptx_runs
 from pptx.opc.constants import RELATIONSHIP_TYPE as _RT
 from pptx.oxml.ns import qn as _qn
 
@@ -98,6 +99,7 @@ EQ_DIR.mkdir(parents=True, exist_ok=True)
 # ---------------------- style ----------------------
 COL_TITLE_FG  = RGBColor(0xFF, 0xFF, 0xFF)
 COL_SUB       = RGBColor(0x57, 0x60, 0x6A)
+COL_SUB_ON_DARK = RGBColor(0xC9, 0xD1, 0xD9)   # secondary text (slide numbers) on a dark fill
 COL_CARD_BG   = RGBColor(0xF6, 0xF8, 0xFA)
 COL_CARD_BG2  = RGBColor(0xED, 0xF1, 0xF6)
 COL_TEXT      = RGBColor(0x1C, 0x21, 0x29)
@@ -3068,8 +3070,7 @@ def add_all_models_flow_slide():
     x0, cw, gap = 0.3, 2.46, 0.11
     for i, (name, c, items) in enumerate(cols):
         x = x0 + i * (cw + gap)
-        _box(sl, x, 1.2, cw, 0.42, name, c, size=12, fill=c, bold=True)
-        # header box uses the theme color as fill -> white text via _box default? force readable: redraw label
+        _box(sl, x, 1.2, cw, 0.42, "", c, size=12, fill=c, bold=True)   # no label: _box writes dark text
         _add_text(sl, x, 1.23, cw, 0.36, name, size=12, bold=True, color=COL_TITLE_FG, align=PP_ALIGN.CENTER)
         cy = 1.8
         for k, t in enumerate(items):
@@ -10396,6 +10397,7 @@ def main():
         out_path = out_path.with_name(out_path.stem + "_AllBullets" + out_path.suffix)
     candidates = [out_path] + [out_path.with_name(f"{out_path.stem}_{i}{out_path.suffix}") for i in range(2, 12)]
     saved = None
+    pptx_runs.run_level_fonts(prs)   # every viewer: paragraph defaults onto the runs
     for cand in candidates:
         try:
             prs.save(str(cand)); saved = cand; break
