@@ -39,7 +39,8 @@ def sizes(D):
         "al": mat("M", "1", M, 1), "epsv": mat("N", "1", N, 1), "Ra": mat("M", "M", M, M), "Id": mat("N", "N", N, N),
         "thv": mat("M", "1", M, 1), "thatv": r"$\le M=%d$ angles" % M, "tstar": mat("M", "1", M, 1),
         "thraw": mat("M", "1", M, 1), "thref": mat("M", "1", M, 1), "zeta": mat("M", "1", M, 1),
-        "theta": SCALAR, "that": SCALAR, "thg": per(SCALAR, G, "G"), "an": SCALAR, "eta": SCALAR, "E12": SCALAR,
+        "theta": SCALAR, "that": SCALAR, "thg": per(SCALAR, G, "G"), "an": SCALAR, "etan": SCALAR, "eta": per(SCALAR + " per atom", G, "G"), "deta": per(SCALAR + " per atom", G, "G"),
+        "Reta": mat("N", "N", N, N), "pinvop": OP, "E12": SCALAR,
         "vrho": SCALAR, "psi": SCALAR, "Dl": SCALAR, "Lw": SCALAR, "L": SCALAR, "thR": SCALAR,
         "N": SCALAR, "T": SCALAR, "M": SCALAR, "G": SCALAR, "K": SCALAR, "d": SCALAR, "dh": SCALAR, "Mhat": SCALAR,
         "nel": r"index $1..N$", "m": r"index $1..M$", "i": r"index $1..N$", "g": r"index $1..G$", "k": r"index $1..K$",
@@ -48,9 +49,9 @@ def sizes(D):
         "PA": mat("N", "N", N, N), "Pp": mat("N", "N", N, N), "Pm": mat("N", "N", N, N), "PAm": mat("N", "N", N, N),
         "Abar": mat("N", "(M-1)", N, M - 1), "Apinv": mat("M", "N", M, N), "Pls": mat("M", "M", M, M),
         "Pab": SCALAR, "rho": SCALAR, "fm": per(SCALAR + " per angle", z["Gml"], r"G_{\mathrm{ML}}"),
-        "s": per(SCALAR + " per angle", G, "G"), "ell": SCALAR, "CRB": SCALAR + " per source",
+        "s": per(SCALAR + " per angle", G, "G"), "llik": SCALAR, "ell": r"index $0..\tau-1$", "CRB": SCALAR + " per source",
         "J": mat("M", "M", M, M), "Adot": mat("N", "M", N, M), "Cset": r"$\le %d^2+2$ pairs" % z["win"],
-        "w": SCALAR, "WW": SCALAR, "beta": SCALAR, "bb": SCALAR, "bs": SCALAR, "kap": SCALAR, "dmin": SCALAR, "c": SCALAR,
+        "w": SCALAR, "WW": SCALAR, "beta": SCALAR, "bb": SCALAR, "bs": SCALAR, "kap": SCALAR, "dmin": SCALAR, "cG": SCALAR, "c": SCALAR,
         "calG": SCALAR, "LNLL": SCALAR, "Lang": SCALAR, "Lcnt": SCALAR, "rm": SCALAR + " per source",
         "err": SCALAR + " per source", "calS": "set of sources", "calD": r"subset of $\mathcal S$", "cmap": SCALAR,
         # MUSIC
@@ -85,6 +86,6 @@ def sizes(D):
         "Xi": r"$m_k\times N$, $m_k\le G$ kept", "I": r"$m_k\le G$ atom indices", "q": per(SCALAR, N, "N"),
         "Th70": r"$G_{\mathrm{ML}}=%d$ angles" % z["Gml"], "SIAA": SCALAR + " per angle", "SSN": SCALAR + " per angle",
         "lamz": SCALAR, "xr": SCALAR, "F": SCALAR, "H": SCALAR, "tau": SCALAR, "r": SCALAR, "smm": SCALAR,
-        "eps": SCALAR, "phi": SCALAR, "AR": OP, "CNN": OP,
+        "eps": SCALAR, "phi": SCALAR, "AR": OP, "CNN": OP, "rule": OP,
     }
     return S

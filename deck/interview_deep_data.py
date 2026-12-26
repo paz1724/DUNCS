@@ -19,6 +19,8 @@ SURF_STEP = 5                     # the likelihood surface reads every 5th angle
 TOL = 1e-9                        # equality of two float64 computations of one formula
 TOL32 = 1e-5                      # ... when one side ran in float32 (the network's tokens and layers)
 TOL_ENV = 1e-3                    # the envelope delay's relative change of A S (doa_scenes.EXACT_DELAY)
+TOL_LEMMA = 1e-6                  # IAA: the waveform estimate from Q_g against the one from R (inversion lemma)
+TOL_SSN = 1e-6                    # SubspaceNet: R_z rebuilt from its parts (as algo_deck_figures checks it)
 CELL, BOOT_ROWS = "multipath15", ("DoAFormer-Lite", "DoAFormer")
 
 
@@ -269,6 +271,67 @@ def _lite(E, F, np, torch, x, M):
     return out
 
 
+def _iaa(E, np, bf, x, M):
+    """IAA's passes on the pair scene, by hand with Hof's settings, checked against HofDOA.iaa. Then the inversion
+    lemma that lets one inverse serve every atom, checked on the last pass's strongest atom."""
+    H = E.HOF["iaa"]
+    raw = H.iaa(x, M)
+    spec, passes = H.last_spectrum.copy(), H.last_iaa_iters
+    Af, lam = H.Af, H.iaa_lambda
+    G, I = Af.shape[1], np.eye(Af.shape[0])
+    P, dist, conds = np.ones(G) / G, [], []
+    for _ in range(H.iaa_iters):
+        R = Af @ np.diag(P) @ Af.conj().T + lam * I
+        Ri = np.linalg.pinv(R)
+        conds.append(float(np.linalg.cond(R)))
+        S = (Af.conj().T @ Ri @ x) / (np.diag(Af.conj().T @ Ri @ Af) + lam)[:, None]
+        Pn = np.real(np.sum(S * S.conj(), axis=1))
+        dist.append(float(np.mean(np.abs(P - Pn) ** 2)))
+        P_prev, P = P, Pn
+        if dist[-1] < H.iaa_tol:
+            break
+    assert len(dist) == passes, (len(dist), passes)
+    Sdb = 10 * np.log10(np.abs(P))
+    Sdb = Sdb - Sdb.max() + np.max(10 * np.log10(bf(x, Af)))
+    assert _close(Sdb, spec)
+    g = int(np.argmax(P_prev))
+    a = Af[:, g]
+    R = Af @ np.diag(P_prev) @ Af.conj().T + lam * I
+    Q = R - P_prev[g] * np.outer(a, a.conj())
+    sq = (a.conj() @ np.linalg.solve(Q, x)) / (a.conj() @ np.linalg.solve(Q, a))
+    Ri = np.linalg.pinv(R)
+    sr = (a.conj() @ Ri @ x) / (a.conj() @ Ri @ a)
+    lemma = float(np.max(np.abs(sq - sr)) / np.max(np.abs(sr)))
+    assert lemma < TOL_LEMMA, lemma
+    return dict(raw=np.asarray(raw), passes=passes, dist=dist, conds=conds, iters=H.iaa_iters, tol=H.iaa_tol, lam=lam,
+                G=G, lemma=lemma, g_top=float(H.az[g]))
+
+
+def _ssn(E, F, np, torch, x, M):
+    """SubspaceNet's surrogate covariance on the pair scene, rebuilt from its parts (as algo_deck_figures does)."""
+    m = E.LEARNED[F.DOM]["mus"]
+    X = torch.tensor(x, dtype=torch.complex128, device=E.device)[None]
+    with torch.no_grad():
+        rms = X.abs().pow(2).mean(dim=(-2, -1), keepdim=True).sqrt()
+        Xn = X / torch.where(rms > 0, rms, torch.ones_like(rms))
+        h = m.pre_processing(Xn)
+        for layer in (m.conv1, m.conv2, m.conv3, m.deconv2, m.deconv3):
+            h = m.anti_rectifier(layer(h))
+        Rx = m.deconv4(m.DropOut(h))
+        V = Rx.view(Rx.size(0), Rx.size(2), Rx.size(3))
+        N = V.shape[-1]
+        C = m.norm1(torch.complex(V[:, :N, :], V[:, N:, :]))[0].cpu().numpy()
+        Rz = m.get_learned_covariance(X)[0].cpu().numpy()
+    Xb = Xn[0].cpu().numpy()
+    Rb = Xb @ Xb.conj().T / Xb.shape[1]
+    K = C.conj().T @ C + np.eye(N)
+    r = float(m.residual_weight)
+    assert np.allclose(Rz, Rb / np.trace(Rb).real + r * K / np.trace(K).real, atol=TOL_SSN), "R_z recomputation"
+    ev = lambda Z: np.sort(np.linalg.eigvalsh(Z))[::-1]
+    return dict(r=r, tr_Rb=float(np.trace(Rb).real), C_norm2=float(np.linalg.norm(C, 2)), K_min=float(ev(K)[-1]),
+                ev_b=ev(Rb / np.trace(Rb).real), ev_z=ev(Rz), N=N)
+
+
 def _gospa(DS, np, gt, sets):
     from scipy.optimize import linear_sum_assignment
     c, p = DS.GOSPA_C_DEG, DS.GOSPA_P
@@ -376,6 +439,8 @@ def build():
     D["music"] = _music(E, F, np, bf, x, M)
     D["du"] = _du(E, F, np, bf, x, M)
     D["refine"] = _refine(E, np, x, D["music"]["raw"], M)
+    D["iaa"] = _iaa(E, np, bf, x, M)
+    D["ssn"] = _ssn(E, F, np, torch, x, M)
     D["lite"] = _lite(E, F, np, torch, x, M)
     D["gospa"] = _gospa(DS, np, gt, {"Lite": D["lite"]["est"], "MUSIC raw": D["music"]["raw"]})
     D["rank"] = _rank_music(E, F, np, DS, i_p, M)

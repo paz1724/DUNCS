@@ -1477,6 +1477,39 @@ Status: Done
   from the stored estimates (md_exact; the cells keep whole %, so DoAFormer read 0.2, is 0.3); "a miss costs
   7.1°" now "a missing angle", and MD is "the share not detected"
 
+## Task 75: Interview decks in three parts: problem, algorithms, performance
+Date: 2026-12-26
+Request: "rearrange the DOA_AI_Interview presentations in a way that it will have the problem definition, with
+full equations derivation and plots / the block diagram of each algorithm ... and why we chose each part of the
+algorithm and what it helps with / performance comparison table and slides that will explain the tradeoff and
+advantages and disadvantages of algorithms over the others and explain why"; design approved with defaults 1a–4a
+Status: Done
+- `[x]` Layout (build_interview_deck.py): opening; Part 1 problem (1.1–1.8, derivations 1.4–1.7); Part 2 the
+  three families, then all 12 algo-deck sections (2.1–2.13, 2.9 = training), each derivation after its block;
+  Part 3 performance (3.1–3.23: new 3.8 refine, 3.9 coherence, 3.10 domain shift, 3.11 SNR with CRLB per bin,
+  3.12 DoAFormer vs Lite, 3.13–3.14 pros/cons); appendix Q&A 1–6 and cheat sheet. Talk and whiteboard folded in;
+  B3 and B4 dropped. Labels A–G gone (asserted)
+- `[x]` "Helps with" bullet on every block slide (59), from stored data plus two inference-only scripts:
+  interview_crb_bins.py (CRLB per SNR bin; cell RMS = stored CRLB in 8/8) and interview_lite_ablate.py
+  (Lite with μ, β or σ ablated; deployed = stored in 15/15)
+- `[x]` Full only: deep dives ml1 (5 steps), iaa2 (6, with the inversion-lemma check), ssn3 (5); deep data adds
+  by-hand IAA passes and the SubspaceNet R_z parts, asserted against production code
+- `[x]` Symbols: deep keys renamed (etan, llik, cG); algo deck gains R_η, (·)⁺, Δη_g on the IAA block; a
+  LEGEND_SPILL hook moves block legends that would shrink onto a continuation slide (Full)
+- `[x]` Sanitized: SAN_MAP for code names (initByML, MFOCUSS_Core, DOA_BF, LP_ESTIMATOR), a LEAK pattern for
+  Upper_snake names, picture alt text cleared to "Figure"; leak check 0 hits
+- `[x]` Verifier (one, Sonnet, 10 claims): all CONFIRMED. Its findings, fixed: retraining gain within scene noise
+  (caveat on 3.10, 3.22, Q&A), σ/β lines read as gains, a tie on 3.12, "≤1.7×10³" (is 1708), undefined g*, Δη_g,
+  ⪰, the DU why-slide after its pseudocode, alt-text file names. Helps lines no longer repeat a number the
+  block's Why bullet shows; shares under 10 % keep one decimal. Re-check (same verifier): 6/8 CONFIRMED; fixed
+  g* on the MUSIC steps (2.5.3) and the noise wording (signed range: Lite's +0.07° is 0.05° above the untrained
+  rows' −0.20…+0.02°); its "2.5 % shown as 2 %" was a misread (DU's share is 2.479 %)
+- `[x]` Rebuilt Full (210 slides), Sanitized (139) and the algorithm deck (88). WPS renders of 15 slides; contrast
+  scan 0 low-contrast runs. Other decks: inputs unchanged, not rebuilt
+- `[x]` Explorer: blocks.json re-exported (IAA block 2 and pseudocode gain R_η, (·)⁺, Δη_g; a thin space in
+  block 3). Self-test 8/8 PASS (0 KaTeX errors in 2,503 strings). Narrow GUI check (R + J, amendment 12): PASS;
+  blank units cells for unitless rows are the app's convention (alg.js), accepted
+
 ## In Progress
 
 

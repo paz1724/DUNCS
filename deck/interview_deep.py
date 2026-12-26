@@ -1,6 +1,6 @@
 """Full interview deck only: the deep dives after the equation slides.
 
-Two kinds of slide, each right after its parent (Part A's three equation slides link to theirs in Parts C and D):
+Two kinds of slide, each right after its parent (the pitch's three equation slides link to theirs):
   steps: the equation in numbered steps. The size of each term is in gray at its bottom right, the step's purpose on the right,
          and a gray where-line names each new symbol: meaning [size; units; value in this scene].
   form:  how the step's matrices and maps are formed, plotted from the real run (interview_deep_data.py).
@@ -102,6 +102,10 @@ def _deep_syms():
                    "deg", S),
         "dp_Rrow": (r"\check{\mathbf R}_n", r"row $n$ of $\check{\mathbf R}$: token $n$", "--", mat("1", "N", 1, N)),
         "dp_xc": (r"\check{\mathbf x}_t", r"column $t$ of $\check{\mathbf X}$: token $N+t$", "--", mat("N", "1", N, 1)),
+        "dp_succ": (r"\succeq", "matrix order: the left side minus the right is positive semidefinite", "--", ZS.OP),
+        "dp_Rnot": (r"\mathbf R_{\eta,\bar g}", r"$\mathbf R_\eta$ without atom $g$: what atom $g$ sees as interference", "--",
+                    mat("N", "N", N, N)),
+        "dp_ahat": (r"\hat\alpha_{g,t}", r"waveform estimate of atom $g$ at snapshot $t$", "--", S),
     }
 
 
@@ -131,6 +135,7 @@ def init(iv):
     _TEX_PNG, A.tex_png = A.tex_png, _tex_png                      # gray sizes and where-lines render gray
     _SLIDE, _LEGEND = A.slide, A.legend
     A.slide, A.legend = _slide, _legend                            # a legend too tall continues on the next slide
+    A.LEGEND_SPILL = block_spill                                   # ... on the algorithm block slides too (Task 75)
     FIGD = IV.REPO / "data/simulations/Plots/interview/deep"
     FIGD.mkdir(parents=True, exist_ok=True)
     for name, fn in FIGS.items():
@@ -203,6 +208,13 @@ def spill(sl, keys, ex, fit, scale, **kw):
            size=NOTE_PT, color=A.COL_SUB)
     PENDING.append(dict(at=len(B.prs.slides), keys=keys[n:], ex=ex, kw=kw, title=TITLE[0], theme=TITLE[1],
                         sub=TITLE[2]))
+
+
+def block_spill(sl, keys, ex, regions):
+    """build_algo_deck.block_slide's legend over its regions, continuing on the next slide rather than shrinking below
+    MIN_SCALE (the Size column widens it). A region too low for a legend part once the note's room is kept is left out."""
+    regs = [r for r in short(regions) if r[3] >= A.LEG_MIN_REGION] or short(regions)[-1:]
+    spill(sl, keys, ex, lambda ks: A.legend_split(ks, ex, regs), A.legend_split(keys, ex, regions)[0])
 
 
 def flush():
@@ -1001,11 +1013,11 @@ USES = {
     "ref4": {1: ["fm", "thv"], 2: ["R", "dp_tr", "fm", "thv"]},
     "D1": {5: ["X", "A", "dp_alpha", "dp_eps"], 6: ["dp_alpha", "j"], 7: ["xt", "herm", "A"], 8: ["xt", "herm", "T"]},
     "D2": {3: ["Ra", "E12", "vrho"], 4: ["Ra", "E12", "vrho"], 5: ["N"]},
-    "D3": {1: ["xt", "A", "al", "Id"], 2: ["N", "T", "eta", "xt", "A", "al"], 3: ["al", "xt"], 4: ["xt", "R", "T"],
-           5: ["eta", "N", "Pp", "R", "dp_tr"], 6: ["ell", "N", "T", "Pp", "R", "dp_tr"], 7: ["R", "thv", "dp_tr"],
+    "D3": {1: ["xt", "A", "al", "Id"], 2: ["N", "T", "etan", "xt", "A", "al"], 3: ["al", "xt"], 4: ["xt", "R", "T"],
+           5: ["etan", "N", "Pp", "R", "dp_tr"], 6: ["llik", "N", "T", "Pp", "R", "dp_tr"], 7: ["R", "thv", "dp_tr"],
            8: ["R", "herm", "M", "theta", "PA"]},
     "D4": {1: ["A", "theta"], 2: ["a", "herm"], 3: ["R", "dp_tr"], 4: ["a", "Pm", "R", "herm", "fm"], 5: ["m", "M"]},
-    "D5": {1: ["A", "Ra", "herm", "eta", "Id", "i"], 2: ["Rtrue", "e", "eta", "i", "M", "A", "herm"],
+    "D5": {1: ["A", "Ra", "herm", "etan", "Id", "i"], 2: ["Rtrue", "e", "etan", "i", "M", "A", "herm"],
            3: ["En", "a", "herm", "theta"], 4: ["Ra", "herm"], 5: ["En", "a", "herm", "thv"]},
     "D6": {1: ["a", "theta", "thv"], 2: ["Apinv", "R", "herm", "Pp", "X", "fro", "T", "N", "M"], 3: ["Adot", "herm"],
            4: ["T", "dp_eta_h", "dp_G", "Pls"], 5: ["J", "thv", "m"], 6: ["Pp", "Adot", "Pls"]},
@@ -1013,9 +1025,14 @@ USES = {
            4: ["i", "herm", "lamp", "X"], 5: ["vs", "lam"], 6: ["gamma", "Bg", "T", "p"]},
     "D10": {1: ["X", "mu", "sig"], 2: ["sig", "mu", "tstar"], 3: ["sig", "rm", "LNLL"], 4: ["sig", "X", "rm"],
             5: ["mu", "LNLL"], 6: ["sg", "mu", "sig"]},
-    "D11": {1: ["thv", "mu", "sig"], 2: ["ell", "N", "T", "dp_tr", "thv"], 3: ["beta", "N", "T", "Pp", "R", "dp_tr", "mu", "sig"],
+    "D11": {1: ["thv", "mu", "sig"], 2: ["llik", "N", "T", "dp_tr", "thv"], 3: ["beta", "N", "T", "Pp", "R", "dp_tr", "mu", "sig"],
             4: ["beta", "mu"], 5: ["beta"]},
-    "D12": {2: ["dp_C"], 3: ["c", "M", "Mhat"], 5: ["dp_C"], 6: ["dp_cell"]},
+    "D12": {2: ["dp_C"], 3: ["cG", "M", "Mhat"], 5: ["dp_C"], 6: ["dp_cell"]},
+    "ml1": {1: ["dp_tr"], 2: ["herm"], 3: ["herm", "dp_tr", "R"], 4: ["R", "herm"], 5: ["s", "g", "thg"]},
+    "iaa2": {1: ["dp_diag", "herm", "G"], 2: ["eta", "herm", "g"], 3: ["dp_Rnot", "herm", "T"], 4: ["Reta", "dp_Rnot", "herm"],
+             5: ["eta", "T", "dp_ahat"], 6: ["eta", "G", "g"]},
+    "ssn3": {1: ["X", "N", "T", "herm", "dp_tr", "nel"], 2: ["herm", "Id"], 3: ["Rb", "dp_tr", "herm", "Id"], 4: ["Rz", "r", "dp_tr"],
+             5: ["R", "Rz", "dp_tr"]},
 }
 # Symbols a "how it forms" slide shows (figure ticks, titles) beyond its listed ones.
 FORM_USES = {"lite1": ["dp_Rrow", "dp_xc"], "lite2": ["dp_Rrow", "dp_xc"], "lite3": ["dp_Rrow", "dp_xc"],
@@ -1182,7 +1199,7 @@ def _specs():
             r"Snapshot power the pair leaves unexplained. The code fits every pair in closed form.", ["dp_tr", "R"],
             {"R": r"$\operatorname{tr}\hat{\mathbf R}=%.0f$" % trR}),
         _st(r"\beta\,NT\ln\operatorname{tr}[\mathbf P_A^\perp(\boldsymbol\theta)\hat{\mathbf R}]",
-            r"The concentrated negative log-likelihood (D3), over $NT=%d$ samples, tempered by $\beta$." % (N * T),
+            r"The concentrated negative log-likelihood (slide %s), over $NT=%d$ samples, tempered by $\beta$." % (IV.ref("D3"), N * T),
             ["beta", "N", "T"], {"beta": "%.2f" % L["beta"]}),
         _st(r"+\sum_{m=1}^{M}\frac{(\theta_m-\mu_m)^2}{2\sigma_m^2}",
             r"The network's Gaussian prior: a quadratic pull toward $\mu_m$, weaker when $\sigma_m$ is large.", ["mu", "sig", "m"],
@@ -1354,7 +1371,7 @@ def _specs():
                      "HofDOA.music (src/methods_pack/hof_doa.py:269)", "_music", ex={"SMU": "peak " + th(mu_["raw"])}))
 
     out.append(_steps("music3", "music3", "C", mu_t, "C3.3 Edge-skip + peak search", [
-        _st(r"g^\ast=\arg\max_g s(\theta_g),\qquad\text{report nothing if }g^\ast\in\{1,G\}",
+        _st(r"\text{report nothing if }\arg\max_g s(\theta_g)\in\{1,G\}",
             r"A beamscan maximum on the dictionary's edge means no source in view.", ["s", "g", "G"]),
         _st(r"\{\hat\theta_m\}=\operatorname{findpeaks}_{M}^{\,\delta_{\min}}\big(S_{\mathrm{MU}}:\ |\theta_g|\le%g^\circ\big)" % mu_["cone"],
             r"At most $M$ local maxima in the cone, largest first, $\delta_{\min}$ apart.", ["fp", "that", "dmin", "SMU"],
@@ -1387,7 +1404,7 @@ def _specs():
             r"Remove what the found source explains.", ["Pm", "Apinv"]),
         _st(r"f_m(\theta)=\frac{" + U(r"\mathbf a^H", sz(1, N)) + r"\mathbf P^\perp_{\bar m}\hat{\mathbf R}\mathbf P^\perp_{\bar m}" + U(r"\mathbf a", N1)
             + r"}{\mathbf a^H\mathbf P^\perp_{\bar m}\mathbf a}",
-            r"Power a new source at $\theta$ would add: the 1-D fit of D4.", ["fm", "a"]),
+            r"Power a new source at $\theta$ would add: the 1-D fit of slide %s." % IV.ref("D4"), ["fm", "a"]),
         _st(r"\theta_{\mathrm{new}}=\operatorname{pick}(f_m)",
             r"The best peak at least $\delta_{\min}$ from the found angles: here %s." % th(add["to"]), ["pick", "dmin"]),
     ], "ml_ap_doa (deck/eval_150.py:209): while len(th) < M, profile(perp(th)), pick", "_refine"))
@@ -1410,7 +1427,7 @@ def _specs():
         _st(r"\text{for }m=1..M:\ \ \mathbf P^\perp_{\bar m}\text{ from the other angles},\ \ \theta_m\leftarrow\operatorname{climb}(f_m,\theta_m)",
             r"Each angle climbs its own lobe, the others projected out.", ["climb", "Pm", "m"]),
         _st(U(r"F(\boldsymbol\theta)", "1") + r"=\operatorname{tr}[\mathbf P_A\hat{\mathbf R}]=\operatorname{tr}[\mathbf P_{A_{\bar m}}\hat{\mathbf R}]+f_m(\theta_m)",
-            r"Each climb raises $f_m$, so the joint fit never falls (D4).", ["dp_F", "PA", "PAm"],
+            r"Each climb raises $f_m$, so the joint fit never falls (slide %s)." % IV.ref("D4"), ["dp_F", "PA", "PAm"],
             {"dp_F": "%.1f $\\to$ %.1f" % (rf["steps"][0]["fit"], rf["steps"][-1]["fit"])}),
         _st(txt=r"Stop when no angle moves %g$^\circ$, or after %d sweeps." % (rf["tol"], rf["max_iter"]),
             why=r"Here %d sweeps; the result %s." % (max(s["sweep"] for s in sweeps), th(rf["est"]))),
@@ -1425,6 +1442,69 @@ def _specs():
         _st(r"M\ge2:\ \text{drop }\hat\theta_m\ \text{if}\ |\hat\theta_m|=%g^\circ" % D["ml_grid"]["cone"],
             r"An end sample is no peak: that lobe's top lies outside the cone.", ["that", "M"]),
     ], "drop_cone_edge (deck/eval_150.py:339)", "_refine"))
+
+    # ----------------------------------------------------------------- Task 75: beamscan, IAA passes, SubspaceNet surrogate
+    ml_t, iaa_t, ssn_t = (A.ALGS[k]["theme"] for k in ("ml", "iaa", "ssn"))
+    Gs = f"{G:,}".replace(",", "{,}")
+    sci = lambda v: r"%.1f\times10^{%d}" % (v / 10 ** np.floor(np.log10(v)), np.floor(np.log10(v)))
+    g_bf = int(np.argmax(mu_["s"]))
+    out.append(_steps("ml1", "ml1", "C", ml_t, "%s.1 Beamscan spectrum" % IV.SEC_NO["ml"], [
+        _st(r"\hat{\boldsymbol\theta}=\arg\max_{\boldsymbol\theta}\operatorname{tr}[" + U(r"\mathbf P_A(\boldsymbol\theta)", NN)
+            + U(r"\hat{\mathbf R}", NN) + r"]",
+            r"The concentrated ML of slide %s, for any number of sources." % IV.ref("D3"), ["thv", "PA", "R"]),
+        _st(r"M=1:\quad" + U(r"\mathbf P_A", NN) + r"=\frac{\mathbf a\mathbf a^H}{\mathbf a^H\mathbf a}",
+            r"One source: the projector onto one steering vector.", ["a", "M"]),
+        _st(r"\operatorname{tr}[\mathbf P_A\hat{\mathbf R}]=\frac{\mathbf a^H\hat{\mathbf R}\,\mathbf a}{\mathbf a^H\mathbf a}="
+            + U(r"\tilde{\mathbf a}(\theta)^H", sz(1, N)) + r"\hat{\mathbf R}\,\tilde{\mathbf a}(\theta)",
+            r"A rank-one trace is one quadratic form: the power a unit-norm beam collects.", ["at"]),
+        _st(U(r"s(\theta_g)", "1") + r"=\frac{\tilde{\mathbf a}_g^H\hat{\mathbf R}\,\tilde{\mathbf a}_g}{T^2},\quad g=1..G",
+            r"On the dictionary's unit-norm atoms. The code's $1/T^2$ is one constant: the peaks stay.",
+            ["s", "ag", "thg", "g", "G", "T"], {"G": Gs}),
+        _st(r"\hat\theta=\arg\max_{\theta_g}s(\theta_g)",
+            r"One source: the top atom. Here %s, between the truths %s. For $M\ge2$ the code reads $M$ peaks "
+            r"(block 3), not the joint ML (section %s)." % (th(mu_["az"][g_bf]), th(gt), IV.SEC_NO["ml2d"]), ["that"]),
+    ], "bf_spectrum (src/methods_pack/hof_doa.py:147), called by HofDOA.ml (src/methods_pack/hof_doa.py:300)", "_music"))
+
+    ia = D["iaa"]
+    assert ia["lam"] == 0.0                                  # the slide says: no loading, no noise term
+    out.append(_steps("iaa2", "iaa2", "C", iaa_t, "%s.2 IAA passes" % IV.SEC_NO["iaa"], [
+        _st(U(r"\mathbf R_\eta", NN) + r"=" + U(r"\tilde{\mathbf A}", sz(N, G)) + r"\operatorname{diag}(\eta_1,\dots,\eta_G)\,\tilde{\mathbf A}^H",
+            r"The covariance the current powers predict. Hof's loading is 0: no noise term.", ["Reta", "Ad", "eta"]),
+        _st(U(r"\mathbf R_{\eta,\bar g}", NN) + r"=\mathbf R_\eta-\eta_g\tilde{\mathbf a}_g\tilde{\mathbf a}_g^H",
+            r"What atom $g$ sees as interference: every other atom's power.", ["dp_Rnot", "ag"]),
+        _st(U(r"\hat\alpha_{g,t}", "1") + r"=\frac{\tilde{\mathbf a}_g^H\mathbf R_{\eta,\bar g}^{-1}\mathbf x_t}"
+            r"{\tilde{\mathbf a}_g^H\mathbf R_{\eta,\bar g}^{-1}\tilde{\mathbf a}_g}",
+            r"Weighted least squares for atom $g$: the other lobes are down-weighted, not ignored.", ["dp_ahat", "xt"]),
+        _st(r"\frac{\tilde{\mathbf a}_g^H\mathbf R_{\eta,\bar g}^{-1}}{\tilde{\mathbf a}_g^H\mathbf R_{\eta,\bar g}^{-1}\tilde{\mathbf a}_g}"
+            r"=\frac{\tilde{\mathbf a}_g^H\mathbf R_\eta^{-1}}{\tilde{\mathbf a}_g^H\mathbf R_\eta^{-1}\tilde{\mathbf a}_g}",
+            r"Matrix inversion lemma: one inverse serves all $G$ atoms. Here the sides differ by $%s$; "
+            r"the code's pseudo-inverse is the inverse ($\mathbf R_\eta$'s condition number peaks at $\approx%s$)."
+            % (sci(ia["lemma"]), sci(max(ia["conds"]))),
+            []),
+        _st(r"\eta_g\leftarrow\sum_{t=1}^{T}|\hat\alpha_{g,t}|^2",
+            r"The new power: the waveform estimate's energy, summed over snapshots (no $1/T$).", []),
+        _st(r"\text{stop if }\frac1G\sum_g|\Delta\eta_g|^2<%s,\ \text{at most %d passes}" % (sci(ia["tol"]), ia["iters"]),
+            (r"Here all %d passes ran" % ia["passes"] if ia["passes"] == ia["iters"] else r"Here it stopped after %d passes" % ia["passes"])
+            + r": the last change was $%s$. The threshold is absolute: it depends on the input's power." % sci(ia["dist"][-1]),
+            ["deta"]),
+    ], "HofDOA.iaa (src/methods_pack/hof_doa.py:362)", "_iaa"))
+
+    sn = D["ssn"]
+    out.append(_steps("ssn3", "ssn3", "C", ssn_t, "%s.3 Surrogate covariance" % IV.SEC_NO["ssn"], [
+        _st(U(r"\bar{\mathbf X}", NT) + r"=\frac{\mathbf X}{\sqrt{\operatorname{mean}_{n,t}|X_{nt}|^2}},\quad"
+            + U(r"\bar{\mathbf R}", NN) + r"=\tfrac1T\bar{\mathbf X}\bar{\mathbf X}^H",
+            r"Unit mean power, so $\operatorname{tr}\bar{\mathbf R}=N$ at any input level (here %g)." % sn["tr_Rb"], ["Xb", "Rb"]),
+        _st(r"\mathbf C^H\mathbf C+\mathbf I\succeq\mathbf I",
+            r"Hermitian, every eigenvalue at least 1, whatever the CNN outputs. Here the smallest is %.4f." % sn["K_min"],
+            ["Cn", "Id", "dp_succ"]),
+        _st(U(r"\mathbf R_z", NN) + r"=\frac{\bar{\mathbf R}}{\operatorname{tr}\bar{\mathbf R}}+r\,\frac{\mathbf C^H\mathbf C+\mathbf I}"
+            r"{\operatorname{tr}(\mathbf C^H\mathbf C+\mathbf I)}",
+            r"Two unit-trace terms; the learned $r$ weights the CNN's.", ["Rz", "r"], {"r": "%.3f" % sn["r"]}),
+        _st(r"\operatorname{tr}\mathbf R_z=1+r,\qquad\text{the CNN term's share}=\frac{r}{1+r}",
+            r"Here %.0f\,\%% of $\mathbf R_z$'s trace is the CNN's." % (100 * sn["r"] / (1 + sn["r"])), []),
+        _st(r"r=0:\ \mathbf R_z=\hat{\mathbf R}/\operatorname{tr}\hat{\mathbf R}",
+            r"The same eigenvectors as $\hat{\mathbf R}$: at $r=0$ the network is MUSIC. Training starts there.", []),
+    ], "SubspaceNet.get_learned_covariance (src/models_pack/subspacenet.py:159); gram_diagonal_overload (src/utils.py:272)", "_ssn"))
 
     # ----------------------------------------------------------------- Part D companions
     th_ = "DUNCS"
@@ -1446,7 +1526,7 @@ def _specs():
             r"Multipath: the second path repeats the first one's waveform.", ["vrho", "psi", "dp_alpha2"],
             {"vrho": "%g" % mo["rho_cell"], "psi": r"$%.2f$ rad ($%.0f^\circ$)" % (mo["path_phase"], np.rad2deg(mo["path_phase"]))}),
         _st(U(r"\mathbf R", NN) + r"=\mathbb E[\mathbf x_t\mathbf x_t^H]=\mathbf A" + U(r"\mathbf R_\alpha", MM) + r"\mathbf A^H+\eta\,\mathbf I",
-            r"The signal part has rank at most $M$; the noise adds $\eta$ to the diagonal.", ["Rtrue", "Ex", "Ra", "eta", "Id"]),
+            r"The signal part has rank at most $M$; the noise adds $\eta$ to the diagonal.", ["Rtrue", "Ex", "Ra", "etan", "Id"]),
         _st(U(r"\hat{\mathbf R}", NN) + r"=\frac1T\sum_{t=1}^{T}\mathbf x_t\mathbf x_t^H",
             r"What every method reads: the estimate from $T$ snapshots.", ["R"], {"R": r"$\operatorname{tr}\hat{\mathbf R}=%.0f$" % trR}),
     ], "doa_scenes.make_scene (deck/doa_scenes.py:157); the record its parts argument returns", "_model"))
@@ -1486,16 +1566,16 @@ def _specs():
     jm = np.unravel_index(np.nanargmax(Fn), Fn.shape)
     out.append(_steps("D3", "D3", "D", th_, "D3. Deterministic ML", [
         _st(U(r"\mathbf x_t", N1) + r"\sim\mathcal{CN}(\mathbf A\boldsymbol\alpha_t,\ \eta\mathbf I)",
-            r"Noise is white and Gaussian; the waveforms are unknown constants.", ["CN", "eta"]),
-        _st(r"-\ell=NT\ln\eta+\frac1\eta\sum_{t=1}^{T}\lVert\mathbf x_t-\mathbf A\boldsymbol\alpha_t\rVert^2+\mathrm{const}",
-            r"The negative log-likelihood of all $NT=%d$ complex samples." % (N * T), ["ell"]),
+            r"Noise is white and Gaussian; the waveforms are unknown constants.", ["CN", "etan"]),
+        _st(r"-\ell_{\mathbf X}=NT\ln\eta+\frac1\eta\sum_{t=1}^{T}\lVert\mathbf x_t-\mathbf A\boldsymbol\alpha_t\rVert^2+\mathrm{const}",
+            r"The negative log-likelihood of all $NT=%d$ complex samples." % (N * T), ["llik"]),
         _st(U(r"\hat{\boldsymbol\alpha}_t", M1) + r"=" + U(r"\mathbf A^{+}", MN) + r"\;" + U(r"\mathbf x_t", N1),
             r"Best waveforms for given angles: least squares.", ["Apinv"]),
         _st(r"\sum_t\lVert\mathbf P_A^\perp\mathbf x_t\rVert^2=T\operatorname{tr}[" + U(r"\mathbf P_A^\perp", NN) + r"\hat{\mathbf R}]",
             r"What remains is the residual power.", ["Pp", "dp_tr"]),
         _st(r"\hat\eta=\tfrac1N\operatorname{tr}[\mathbf P_A^\perp\hat{\mathbf R}]",
             r"Best noise power: the residual per element.", []),
-        _st(r"-\ell(\boldsymbol\theta)=NT\ln\operatorname{tr}[\mathbf P_A^\perp(\boldsymbol\theta)\hat{\mathbf R}]+\mathrm{const}",
+        _st(r"-\ell_{\mathbf X}(\boldsymbol\theta)=NT\ln\operatorname{tr}[\mathbf P_A^\perp(\boldsymbol\theta)\hat{\mathbf R}]+\mathrm{const}",
             r"Only the angles remain: the concentrated likelihood.", ["thv"]),
         _st(r"\hat{\boldsymbol\theta}=\arg\max_{\boldsymbol\theta}\operatorname{tr}[" + U(r"\mathbf P_A", NN) + r"\hat{\mathbf R}]",
             r"Fit as much power as possible. The surface's maximum here:", ["PA", "thatv"],
@@ -1505,7 +1585,7 @@ def _specs():
     ], "ml2d_criterion and fit_pairs (deck/eval_150.py:144, :475)", "_surface"))
     out.append(_form("D3", "D3", "D", th_, "D3. Deterministic ML", "surface",
                      [("Left:", "the fraction of power each pair explains, over the cone."),
-                      ("Right:", "zoom: the alternating climb from MUSIC's seed (D4) to the top."),
+                      ("Right:", "zoom: the alternating climb from MUSIC's seed (slide %s) to the top." % IV.ref("D4")),
                       ("Read:", "a ridge of near-equal pairs: why a prior or good seeds help.")],
                      [r"\operatorname{tr}[\mathbf P_A\hat{\mathbf R}]/\operatorname{tr}\hat{\mathbf R}"], ["PA", "R", "thv", "dp_tr"],
                      "fit_pairs (deck/eval_150.py:475) on every %s-degree pair; ml_ap_doa log for the path" % s_["step"], "_surface"))
@@ -1520,7 +1600,7 @@ def _specs():
         _st(r"f_m(\theta)=\frac{\mathbf a^H\mathbf P^\perp_{\bar m}\hat{\mathbf R}\,\mathbf P^\perp_{\bar m}\mathbf a}{\mathbf a^H\mathbf P^\perp_{\bar m}\mathbf a}",
             r"Maximise it over $\theta$ alone: a 1-D search.", []),
         _st(txt=r"Sweep $m=1..M$ in turn; repeat until no angle moves.",
-            why=r"Every step raises the joint fit, so it converges. The path is on D3's plot."),
+            why=r"Every step raises the joint fit, so it converges. The path is on slide %s's plot." % IV.ref("D3")),
         _st(txt=r"%s points per source per sweep, against %s pairs on a 2-D grid." % tuple(f"{v:,}".replace(",", "{,}") for v in (IV.N_GRID, IV.N_PAIRS2D)),
             why=r"Linear in the grid instead of quadratic."),
     ], "ml_ap_doa (deck/eval_150.py:209)", "_refine"))
@@ -1591,7 +1671,7 @@ def _specs():
         _st(U(r"\boldsymbol\Delta^{\lambda}", sz(du["K"], 1)) + r"=\Delta_{\max}\tanh\big("
             + U(r"\mathcal B", sz(du["K"], du["n_basis"])) + r"\;" + U(r"\boldsymbol\vartheta^{\lambda}", sz(du["n_basis"], 1))
             + r"/\Delta_{\max}\big)",
-            r"A smooth, bounded per-layer shift from %d numbers. Plots: C2.2." % du["n_basis"], ["dlam", "dmax", "dp_Bcos", "vth"]),
+            r"A smooth, bounded per-layer shift from %d numbers. Plots: slide %s.2." % (du["n_basis"], IV.SEC_NO["du"]), ["dlam", "dmax", "dp_Bcos", "vth"]),
         _st(r"\operatorname{logit}\lambda_k=\operatorname{logit}\lambda^0_k+\Delta^{\lambda}_k,\quad p_k\ \text{likewise}",
             r"Shift MFOCUSS's own schedule; $\lambda_k,p_k$ stay inside $(0,1)$.", ["lam", "p", "lam0", "logit"]),
         _st(r"\boldsymbol\vartheta=\mathbf 0\Rightarrow\boldsymbol\Delta=\mathbf 0", r"DU starts exactly at MFOCUSS.", []),
@@ -1602,17 +1682,17 @@ def _specs():
     ], "the DU model's shifts(), bounded() and schedules() (src/models_pack)", "_du"))
     out.append(_steps("D9", "D9", "D", th_, "D9. Tokens and encoder", [
         _st(U(r"\mathbf Z", TOK) + r"=[\operatorname{Re}\,|\,\operatorname{Im}]\begin{bmatrix}\check{\mathbf R}\\ \check{\mathbf X}^T\end{bmatrix}",
-            r"%d covariance rows and %d snapshots, real and imaginary parts. Plots: C1.1." % (N, T), ["Z", "dp_Rn", "dp_Xn"]),
+            r"%d covariance rows and %d snapshots, real and imaginary parts. Plots: slide %s.1." % (N, T, IV.SEC_NO["lite"]), ["Z", "dp_Rn", "dp_Xn"]),
         _st(U(r"\mathbf H", TD) + r"\leftarrow\operatorname{LN}(\mathbf Z\mathbf W_{\mathrm{in}})+\mathbf P_{\mathrm{pos}}",
             r"Lift to width $d=%d$; tag each token's position." % d, ["Hm", "Win", "Ppos", "LN"]),
         _st(r"\operatorname{softmax}\Big(\frac{" + U(r"(\mathbf H\mathbf W_Q)", sz(N + T, dh)) + r"(\mathbf H\mathbf W_K)^T}{\sqrt{d_h}}\Big)\mathbf H\mathbf W_V",
-            r"One head: every token reads every token. %d heads of width %d. Plots: C1.2." % (nh, dh), ["Wqkv", "dh", "dp_sm"]),
+            r"One head: every token reads every token. %d heads of width %d. Plots: slide %s.2." % (nh, dh, IV.SEC_NO["lite"]), ["Wqkv", "dh", "dp_sm"]),
         _st(r"\mathbf H\leftarrow\operatorname{LN}(\mathbf H+\operatorname{MHA}(\mathbf H)),\ \ \mathbf H\leftarrow\operatorname{LN}(\mathbf H+\operatorname{FFN}(\mathbf H))",
             r"%d encoder layers, each a residual correction." % L["n_enc"], ["MHA", "FFN"]),
     ], "DoAFormer._tokens / forward (src/models_pack/doa_former.py:127, :158)", "_lite"))
     out.append(_steps("D9b", "D9b", "D", th_, "D9. Decoder and heads", [
         _st(U(r"[\mathbf d_1\ \mathbf d_2]^T", sz(M, d)) + r"=\operatorname{Decoder}(" + U(r"[\mathbf q_1\ \mathbf q_2]^T", sz(M, d)) + r",\ " + U(r"\mathbf H", TD) + r")",
-            r"One learned query per source reads the memory. Plots: C1.3.", ["dm", "qm", "Hm"]),
+            r"One learned query per source reads the memory. Plots: slide %s.3." % IV.SEC_NO["lite"], ["dm", "qm", "Hm"]),
         _st(r"\mu_m=%g^\circ\tanh(\mathbf v^T\mathbf d_m+v_0)" % round(L["scale_deg"]),
             r"The angle, inside the cone.", ["mu", "vh", "dp_v0"], {"mu": th(L["mu"])}),
         _st(r"\sigma_m=\sigma_{\mathrm{lo}}(\sigma_{\mathrm{hi}}/\sigma_{\mathrm{lo}})^{\operatorname{sigmoid}(\mathbf v_\sigma^T\mathbf d_m)}",
@@ -1645,27 +1725,27 @@ def _specs():
                      sub="Lite's own σ over the cell's first %d scenes" % D["N_DRAW"]))
 
     out.append(_steps("D11", "D11", "D", th_, "D11. The MAP readout", [
-        _st(r"\ln(\mathrm{posterior})=\beta\,\ell(\boldsymbol\theta)+\sum_m\ln\mathcal N(\theta_m;\mu_m,\sigma_m^2)+\mathrm{const}",
-            r"Bayes with a tempered likelihood: the network is the prior.", ["beta", "ell", "Ngauss"]),
-        _st(r"\ell(\boldsymbol\theta)=-NT\ln\operatorname{tr}[\mathbf P_A^\perp(\boldsymbol\theta)" + U(r"\hat{\mathbf R}", NN) + r"]",
-            r"The concentrated likelihood of D3.", ["Pp", "R"]),
+        _st(r"\ln(\mathrm{posterior})=\beta\,\ell_{\mathbf X}(\boldsymbol\theta)+\sum_m\ln\mathcal N(\theta_m;\mu_m,\sigma_m^2)+\mathrm{const}",
+            r"Bayes with a tempered likelihood: the network is the prior.", ["beta", "llik", "Ngauss"]),
+        _st(r"\ell_{\mathbf X}(\boldsymbol\theta)=-NT\ln\operatorname{tr}[\mathbf P_A^\perp(\boldsymbol\theta)" + U(r"\hat{\mathbf R}", NN) + r"]",
+            r"The concentrated likelihood of slide %s." % IV.ref("D3"), ["Pp", "R"]),
         _st(r"\hat{\boldsymbol\theta}=\arg\min\ \beta NT\ln\operatorname{tr}[\mathbf P_A^\perp\hat{\mathbf R}]+\sum_m\frac{(\theta_m-\mu_m)^2}{2\sigma_m^2}",
-            r"The readout. Its terms are plotted in C1.5.", ["thatv"], {"thatv": th(L["est"])}),
+            r"The readout. Its terms are plotted on slide %s.5." % IV.SEC_NO["lite"], ["thatv"], {"thatv": th(L["est"])}),
         _st(r"\beta\to\infty:\ \text{ML near }\boldsymbol\mu;\qquad\beta\to0:\ \boldsymbol\mu",
             r"$\beta$ moves the answer between the fit and the network.", []),
         _st(r"\beta=\beta_{\mathrm{inc}}^{\,1-\rho}\beta_{\mathrm{coh}}^{\,\rho}",
-            r"Set by the pair's coherence (C1.4).", ["bb", "rho"], {"rho": "%.2f" % L["rho"]}),
+            r"Set by the pair's coherence (slide %s.4)." % IV.SEC_NO["lite"], ["bb", "rho"], {"rho": "%.2f" % L["rho"]}),
     ], "map_joint_refine (src/models_pack/doa_former_lite.py:29)", "_lite"))
 
     gs_ = D["gospa"]
     bt = boot()
     out.append(_steps("D12", "D12", "D", th_, "D12. GOSPA and the bootstrap", [
-        _st(U(r"\boldsymbol\Omega", r"M\times\hat M") + r",\quad \Omega_{m\hat m}=\min\big(|\theta^\ast_m-\hat\theta_{\hat m}|,\,c\big)^2",
-            r"Every truth against every estimate, capped at $c$.", ["dp_C", "dp_mh", "c", "tstar", "Mhat"], {"c": dg(gs_["c"], 0)}),
+        _st(U(r"\boldsymbol\Omega", r"M\times\hat M") + r",\quad \Omega_{m\hat m}=\min\big(|\theta^\ast_m-\hat\theta_{\hat m}|,\,c_{\mathrm G}\big)^2",
+            r"Every truth against every estimate, capped at $c_{\mathrm G}$.", ["dp_C", "dp_mh", "cG", "tstar", "Mhat"], {"cG": dg(gs_["c"], 0)}),
         _st(r"\min_{\Pi}\sum_{m}\Omega_{m\Pi(m)}",
             r"The best matching of estimates to truths.", ["Pi"]),
-        _st(r"+\frac{c^2}{2}\,|M-\hat M|",
-            r"Each missing or extra angle costs half of $c^2$.", []),
+        _st(r"+\frac{c_{\mathrm G}^2}{2}\,|M-\hat M|",
+            r"Each missing or extra angle costs half of $c_{\mathrm G}^2$.", []),
         _st(r"\mathrm{GOSPA}=(\cdot)^{1/2}",
             r"Back to degrees. Here: Lite %s; MUSIC, raw, %s (one angle)." % (th(gs_["sets"]["Lite"]["gospa"]), th(gs_["sets"]["MUSIC raw"]["gospa"])), []),
         _st(r"\mathcal G=\Big(\frac{1}{%d}\sum_{\mathrm{scenes}}\mathrm{GOSPA}^2\Big)^{1/2}" % D["boot"]["n"],
@@ -1678,8 +1758,8 @@ def _specs():
                      [("Left:", "Lite's capped costs; boxes mark the matching."),
                       ("Middle:", "MUSIC's single angle: one match and one miss."),
                       ("Right:", "the paired bootstrap for this cell, Lite against DoAFormer.")],
-                     [r"\mathrm{GOSPA}=\Big(\min_\Pi\sum_m\Omega_{m\Pi(m)}+\frac{c^2}{2}|M-\hat M|\Big)^{1/2}"],
-                     ["dp_C", "c", "Pi", "dp_cell", "star"], "gospa_sets (deck/doa_scenes.py:320); build_deck._pair_word", "_gospa, _boot",
-                     ex={"c": dg(gs_["c"], 0)},
+                     [r"\mathrm{GOSPA}=\Big(\min_\Pi\sum_m\Omega_{m\Pi(m)}+\frac{c_{\mathrm G}^2}{2}|M-\hat M|\Big)^{1/2}"],
+                     ["dp_C", "cG", "Pi", "dp_cell", "star"], "gospa_sets (deck/doa_scenes.py:320); build_deck._pair_word", "_gospa, _boot",
+                     ex={"cG": dg(gs_["c"], 0)},
                      sub="One scene's matching, then the cell's %s scenes resampled" % D["boot"]["n"]))
     return _apply_uses(out)

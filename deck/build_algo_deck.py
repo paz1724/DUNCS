@@ -60,6 +60,8 @@ TOP = 0.98                                     # first content row under the tit
 BOTTOM = 7.38
 MIN_SCALE = 0.72                               # a LaTeX image shrunk below this to fit is reported (fix the content)
 GOOD_SCALE = 0.85                              # a legend layout at this scale or more is taken (largest plot first)
+LEGEND_SPILL = None                            # (slide, keys, ex, regions): set by a deck whose block legends continue
+                                               # on the next slide instead of shrinking below MIN_SCALE (interview, Full)
 PLOT_H = (3.45, 3.1, 2.8, 2.6)                 # block-slide plot heights tried, tallest first, to make legend room
 LEG_MIN_REGION = 0.6                           # a free region lower than this holds no legend part
 LEG_SPLIT_SHIFT = 2                            # rows moved either way from the even split, when splitting a legend
@@ -123,6 +125,10 @@ SYM = {
     "SMF": (r"S_{\mathrm{MF}}(\theta_g)", "MFOCUSS power spectrum", "dB"),
     "SIAA": (r"S_{\mathrm{IAA}}(\theta)", "IAA spectrum, shifted to the beamscan's peak level", "dB"),
     "eta": (r"\eta_g", r"IAA power estimate of atom $g$", "power"),
+    "Reta": (r"\mathbf R_\eta", r"covariance the current IAA powers predict: $\tilde{\mathbf A}\operatorname{diag}(\eta_g)\tilde{\mathbf A}^H$",
+             "--"),
+    "deta": (r"\Delta\eta_g", r"change of $\eta_g$ in one IAA pass", "power"),
+    "pinvop": (r"(\cdot)^{+}", "Moore–Penrose pseudo-inverse", "--"),
     "gamma": (r"\gamma_g", r"MFOCUSS weight of atom $g$", "--"),
     "k": ("k", "MFOCUSS layer (iteration)", "--"),
     "K": ("K", "MFOCUSS layers at most", "--"),
@@ -440,7 +446,8 @@ def block_slide(no, alg, i):
     for eq in b["eqs"]:
         _, h = place(sl, tex_png(eq, EQ_PT), LX, y, LW, what=f"{alg['key']} {i + 1} equation")
         y += h + 0.12
-    items = [("Does:", b["does"]), ("In → out:", b["io"])] + [("Why:", w) for w in b["why"]]
+    items = [("Does:", b["does"]), ("In → out:", b["io"])] + [("Why:", w) for w in b["why"]] \
+        + ([("Helps with:", b["helps"])] if b.get("helps") else [])     # set by the interview deck (Task 75)
     bullets(sl, LX, y + 0.08, LW, BOTTOM - y - 0.08, items)
     png = FIGS / f"{b['fig']}.png"
     with Image.open(png) as im:
@@ -455,16 +462,19 @@ def block_slide(no, alg, i):
         for regs in ([(RX, ly, RW, BOTTOM - ly)], [(LX, ly_left, LW, BOTTOM - ly_left), (RX, ly, RW, BOTTOM - ly)]):
             s, parts = legend_split(b["syms"], b.get("ex", {}), regs)
             if best is None or s > best[0] + 1e-9:
-                best = (s, ph, parts)
+                best = (s, ph, parts, regs)
             if s >= GOOD_SCALE:
                 break
         if best[0] >= GOOD_SCALE:
             break
-    _, ph, parts = best
+    s, ph, parts, regs = best
     pw = ph / asp
     sl.shapes.add_picture(str(png), Inches(RX + (RW - pw) / 2), Inches(TOP), Inches(pw), Inches(ph))
     text(sl, RX, TOP + ph + 0.02, RW, 0.45, scene_txt(b["scene"]), size=CAP_PT, color=COL_SUB)
-    place_legend(sl, parts)
+    if s < MIN_SCALE and LEGEND_SPILL:
+        LEGEND_SPILL(sl, b["syms"], b.get("ex", {}), regs)
+    else:
+        place_legend(sl, parts)
     notes(sl, f"Code: {b['code']}\nPlot: {FG} -> {b['fig']}.png (the code run on the stated scene).\n"
               + scene_txt(b["scene"]) + ("\n" + b["note"] if b.get("note") else ""))
     return sl
@@ -1135,10 +1145,11 @@ ALGS["iaa"] = dict(
              io="the powers in; refined powers out.",
              why=["weighted least squares suppresses the other lobes' leakage.",
                   "Hof's settings: pinv inverse, no loading, an absolute stop threshold."],
-             syms=["eta", "Ad", "ag", "xt", "g", "G", "theta", "tstar"], ex={"eta": V("iaa_2", "passes") + " passes", "tstar": gt_txt("pair")},
+             syms=["eta", "Reta", "pinvop", "deta", "Ad", "ag", "xt", "g", "G", "theta", "tstar"],
+             ex={"eta": V("iaa_2", "passes") + " passes", "tstar": gt_txt("pair")},
              code=f"HofDOA.iaa ({loc(HF, 'iaa')})"),
         dict(title="Spectrum at the beamscan level", arrow=r"$S_{\mathrm{IAA}}(\theta_g)$", fig="iaa_3", scene="pair",
-             eqs=[r"$\displaystyle S_{\mathrm{IAA}}(\theta_g)=10\log_{10}\eta_g-\max+\max_g10\log_{10}s(\theta_g)$"],
+             eqs=[r"$\displaystyle S_{\mathrm{IAA}}(\theta_g)=10\log_{10}\eta_g-\max+\max_g\,10\log_{10}s(\theta_g)$"],
              does="converts the powers to dB and shifts them to the beamscan's peak.",
              io="the powers in; a spectrum in dB out.",
              why=["as Hof does for MUSIC: the filters then compare like with like."],
@@ -1165,7 +1176,7 @@ ALGS["iaa"] = dict(
             (r"findpeaks (no spacing), weak-peak filter, one per $\delta_{\min}$ cluster", "own output", 4, "_read_db, _one_per_cluster"),
             (r"$\hat{\boldsymbol\theta}\leftarrow\operatorname{ml\_refine\_count}(\mathbf X,\text{own},M)$", "fit M sources (section 4)", 5,
              "ml_refine_count")],
-    pseudo_syms=["s", "thg", "G", "eta", "Ad", "SIAA", "dmin", "mlrc", "X", "M", "thatv"],
+    pseudo_syms=["s", "thg", "G", "eta", "Reta", "deta", "Ad", "SIAA", "dmin", "mlrc", "X", "M", "thatv"],
 )
 
 # ---------------------------------------------------------------- 8. DU-MFOCUSS + prior refine

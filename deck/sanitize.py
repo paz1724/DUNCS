@@ -27,6 +27,13 @@ SAN_MAP = [
     (r"^ml_refine_count: ", ""),                                     # the C4 subtitle: the title names the stage
     (r"ml\\?_refine\\?_count", "refine"),                             # the stage's symbol in equations and legends
     (r"HofHakshatot", "the reference system"),
+    (r"\(initByML off\)", "(no ML initialisation)"),                 # the legacy start-up switch (MFOCUSS, IAA)
+    (r"initByML", "ML initialisation"),
+    (r" ?\(Take_only_strongest_peak\)", ""),                         # legacy function names in the algorithm slides
+    (r"layer: Hof['’]s MFOCUSS_Core", "layer: the legacy MFOCUSS core"),
+    (r"MFOCUSS_Core", "MFOCUSS core"),
+    (r"\bDOA_BF\b", "beamscan"),
+    (r"\bLP_ESTIMATOR\b", "a setting"),
     (r"DUHofMFOCUSS", "DU-MFOCUSS"),
     (r"HofDOA(\.\w+)?", "the legacy DOA code"),
     (r"Hof['’]s cArray Calc_DOA_(\w+)", r"the legacy \1 code"),
@@ -63,7 +70,7 @@ SAN_MAP = [
 LEAK = [r"(?i)hof", r"(?i)datasim", r"(?i)mitvah", r"ULA3", r"cArray", r"Calc_DOA", r"MHz", r"\b2\.0+\s*m\b", r"\b0\.46\s*m\b",
         r"\b1\.84\s*m\b", r"\brecorded\b", r"(?i)\bmeasured (steering|table|pattern|array)", r"\.py\b", r"\.mat\b",
         r"\b(deck|src|data)/", r"eval_150", r"Daniel", r"paz1724", r"Magnaton",
-        r"\\texttt\{", r"\b[a-z]{2,}(?:\\?_[a-z0-9]{2,})+\b", r"(?<!\\)\b[a-z]+[A-Z][a-z]+[A-Za-z]*\b",   # code names
+        r"\\texttt\{", r"\b[a-z]{2,}(?:\\?_[a-z0-9]{2,})+\b", r"\b[A-Z][A-Za-z0-9]*_[A-Za-z0-9]{2,}\w*\b", r"(?<!\\)\b[a-z]+[A-Z][a-z]+[A-Za-z]*\b",   # code names
         r"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*[0-9])[0-9a-f]{7,8}\b"]
 
 

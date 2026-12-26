@@ -1,8 +1,8 @@
 {
  "source": "deck\\build_algo_deck.py",
- "source_hash": "bbc74e9cf0d8",
+ "source_hash": "32a84ebdef39",
  "source2": "deck\\build_swincaps_deck.py",
- "source2_hash": "238d7ee50e03",
+ "source2_hash": "52cc782174ed",
  "order": [
   "ml",
   "ml2d",
@@ -1536,6 +1536,9 @@
      ],
      "syms": [
       "eta",
+      "Reta",
+      "pinvop",
+      "deta",
       "Ad",
       "ag",
       "xt",
@@ -1552,7 +1555,7 @@
      "fig": "iaa_3",
      "scene": "pair",
      "eqs": [
-      "$\\displaystyle S_{\\mathrm{IAA}}(\\theta_g)=10\\log_{10}\\eta_g-\\max+\\max_g10\\log_{10}s(\\theta_g)$"
+      "$\\displaystyle S_{\\mathrm{IAA}}(\\theta_g)=10\\log_{10}\\eta_g-\\max+\\max_g\\,10\\log_{10}s(\\theta_g)$"
      ],
      "does": "converts the powers to dB and shifts them to the beamscan's peak.",
      "io": "the powers in; a spectrum in dB out.",
@@ -1674,6 +1677,8 @@
     "thg",
     "G",
     "eta",
+    "Reta",
+    "deta",
     "Ad",
     "SIAA",
     "dmin",
@@ -4551,6 +4556,21 @@
    "tex": "\\eta_g",
    "meaning": "IAA power estimate of atom $g$",
    "units": "power"
+  },
+  "Reta": {
+   "tex": "\\mathbf R_\\eta",
+   "meaning": "covariance the current IAA powers predict: $\\tilde{\\mathbf A}\\operatorname{diag}(\\eta_g)\\tilde{\\mathbf A}^H$",
+   "units": "--"
+  },
+  "deta": {
+   "tex": "\\Delta\\eta_g",
+   "meaning": "change of $\\eta_g$ in one IAA pass",
+   "units": "power"
+  },
+  "pinvop": {
+   "tex": "(\\cdot)^{+}",
+   "meaning": "Moore–Penrose pseudo-inverse",
+   "units": "--"
   },
   "gamma": {
    "tex": "\\gamma_g",
