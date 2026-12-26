@@ -16,6 +16,17 @@ def dims(D):
                 nfeat=L["Z"].shape[1], K=du["K"], nb=du["n_basis"], m1=du["m1"], win=int(round(2 * L["win"] / L["step"])) + 1)
 
 
+def mat(rs, cs, r, c):
+    return r"$%s\times %s=%d\times%d$" % (rs, cs, r, c)
+
+
+def network(N, T, d, dh):
+    """The symbols whose size follows a transformer's width: sizes() gives Lite's; the DoAFormer section swaps in its own."""
+    return {"Hm": mat("(N{+}T)", "d", N + T, d), "Win": mat("2N", "d", 2 * N, d), "Ppos": mat("(N{+}T)", "d", N + T, d),
+            "dm": mat("d", "1", d, 1), "qm": mat("d", "1", d, 1), "vh": mat("d", "1", d, 1) + " each",
+            "Wqkv": mat("d", "d_h", d, dh) + " each"}
+
+
 def sizes(D):
     z = dims(D)
     N, T, M, G, d, dh = z["N"], z["T"], z["M"], z["G"], z["d"], z["dh"]
@@ -25,9 +36,6 @@ def sizes(D):
     from src.methods_pack.lp_estimator import load as lp_load
     W1 = next(iter(lp_load(E.LP_ESTIMATOR, "synth").nets.values()))["W1"]
     nh, nf = W1.shape                                      # hidden units, features
-
-    def mat(rs, cs, r, c):
-        return r"$%s\times %s=%d\times%d$" % (rs, cs, r, c)
 
     def per(what, n, sym):
         return r"%s, $%s=%d$ of them" % (what, sym, n)
@@ -66,9 +74,7 @@ def sizes(D):
         "lphat": "2 scalars per scene",
         "dmax": SCALAR, "logit": OP, "vth": r"$%d$ per shift" % z["nb"], "SMF": per(SCALAR + " per angle", G, "G"),
         # the network
-        "Z": mat("(N{+}T)", "2N", N + T, 2 * N), "zn": mat("1", "2N", 1, 2 * N), "Hm": mat("(N{+}T)", "d", N + T, d),
-        "Win": mat("2N", "d", 2 * N, d), "Ppos": mat("(N{+}T)", "d", N + T, d), "dm": mat("d", "1", d, 1),
-        "qm": mat("d", "1", d, 1), "vh": mat("d", "1", d, 1) + " each", "Wqkv": mat("d", "d_h", d, dh) + " each",
+        "Z": mat("(N{+}T)", "2N", N + T, 2 * N), "zn": mat("1", "2N", 1, 2 * N), **network(N, T, d, dh),
         "mu": SCALAR + " per source", "sig": SCALAR + " per source", "sl": SCALAR,
         # operators and conventions
         "fro": OP, "LN": OP, "MHA": OP, "FFN": OP, "fp": OP, "MLAP": OP, "mlrc": OP, "pick": OP, "climb": OP,

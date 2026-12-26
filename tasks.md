@@ -1510,6 +1510,28 @@ Status: Done
   block 3). Self-test 8/8 PASS (0 KaTeX errors in 2,503 strings). Narrow GUI check (R + J, amendment 12): PASS;
   blank units cells for unitless rows are the app's convention (alg.js), accepted
 
+## Task 76: Beginner primers for every algorithm in the interview decks
+Date: 2026-12-26
+Request: "read this paper and summarize it in a way that even a basic ee student who knows algebra and the basic
+neural networks, will understand what is the flow of DOA Swin and the purpose in each step ... full equation
+derivarion and block diagrams and plots ... this should be in the interview presentations / do the same process to
+each one of the algorithms". The link (arXiv 2204.05585) is SwinNet, an RGB-D saliency paper, not DoA; the user then:
+"use the papers you recomended before / and also do that for all the other algorithms as well"
+Status: Done (2026-12-26)
+- `[x]` Papers: Swin (arXiv 2103.14030) for DoA-Swin; classic papers for ML, ML-AP, MUSIC, (M-)FOCUSS, IAA, LISTA
+  and unrolling, SubspaceNet (arXiv 2306.02271), transformer and DETR; our own code where no paper exists
+- `[x]` Data: interview_primer_data.py → interview_primer.pkl (one-source seed 3, two-path seed 50; every
+  by-hand step asserted against the production code)
+- `[x]` interview_primer.py: per section the paper and idea, the flow in plain words, one slide per step
+  (derivation, purpose, what breaks without it, a plot from the run), a worked example, the paper's claims vs
+  the bench; 2.14 DoA-Swin (tried, dropped) is a primer plus pseudocode. Both variants
+- `[x]` Build: Full 303 slides, Sanitized 230; leak check 0 hits in 69,045 strings; the expert slides are unchanged,
+  except 2.12's symbol sizes in Full, which showed Lite's width (32) and now show DoAFormer's (96)
+- `[x]` Reference check: beamscan, MUSIC, MFOCUSS, MFOCUSS tuned and IAA match the user's MATLAB code step by step. ML-2D
+  and ML-AP are not in that code: re-derived. Production MUSIC estimates the source count; the primer gives it (stated)
+- `[x]` Verifier (Sonnet), 4 rounds: 16, 4, 2, then 0 errors. Fixed: trend sentences, paper equations quoted with our
+  constants, the legacy code's rules credited to us, plot symbols without a legend row
+
 ## In Progress
 
 

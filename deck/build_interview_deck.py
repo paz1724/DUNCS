@@ -12,7 +12,10 @@ block diagram with its derivations, plots and why each part was chosen and what 
 and slides on the trade-offs, advantages and disadvantages, and why). Order: the pitch; Part 1 the problem (model,
 resolution, deterministic ML, the CRB, the system); Part 2 twelve algorithms, block by block (build_algo_deck's own
 slides, each block with a "Helps with" line and its derivation right after it); Part 3 performance and trade-offs;
-an appendix of questions and answers and the cheat sheet. The old labels (A-G) map onto the new numbers in LAB. Every number is read at build time from the
+an appendix of questions and answers and the cheat sheet. Task 76 (2026-12-26; the user: explain each algorithm so a
+basic EE student follows its flow and the purpose of each step, with full derivations, block diagrams and plots): every
+Part 2 section opens with a beginner primer (interview_primer.py), and 2.14 DoA-Swin (tried, dropped) is a primer
+alone. The old labels (A-G) map onto the new numbers in LAB. Every number is read at build time from the
 bench files: build_impl_deck's ranking (eval_150.json and its traces), top3_holdout.json, net_cost.json,
 du_params.json, the explorer's timing.json and the Lite checkpoint. Equations, arrow labels and legends are LaTeX
 (matplotlib usetex) through build_algo_deck's renderer; every slide that shows a symbol carries its legend.
@@ -53,6 +56,7 @@ import build_deck as B
 import pptx_runs
 import doa_scenes as S
 import sanitize as Z                 # the sanitized variant's replacements, leak check and redrawn plots
+import interview_primer as PR        # each Part 2 section's beginner primer (Task 76)
 
 OUT = Path(rf"G:/My Drive/DOA_AI/DOA_AI_Interview_{VARIANTS.get(VARIANT, 'Full')}.pptx")
 FIGD = REPO / "data/simulations/Plots/interview" / ("san" if SAN else "")
@@ -195,7 +199,9 @@ PART_C = [("C1", "lite"), ("C2", "du"), ("C3", "music"), ("C4", "ref"), ("C5", "
 
 # ---------------------------------------------------------------- three parts (Task 75, 2026-12-26)
 SEC = [("2.1", "ml"), ("2.2", "ml2d"), ("2.3", "mlap"), ("2.4", "ref"), ("2.5", "music"), ("2.6", "mfocuss"),
-       ("2.7", "mft"), ("2.8", "iaa"), ("2.10", "du"), ("2.11", "ssn"), ("2.12", "dfm"), ("2.13", "lite")]
+       ("2.7", "mft"), ("2.8", "iaa"), ("2.10", "du"), ("2.11", "ssn"), ("2.12", "dfm"), ("2.13", "lite"),
+       ("2.14", "swin")]                # 2.14: tried and dropped; its primer only (Task 76)
+PRIMER_ONLY = {"swin": "DoA-Swin (tried, dropped)"}   # sections with no block-by-block slides: name shown
 SEC_NO = {k: no for no, k in SEC}
 N_CLASSICAL_SEC = 8                # SEC[:8] need no training; the training slide (2.9) comes before the learned ones
 # each derivation right after the block it derives: (section, block number) -> derivation keys
@@ -459,7 +465,7 @@ def s_title():
 
 PARTS = [("A", "The pitch", "One minute; say it first", "Overview"),
          ("P1", "1. The problem", "Model, resolution, the ML estimator and the bound: derived, with plots", "Overview"),
-         ("P2", "2. The algorithms", "Twelve algorithms: each block with its plot, derivation and why", "SubspaceNet"),
+         ("P2", "2. The algorithms", "Twelve algorithms: a beginner primer, then each block with plot, derivation and why", "SubspaceNet"),
          ("P3", "3. Performance and trade-offs", "Scores, ranking, trade-off plots, pros and cons, the choice", "Results"),
          ("F", "Appendix: questions and answers", None, "Final"),
          ("G", "Appendix: cheat sheet", "Numbers to memorise; ten things to remember", "Code")]
@@ -1072,11 +1078,16 @@ def c_sections(secs):
     hl = helps()
     dv = {d["key"]: d for d in DERIV}
     for no, key in secs:
+        if key in PRIMER_ONLY:              # tried and dropped: the beginner primer is the whole section
+            ANCH[no] = PR.section(no, key, PRIMER_ONLY[key], "SubspaceNet")
+            TITLE_OF[no] = PRIMER_ONLY[key]
+            continue
         alg = A.ALGS[key]
         alg["key"] = key
         for i, b in enumerate(alg["blocks"]):
             b["helps"] = hl[(key, i + 1)]
-        ANCH[no] = A.diagram_slide(no, alg)
+        ANCH[no] = PR.section(no, key, alg["name"], alg["theme"])   # the beginner primer first (Task 76)
+        A.diagram_slide(no, alg)
         TITLE_OF[no] = alg["name"]
         PART_OF.append((len(B.prs.slides), "C"))
         for i in range(len(alg["blocks"])):
@@ -1202,7 +1213,7 @@ def helps():
         ("lite", 5): f"the network's bias. The network alone: {la2('mu'):.2f}°; with the readout: {la2('deployed'):.2f}°, "
                      "two-source.",
     }
-    need = {(k, i + 1) for _, k in SEC for i in range(len(A.ALGS[k]["blocks"]))}
+    need = {(k, i + 1) for _, k in SEC if k not in PRIMER_ONLY for i in range(len(A.ALGS[k]["blocks"]))}
     assert need <= set(h), f"blocks without a Helps-with line: {sorted(need - set(h))}"
     return h
 
@@ -1910,6 +1921,8 @@ def _check_symbols():
     """Every derivation symbol has a legend entry, and one TeX symbol keeps one meaning over every key this deck shows."""
     keys = set(NEW_SYM)
     for _, key in SEC:
+        if key in PRIMER_ONLY:
+            continue
         a = A.ALGS[key]
         keys |= set(a["diag_syms"]) | set(a["pseudo_syms"])
         for b in a["blocks"]:
@@ -2048,6 +2061,7 @@ def main():
         global DEEP
         import interview_deep as DEEP
         DEEP.init(sys.modules[__name__])
+    PR.init(sys.modules[__name__])          # after the deep dives' symbols: the primer's reuse theirs, same meaning
     fix_stale()
     s_title(); s_agenda()
     mark = (lambda name: DEEP.mark(name, B.prs.slides[-1])) if DEEP else (lambda name: None)
@@ -2069,8 +2083,8 @@ def main():
         deriv(k)
     b_system()
     # Part 2: the algorithms
-    part_index("P2", "Part 2. The algorithms", "Each: block diagram; every block with its plot, equations, why and what it "
-               "helps with; then pseudocode", "SubspaceNet",
+    part_index("P2", "Part 2. The algorithms", "Each: a beginner primer (paper, flow, steps, example, claims); then the "
+               "block diagram, every block, and pseudocode", "SubspaceNet",
                ["2.0"] + [no for no, _ in SEC[:N_CLASSICAL_SEC]] + [ref("B6")] + [no for no, _ in SEC[N_CLASSICAL_SEC:]])
     a_families()
     c_sections(SEC[:N_CLASSICAL_SEC]); b_train(); c_sections(SEC[N_CLASSICAL_SEC:])
