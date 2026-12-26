@@ -1532,6 +1532,22 @@ Status: Done (2026-12-26)
 - `[x]` Verifier (Sonnet), 4 rounds: 16, 4, 2, then 0 errors. Fixed: trend sentences, paper equations quoted with our
   constants, the legacy code's rules credited to us, plot symbols without a legend row
 
+## Task 77: Student decks: a self-study course and a one-hour lecture
+Date: 2026-12-26
+Request: "make a new standalone deck and presentation for the students"; then "yes, build both student decks as described /
+above each equation we want a title with explanation of that step of equation (one liner). do that througout all the
+presentation"; then "commit and push the student decks when the verifier passes"
+Status: Version 1 done (2026-12-26); the new step format (one more explanation line, a new quantity per step) awaits approval
+- `[x]` build_student_deck.py: DOA_AI_Students.pptx (124 slides: basics, 13 chapters, comparison) and
+  DOA_AI_Students_Lecture.pptx (48 slides, about 57 minutes, speaker notes). Reuses interview_primer.SPECS; the
+  interview decks are unchanged
+- `[x]` student_text.py: a one-line title above every equation, student wording, 12 beginner recipes, lecture notes
+- `[x]` Checks: leak check 0 hits (notes included), every equation titled, legends complete, at most 17 words a sentence
+- `[x]` Verifier (Sonnet), 3 rounds. Fixed: phase sign against our array's data, MFOCUSS tuned offered as training-free,
+  GOSPA called an average error, undefined words (new glossary slide), IAA's powers renamed P_g
+- `[ ]` Student reader (Sonnet): 87 of 334 steps unclear, 186 define no new quantity; input for the new step format
+- `[ ]` Interview primer slide "A delay is a phase" keeps e^{-j}; its "Sign" line covers it. Change only if the user asks
+
 ## In Progress
 
 
