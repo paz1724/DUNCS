@@ -1536,8 +1536,11 @@ Status: Done (2026-12-26)
 Date: 2026-12-26
 Request: "make a new standalone deck and presentation for the students"; then "yes, build both student decks as described /
 above each equation we want a title with explanation of that step of equation (one liner). do that througout all the
-presentation"; then "commit and push the student decks when the verifier passes"
-Status: Version 1 done (2026-12-26); the new step format (one more explanation line, a new quantity per step) awaits approval
+presentation"; then "add another line of explanation to each equation step and make each step asign a new parameter, as
+done in papers, you can make the plots smaller [...] get another agent to go over all the slides and the equations and
+verifiy that each step is fully understandable by someone who knows only basic ee coures"; then "yes, rewrite both
+student decks this way, commit and push"
+Status: Done (version 1 on 2026-12-26; version 2, the new step format, on 2026-12-27)
 - `[x]` build_student_deck.py: DOA_AI_Students.pptx (124 slides: basics, 13 chapters, comparison) and
   DOA_AI_Students_Lecture.pptx (48 slides, about 57 minutes, speaker notes). Reuses interview_primer.SPECS; the
   interview decks are unchanged
@@ -1545,7 +1548,14 @@ Status: Version 1 done (2026-12-26); the new step format (one more explanation l
 - `[x]` Checks: leak check 0 hits (notes included), every equation titled, legends complete, at most 17 words a sentence
 - `[x]` Verifier (Sonnet), 3 rounds. Fixed: phase sign against our array's data, MFOCUSS tuned offered as training-free,
   GOSPA called an average error, undefined words (new glossary slide), IAA's powers renamed P_g
-- `[ ]` Student reader (Sonnet): 87 of 334 steps unclear, 186 define no new quantity; input for the new step format
+- `[x]` Student reader (Sonnet) on version 1: 87 of 334 steps unclear, 186 define no new quantity
+- `[x]` Version 2, student_steps.py: every step is a title, a definition (:=) of a new quantity and one plain line.
+  Plots at most 2.2 in tall; ideas come before their use. Self-study 173 slides; lecture 79 slides, about 94 minutes,
+  68 without the slides marked as skippable
+- `[x]` Version 2, student reader, 3 rounds: self 372 of 382 steps clear, then all; lecture 167 of 173, then all
+- `[x]` Version 2, verifier (Sonnet), 3 rounds: 4 wrong and 7 misleading, then 1 misleading, then PASS
+- `[x]` This task's status line at 9a9b882 broke every builder that imports build_impl_deck (fill_of knows "Done" and
+  "In progress" only): reworded
 - `[ ]` Interview primer slide "A delay is a phase" keeps e^{-j}; its "Sign" line covers it. Change only if the user asks
 
 ## In Progress
