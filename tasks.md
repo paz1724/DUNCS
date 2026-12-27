@@ -1556,7 +1556,22 @@ Status: Done (version 1 on 2026-12-26; version 2, the new step format, on 2026-1
 - `[x]` Version 2, verifier (Sonnet), 3 rounds: 4 wrong and 7 misleading, then 1 misleading, then PASS
 - `[x]` This task's status line at 9a9b882 broke every builder that imports build_impl_deck (fill_of knows "Done" and
   "In progress" only): reworded
+- `[x]` Interview decks corrected on the user's "Yes" (2026-12-27): DoA-Swin's step C also adds 10 covariance channels per
+  bin; SubspaceNet's two-start refine is for the synthetic-trained net only. Verifier (Sonnet) PASS; student decks identical
 - `[ ]` Interview primer slide "A delay is a phase" keeps e^{-j}; its "Sign" line covers it. Change only if the user asks
+
+## Task 78: Student decks, version 3: block diagrams, one legend, derivation appendix
+Date: 2026-12-27
+Request: "slide 44: who is m, the strongest? how is m selected? you should draw block diagram and explain each block. and if
+there is and equation step that is not straight foreward then put a button with hyperlink to an appendix [...] also add more
+drawings of examples"; "the legend shgoud be in one place in a slide and contain only the necessary parameters for this
+slide"; "the name of each algoruthm should be big in the colored title"; then "yes, rebuild both decks this way, update the
+presentations, commit and push"
+Status: In progress
+- `[ ]` Title band with the algorithm's name; block diagram with loops and a picture per block; strip on every step slide
+- `[ ]` One legend per slide, only that slide's symbols; basic notation on one linked slide
+- `[ ]` Merged step slides with two pictures; derivation appendix with buttons there and back
+- `[ ]` Checks: links, legends, derivations on real data; student reader and verifier
 
 ## In Progress
 

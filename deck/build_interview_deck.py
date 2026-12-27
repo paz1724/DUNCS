@@ -1015,7 +1015,7 @@ def e_tried():
             ["Capsule routing", "Lite's encoder plus routing",
              f"bench: ties Lite in {cb_t} of {n_pair}; held-out: trails in {ch_r} of {n_pair}",
              "dropped: no gain for a new step"],
-            ["Covariance token", "the covariance as an extra token for Swin",
+            ["Covariance token", "the covariance on every angle bin and as an extra token, for Swin",
              f"held-out: still trails Lite in {tk_r} of {n_pair} (Swin: {q['swin']['held'][0][2]})",
              "pilot stopped"],
             ["Wider training ranges", f"correlation {tr['wide_rho'][0]:g}–{tr['wide_rho'][1]:g}, "

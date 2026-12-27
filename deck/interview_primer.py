@@ -764,7 +764,7 @@ def fig_swin_tok():
     w = D["swin"]
     fig, ax = _ax()
     ax.plot(w["tok"], w["pres"], "-o", color=PAL[0], ms=4, lw=1.3, label=r"run 2: spectra only")
-    ax.plot(w["tok"], w["pres_c"], "-s", color=PAL[1], ms=4, lw=1.3, label=r"step C: plus the covariance token $\mathbf g$")
+    ax.plot(w["tok"], w["pres_c"], "-s", color=PAL[1], ms=4, lw=1.3, label=r"step C: plus covariance channels, token $\mathbf g$")
     _truth(ax, D["gt2"]); _zoom(ax, D["gt2"]); ax.set_ylim(0, 1.05)
     ax.set_xlabel(r"token centre $\bar\theta$ [deg]"); ax.set_ylabel(r"$\mathrm{pres}(\bar\theta)$"); ax.legend(loc="upper right", fontsize=7)
     _save(fig, "swin_tok")
@@ -1365,13 +1365,13 @@ def _specs():
                ("Problem:", "MUSIC fails on coherent sources and few snapshots: the covariance is wrong for it."),
                ("Idea:", "a CNN learns a surrogate covariance from lagged covariances; MUSIC then reads it."),
                ("We kept:", "lags, the CNN autoencoder, a positive semidefinite surrogate, MUSIC."),
-               ("We changed:", "the surrogate mixes the sample covariance in; then two-start ML refine.")],
+               ("We changed:", "the surrogate mixes the sample covariance in. Our synthetic-trained net also ends in a two-start ML refine.")],
         idea=("ssn_idea", f"Eigenvalues before and after the network, {SCN2()}.", ["Rb", "Rz", "i"]),
         flow=[("Lag covariances", "the snapshots against shifted copies"),
               ("CNN", "an encoder-decoder over the lags"),
               ("Surrogate", "Hermitian, positive semidefinite by construction"),
               ("MUSIC", "noise subspace of the surrogate"),
-              ("Refine", "two-start ML refine")],
+              ("Refine", "two-start ML refine; synthetic-trained net only")],
         arrows=[r"$\mathbf R_\ell$", r"$\mathbf C$", r"$\mathbf R_z$", r"$\hat\theta_m$"],
         io=(r"$\mathbf X$, $N\times T$", r"$\hat{\boldsymbol\theta}$, $M$ angles"),
         flow_syms=["X", "N", "T", "M", "Ri", "ell", "Cn", "Rz", "that", "thatv"],
@@ -1422,7 +1422,7 @@ def _specs():
                   ["Coherent pairs, MUSIC: 9.47° alone, 2.11° with SubspaceNet (8 elements, 100 snapshots, 10 dB)",
                    f"two-source GOSPA {g2(IV.RAW_OF[IV.SSN]):.2f}° raw (5 elements, 8 snapshots)"],
                   ["Coherent pairs, root-MUSIC: 12.48° alone, 0.20° with SubspaceNet", "not run: we read the surrogate with MUSIC"],
-                  ["Works with any subspace method", f"MUSIC, then the ML refine: {pair(IV.SSN):.2f}°"],
+                  ["Works with any subspace method", f"MUSIC, then the ML refine (synthetic-trained net only): {pair(IV.SSN):.2f}° over both nets"],
                   ["Small network", f"{IV.W_SSN:,} weights"]],
             remember=["Learn the covariance, keep MUSIC.",
                       "A matrix times its own conjugate transpose, plus identity, is always a valid covariance.",
@@ -1678,14 +1678,14 @@ def _specs():
             st("Step C: a covariance token",
                [r"\textbf{1. Diagnosis:} on dev, the spectra show both sources on only $%.0f\,\%%$ of multipath scenes." % (100 * spl["multipath"]["share_shown"]),
                 r"\textbf{2. Lite reads $\hat{\mathbf R}$ itself;} Swin saw only spectra.",
-                r"\textbf{3. Fix:} one extra token $\mathbf g$ from $\hat{\mathbf R}/\lVert\hat{\mathbf R}\rVert_F$ and $M$.",
-                r"\textbf{4. Every window} reads $\mathbf g$; $\mathbf g$ reads every token, each block.",
+                r"\textbf{3. Fix, per bin:} real and imaginary parts of $\hat{\mathbf R}\,\tilde{\mathbf a}(\theta)/\lVert\hat{\mathbf R}\rVert_F$: $2N=%d$ more channels." % (2 * N),
+                r"\textbf{4. Fix, for all:} a token $\mathbf g$ from $\hat{\mathbf R}/\lVert\hat{\mathbf R}\rVert_F$ and $M$. Each window reads $\mathbf g$; $\mathbf g$ reads all tokens.",
                 r"\textbf{5. Cost:} $%s$ more weights ($%s$ in all)." % (f"{sw['n_par_c'] - sw['n_par']:,}".replace(",", "{,}"), f"{sw['n_par_c']:,}".replace(",", "{,}")),
                 r"\textbf{6. Result:} closer to Lite, still behind on every split."],
                "gives the windows the covariance evidence the spectra lose.",
                "pairs no spectrum shows stay invisible to the network.",
-               "swin_tok", f"Presence without and with the covariance token, {SCN2()}.",
-               ["R", "fro", "M", "pr_gtok", "pr_pres", "pr_thb", "theta", "tstar"])],
+               "swin_tok", f"Presence without and with the covariance inputs, {SCN2()}.",
+               ["R", "at", "fro", "N", "M", "pr_gtok", "pr_pres", "pr_thb", "theta", "tstar"])],
         pseudo=[(r"$\bar s_1,\bar s_2,\bar s_3,\sin\theta\leftarrow$ spectra of $\mathbf X$ on the grid, padded to $%d$ bins" % L0,
                  "the image-like input strip", "1", "DoASwinNet.spectra"),
                 (r"$\boldsymbol\Phi^{(0)}\leftarrow\operatorname{LN}(\text{linear}(\text{bin channels}))$", "one token per bin", "2",

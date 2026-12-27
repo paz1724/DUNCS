@@ -92,8 +92,8 @@ WORDING = [
     ("the presence peaks are weak and wide", "the 'is a source here?' peaks are weak and wide"),
     ("Anchor and learned λ, p per layer", "Start values and learned values of λ and p, per layer"),
     (r"$\operatorname{FFN}$, residuals", r"$\operatorname{FFN}$, each added to its input"),
-    ("Presence without and with the covariance token", "'Is a source here?' without and with the covariance added"),
-    ("MUSIC, then the ML refine:", "read with MUSIC; ML refine in one of two versions:"),
+    ("Presence without and with the covariance inputs", "'Is a source here?' without and with the covariance added"),
+    ("MUSIC, then the ML refine (synthetic-trained net only):", "read with MUSIC; ML refine in one of two versions:"), ("° over both nets", "°"),
     # captions of the step plots
     ("Phase of the table's steering vector", "Phase of the table's fingerprint"),
     ("Source 2's profile before and after projecting source 1 out", "Where is source 2? Before and after removing source 1"),
@@ -208,7 +208,7 @@ FLOW = {                                  # box -> what it does, in the same ord
 DROP_PAPER = ("Also:",)                   # paper rows a student cannot look up (an unpublished talk) ...
 DROP_VERDICT = ("Talk:",)                 # ... and the verdict row that answers it
 FIG_WORDING = [(r"^\$\\mathcal A_\{nn'\}\$$", r"$\\mathcal A_{mn}$"),   # the decoder plot: source m asks, token n answers
-               (r"plus the covariance token \$\\mathbf g\$", "with the covariance added"),
+               (r"plus covariance channels, token \$\\mathbf g\$", "with the covariance added"),
                # one letter, one meaning: the decoder's output, the centred snapshot, the extra token
                (r"\\mathbf d_m", r"\\mathbf h^{\\mathrm q}_m"), (r"\\mathbf y_", r"\\tilde{\\mathbf x}_"), (r"\\mathbf g(?![a-zA-Z])", r"\\mathbf z_R"),
                (r"\\mathbf R_\{\\eta,", r"\\mathbf R_{P,"), (r"\\mathbf R_\\eta(?![a-zA-Z])", r"\\mathbf R_P"),
