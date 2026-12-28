@@ -373,7 +373,7 @@ def _upd(ax, r, tr, title="", small=False, old=True):
     c, G = PAL[r["k"]], E.MG
     y = 100 * r["f"] / tr
     j = np.argmin(abs(G - r["to"]))
-    ax.plot(G, y, color=c, lw=1.7, marker=MK[r["k"]], markevery=90, ms=4)
+    ax.plot(G, PR.DDM.drawn(y), color=c, lw=1.7, marker=MK[r["k"]], markevery=90, ms=4)
     if old != "only":
         ax.plot(r["to"], y[j], "v", ms=9, color=c, mec="k", zorder=5)
     if r["frm"] is not None and old:
@@ -866,7 +866,7 @@ def x_climb():
     fig, ax = ax1()
     for i, q in enumerate([q for q in r["steps"] if q["step"] == "sweep"][-2:]):
         f = np.asarray(q["f"], float)
-        ax.plot(r["grid"], 10 * np.log10(np.maximum(f, 1e-30) / f.max()), color=PAL[i], lw=1.6, marker=MK[i], markevery=20, ms=4, label=rf"$f_{{{q['k'] + 1}}}(\theta)$, the other angle fixed")
+        ax.plot(r["grid"], PR.DDM.drawn(f, 10 * np.log10(np.maximum(f, 1e-30) / f.max())), color=PAL[i], lw=1.6, marker=MK[i], markevery=20, ms=4, label=rf"$f_{{{q['k'] + 1}}}(\theta)$, the other angle fixed")
         ax.plot(q["to"], 10 * np.log10(np.interp(q["to"], r["grid"], f) / f.max()), MK[i], ms=10, color=PAL[i], mec=INK)
     PR._truth(ax, PR.D["gt2"]); ax.set_xlim(-70, -25); ax.set_ylim(-.8, .45)
     ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel("[dB below own peak]"); ax.legend(loc="upper center", ncol=2, fontsize=7)

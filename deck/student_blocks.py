@@ -203,7 +203,7 @@ PAGES = {
     "mlap.rise": [G([1, 2, 3, 4, 5], [("mlap_F", f"Unexplained power after every update, {TWO}."),
                                       ("x_moves", "The same updates: where each angle goes. The sources take turns.")], {1: "never_falls"}, (5,))],
     "ref.climb": [G([1, 2, 3, 4, 5], [("x_jump", "A drawing: a climb keeps the seed's hill, a jump may leave it."),
-                                         ("x_climb", f"Last round on the {TWO}, close up: both angles stand on the top of their hill. Ignore the one-point dips: at the other, removed source the formula gives 0/0.")], {2: "remove"}, (1, 3, 4))],
+                                         ("x_climb", f"Last round on the {TWO}, close up: both angles stand on the top of their hill.")], {2: "remove"}, (1, 3, 4))],
     # ---------------------------------------------------------------- MUSIC
     "music.eig": [G([1, 3, 4, 5], [("x_cloud", "A drawing with two antennas: the eigenvectors follow the cloud of data points."),
                                    ("music_eig", f"Eigenvalues of the {TWO}: the first towers over the others.")], {3: "eig_power"}, (2,))],

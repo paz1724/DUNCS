@@ -1599,6 +1599,17 @@ Status: Done (2026-12-28)
   and the rebuild table and data order in deck/README.md. Its last two rows were fixed after round 3, as it asked
 - `[x]` Self-study slide 39 and lecture slide 25: the lower plot's caption now explains its one-point dips (0/0 at the removed source)
 
+## Task 80: False points out of the plots, and an agent that finds and fixes the decks' bugs
+Date: 2026-12-28
+Request: "yes, remove the false points, rebuild the four decks, commit and push / invoke an agent who he sole purpose is to
+find all the bugs in the deck and solve them / write me back when he finishes solving all the bugs and problems he finds"
+Status: In progress (2026-12-28)
+- `[x]` The one-point drops are gone from every plot of f_m: at the other source's angle f_m is 0/0, which the code clamps to 0.
+  Student decks (2 plots), interview decks (4) and the shared block figures (12). The curves and the numbers are unchanged
+- `[x]` The caption sentence about these dips (Task 79) is removed: nothing is left to explain
+- `[x]` deck/tools/bug_hunt_brief.md: the brief for such an agent
+- `[ ]` The agent's list of bugs in the student and interview decks, reviewed and fixed
+
 ## In Progress
 
 

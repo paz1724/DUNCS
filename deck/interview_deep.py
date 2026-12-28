@@ -763,7 +763,7 @@ def fig_project(path):
     _truth(ax, gt); ax.axvline(st["others"][0], color=PAL[4], lw=1.2, ls="-.", label=r"seed")
     ax.set_xlabel(r"$\theta$ [deg]"); ax.set_title(r"numerator, denominator (max $=1$)"); ax.legend(fontsize=6)
     ax = axs[2]
-    ax.plot(g, st["f"], color=PAL[2], lw=1.6, label=r"$f_m(\theta)$")
+    ax.plot(g, DD.drawn(st["f"]), color=PAL[2], lw=1.6, label=r"$f_m(\theta)$")
     ax.plot(st["to"], st["f"][np.argmin(np.abs(g - st["to"]))], "D", ms=9, color=PAL[3], mec=INK, label=rf"added: ${dg(st['to'])}$")
     _truth(ax, gt); ax.axvline(st["others"][0], color=PAL[4], lw=1.2, ls="-.")
     ax.set_xlabel(r"$\theta$ [deg]"); ax.set_title(r"their ratio: the 1-D fit"); ax.legend(fontsize=6)
@@ -778,7 +778,7 @@ def fig_sweeps(path):
     sw = [s for s in r["steps"] if s["step"] == "sweep"]
     for j, s in enumerate(sw):
         lab = rf"sweep {s['sweep']}, $m={s['k'] + 1}$"
-        ax.plot(g, s["f"], color=PAL[j % len(PAL)], lw=1.0, marker=MK[j % len(MK)], markevery=140, ms=4, label=lab)
+        ax.plot(g, DD.drawn(s["f"]), color=PAL[j % len(PAL)], lw=1.0, marker=MK[j % len(MK)], markevery=140, ms=4, label=lab)
         ax.plot(s["frm"], s["f"][np.argmin(np.abs(g - s["frm"]))], MK[j % len(MK)], mfc="white", mec=PAL[j % len(PAL)], ms=8)
         ax.plot(s["to"], s["f"][np.argmin(np.abs(g - s["to"]))], MK[j % len(MK)], color=PAL[j % len(PAL)], mec=INK, ms=8)
     _truth(ax, gt); ax.set_xlim(gt.min() - 25, gt.max() + 25)

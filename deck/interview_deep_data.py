@@ -24,6 +24,14 @@ TOL_SSN = 1e-6                    # SubspaceNet: R_z rebuilt from its parts (as 
 CELL, BOOT_ROWS = "multipath15", ("DoAFormer-Lite", "DoAFormer")
 
 
+def drawn(f, y=None):
+    """y (default f) without the samples AT a projected-out angle: there a^H P a = 0 and f is 0/0, which the code
+    clamps to 0. Beside them f is finite and close to its top, so the drop is not real."""
+    import numpy as np
+    f = np.asarray(f, float)
+    return np.where(f > 1e-9 * np.max(f), f if y is None else y, np.nan)
+
+
 def load():
     with open(CACHE, "rb") as f:
         return pickle.load(f)

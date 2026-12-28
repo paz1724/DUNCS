@@ -78,5 +78,6 @@ The builders read saved results, and they do not recompute them. Old inputs give
 | `python deck/tools/check_student_deck.py <deck.pptx>` | student decks: one legend, large names, overlaps, type size, links; exit code 1 on a finding |
 | `python deck/tools/dump_student_deck.py self\|lecture <deck.pptx> <out.txt>` | a student deck as text with LaTeX, for a reader or a verifier; uses the last build's formula list |
 
+- Steps 6 and 7 stop when a plot in `Plots/algo` is newer than its public copy: run `python deck/sanitize.py figs` first.
 - Do not start two builders in the same second. Both write to one LaTeX cache, and one may stop with a `PermissionError`.
 - To see slides as pictures, use `render_slides.py` of the `design-presentation` skill.

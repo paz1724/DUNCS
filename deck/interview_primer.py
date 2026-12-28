@@ -288,7 +288,7 @@ def fig_mlap_proj():
     fig, ax = _ax()
     ax.plot(z["grid"], _db(z["prof1"]), color=PAL[0], lw=1.6, marker=MK[0], markevery=MARK_EVERY, ms=5,
             label=r"source 1: $s(\theta)$")
-    ax.plot(z["grid"], _db(np.maximum(z["f2"], 1e-30)), color=PAL[1], lw=1.6, marker=MK[1], markevery=MARK_EVERY, ms=5,
+    ax.plot(z["grid"], DDM.drawn(z["f2"], _db(z["f2"])), color=PAL[1], lw=1.6, marker=MK[1], markevery=MARK_EVERY, ms=5,
             label=r"source 2: $f_2(\theta)$, source 1 projected out")
     ax.axvline(z["first"], color=PAL[0], lw=2.0, alpha=0.5, label=rf"source 1 placed at ${z['first']:.1f}^\circ$")
     _truth(ax, D["gt2"])
@@ -327,7 +327,7 @@ def fig_ref_climb():
     fig, ax = _ax()
     for i, s in enumerate(last):
         f = np.asarray(s["f"], float)
-        ax.plot(r["grid"], _db(np.maximum(f, 1e-30)), color=PAL[i], lw=1.5, marker=MK[i], markevery=MARK_EVERY, ms=5,
+        ax.plot(r["grid"], DDM.drawn(f, _db(f)), color=PAL[i], lw=1.5, marker=MK[i], markevery=MARK_EVERY, ms=5,
                 label=rf"$f_{{{s['k'] + 1}}}(\theta)$, the other angle fixed")
         ax.plot(s["to"], 0, MK[i], ms=10, color=PAL[i], mec=INK)
     _truth(ax, D["gt2"]); ax.set_xlim(-70, 70); ax.set_ylim(-25, 2)

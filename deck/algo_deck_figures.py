@@ -95,14 +95,14 @@ def cone(ax, lim=70.0, lo=-85.0, hi=85.0):
 
 def zoom_y(ax, floor=-25.0, pad=0.6, top=0.6):
     """y from just under the 5th percentile of the plotted profiles (inside the x-limits) to just above 0 dB: the
-    lobes' tops stay readable, and a projected-out angle's deep notch runs off the bottom."""
+    lobes' tops stay readable."""
     x0, x1 = ax.get_xlim()
     ys = []
     for l in ax.get_lines():
         xd, yd = np.asarray(l.get_xdata(), float), np.asarray(l.get_ydata(), float)
         if len(xd) > 100:
             ys.append(yd[(xd >= x0) & (xd <= x1)])
-    lo = np.percentile(np.concatenate(ys), 5) - pad
+    lo = np.nanpercentile(np.concatenate(ys), 5) - pad
     ax.set_ylim(max(floor, min(-1.0, lo)), top)
 
 
@@ -150,7 +150,7 @@ def refine_fig(x, gt, seeds, M, name, who, drop_edge=True):
     seeds_s = np.sort(np.atleast_1d(seeds))
     for k, r in sorted(last.items()):
         f = r["f"] / np.max(r["f"])
-        ax.plot(E.MG, 10 * np.log10(np.maximum(f, 1e-6)), color=PAL[k], lw=1.6,
+        ax.plot(E.MG, np.where(f > 1e-9, 10 * np.log10(np.maximum(f, 1e-6)), np.nan), color=PAL[k], lw=1.6,
                 label=rf"$f_{k + 1}(\theta)$, source {k + 1} with the other projected out")
     for j, s in enumerate(seeds_s):
         ax.plot([s], [0.3], MK[j], ms=9, mfc="white", mec=PAL[j], mew=1.8,
@@ -275,7 +275,7 @@ def figs_mlap(P):
     est = E.ml_ap_doa(x, 2, log=log)
     adds = [r for r in log if r["step"] == "add"]
     sweeps = [r for r in log if r["step"] == "sweep"]
-    nz = lambda f: 10 * np.log10(np.maximum(f / f.max(), 1e-6))
+    nz = lambda f: np.where(f > 1e-9 * f.max(), 10 * np.log10(np.maximum(f / f.max(), 1e-6)), np.nan)      # NaN: 0/0 at a projected-out angle
     # 1: a projected profile vs plain beamscan
     r = sweeps[0]
     fig, ax = plt.subplots(figsize=(FIG_W, FIG_H))
@@ -353,7 +353,7 @@ def edge_scene():
 def figs_refine(P):
     gt, x, snr = P
     tr = np.load(TRACES)
-    nz = lambda f: 10 * np.log10(np.maximum(f / f.max(), 1e-6))
+    nz = lambda f: np.where(f > 1e-9 * f.max(), 10 * np.log10(np.maximum(f / f.max(), 1e-6)), np.nan)      # NaN: 0/0 at a projected-out angle
     # 1. seeds: how many angles each raw row hands the refinement, over the bench's pair scenes (all columns)
     cnt = {m: np.zeros(3) for m in REF_ROWS}
     for s in PAIR_SCENS:
