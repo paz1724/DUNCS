@@ -1582,6 +1582,23 @@ Status: Done (2026-12-28)
   slide, the fold and w(rho) had no formula, the plots for lambda did not match their steps
 - `[x]` Verifier (Sonnet), 2 rounds: two wrong (arrows cut off, a scale in A1.3), one misleading (DU keeps edge angles); then PASS
 
+## Task 79: Rules, exact words and checking tools saved for all sessions
+Date: 2026-12-28
+Request: "We should save the checking tools exact wordings and gabits to skills and instructions. If its global then all
+the sessions should read and use it. Check about nested session of sub agents that do sun tasks as presentations updates,
+verofying refressions, etc."; then "yes, implement this, commit and push"
+Status: Done (2026-12-28)
+- `[x]` Global, outside this repository (~/.claude): a section "Sessions, habits and agents" in the instructions; the newer
+  slide rules, the user's exact words and a slide renderer in the design-presentation skill
+- `[x]` Global agents: deck-updater, regression-checker, student-reader, verifier. They start no agents themselves
+- `[x]` deck/README.md: build order, what needs a rebuild, open decks, checks
+- `[x]` deck/tools: check_student_deck.py and dump_student_deck.py; build_student_deck.py saves its formula list for the latter
+- `[x]` Tests: both tools give the results of the previous day (157 and 81 slides, 0 findings; the slides are identical).
+  student-reader flags the old "move source m" slide; regression-checker reports the PASS of 12-28 (commit c48b934)
+- `[x]` Verifier (Sonnet), 3 rounds: it rejected the claim planted as false. Fixed: two rules that contradicted each other,
+  and the rebuild table and data order in deck/README.md. Its last two rows were fixed after round 3, as it asked
+- `[ ]` Self-study slide 39: the lower plot's caption does not explain its notches (the removed source)
+
 ## In Progress
 
 

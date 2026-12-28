@@ -19,9 +19,12 @@ slide (detect), and check_steps asserts that every defined quantity is used late
 interview deck's name replacements and leak check, notes included.
 
 Run: python deck/build_student_deck.py [self|lecture]   (CPU; without an argument: both, one after the other)
+Check: python deck/tools/check_student_deck.py; as text, for a reader or a verifier: python deck/tools/dump_student_deck.py
 """
 import functools
+import hashlib
 import itertools
+import json
 import re
 import sys
 
@@ -1279,8 +1282,27 @@ def check_words():
     return [f"{w}: too long: {q}" for w, t in txt for q in re.split(r"(?<=[.!?:;])\s+", t) if len(re.findall(r"[^\s]*\w[^\s]*", q)) > MAX_WORDS]
 
 
+def keep_text():
+    """Remember the LaTeX of every formula picture, for tools/dump_student_deck.py; returns the function that saves the list."""
+    tex, real = {}, A.tex_png
+    sha = lambda f: hashlib.sha1(f.read_bytes()).hexdigest()
+
+    def tex_png(s, pt):
+        out = real(s, pt)
+        tex[out] = Z.san(s)
+        return out
+    A.tex_png = tex_png
+
+    def save():
+        figs = {fig_path(f): [f, [t for t in FIGTXT.get(f, []) if t]] for q in SLIDES for f in q["figs"]}
+        (IV.FIGD / f"student_text_{VARIANT}.json").write_text(
+            json.dumps(dict(tex={sha(f): t for f, t in tex.items()}, figs={sha(f): t for f, t in figs.items()})), encoding="utf-8")
+    return save
+
+
 def main():
     S = setup()
+    save_text = keep_text()
     basics, steps, steps_of = content(S)
     front()
     basics_slides(basics)
@@ -1313,6 +1335,7 @@ def main():
     pptx_runs.run_level_fonts(prs)
     prs.save(out)
     print(f"SAVED {out} ({len(prs.slides)} slides)")
+    save_text()
     for s in NOFIT + LOG + A.SCALE_LOG:
         print("LAYOUT", s)
     assert not NOFIT, f"{len(NOFIT)} things do not fit"
