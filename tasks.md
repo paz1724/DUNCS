@@ -1597,7 +1597,7 @@ Status: Done (2026-12-28)
   student-reader flags the old "move source m" slide; regression-checker reports the PASS of 12-28 (commit c48b934)
 - `[x]` Verifier (Sonnet), 3 rounds: it rejected the claim planted as false. Fixed: two rules that contradicted each other,
   and the rebuild table and data order in deck/README.md. Its last two rows were fixed after round 3, as it asked
-- `[ ]` Self-study slide 39: the lower plot's caption does not explain its notches (the removed source)
+- `[x]` Self-study slide 39 and lecture slide 25: the lower plot's caption now explains its one-point dips (0/0 at the removed source)
 
 ## In Progress
 
