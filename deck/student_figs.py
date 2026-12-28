@@ -584,8 +584,8 @@ def iaa_filter(tg=0.0):
 def x_iaaw():
     az, w, b = iaa_filter()
     fig, ax = ax1()
-    ax.plot(az, np.maximum(10 * np.log10(b), FLOOR), color=PAL[0], lw=1.6, marker=MK[0], markevery=150, ms=5, label="plain beam")
-    ax.plot(az, np.maximum(10 * np.log10(w), FLOOR), color=PAL[1], lw=1.6, marker=MK[1], markevery=150, ms=5, label="weighted fit")
+    ax.plot(az, np.maximum(10 * np.log10(b), 2 * FLOOR), color=PAL[0], lw=1.6, marker=MK[0], markevery=150, ms=5, label="plain beam")
+    ax.plot(az, np.maximum(10 * np.log10(w), 2 * FLOOR), color=PAL[1], lw=1.6, marker=MK[1], markevery=150, ms=5, label="weighted fit")
     PR._truth(ax, PR.D["gt2"], label=False)
     ax.set_xlim(-85, 85); ax.set_ylim(-31, 14); ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel("lets through [dB]"); ax.legend(loc="upper right", ncol=2)
     PR._save(fig, "x_iaaw")
@@ -970,7 +970,7 @@ def x_mvdr():
     az, Ad, R, a, w = mvdr_beam()
     fig, ax = ax1()
     for i, (v, s) in enumerate(((a, "beamscan's weights"), (w, "MVDR weights"))):
-        ax.plot(az, np.maximum(20 * np.log10(np.abs(v.conj() @ Ad)), FLOOR), color=PAL[i], lw=1.6, marker=MK[i], markevery=150, ms=5, label=s)
+        ax.plot(az, np.maximum(20 * np.log10(np.abs(v.conj() @ Ad)), 2 * FLOOR), color=PAL[i], lw=1.6, marker=MK[i], markevery=150, ms=5, label=s)
     PR._truth(ax, PR.D["gt2"], label=False)
     ax.set_xlim(-85, 85); ax.set_ylim(-31, 14); ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel("lets through [dB]"); ax.legend(loc="upper right", ncol=2)
     PR._save(fig, "x_mvdr")

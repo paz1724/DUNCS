@@ -477,7 +477,7 @@ def fig_model(path):
     n = np.arange(1, N + 1)
     for k in range(M):
         ph = np.unwrap(np.angle(A_[:, k] / A_[0, k]))
-        ideal = -(n - 1) * 2 * np.pi * (IV.SP / IV.WL) * np.sin(np.deg2rad(m["gt"][k]))
+        ideal = (n - 1) * 2 * np.pi * (IV.SP / IV.WL) * np.sin(np.deg2rad(m["gt"][k]))
         ax.plot(n, np.rad2deg(ph), MK[k] + "-", color=PAL[k], ms=6, label=rf"table, ${dg(m['gt'][k])}$")
         ax.plot(n, np.rad2deg(ideal), MK[k], mfc="white", mec=PAL[k], ls=":", color=PAL[k], ms=6,
                 label=rf"ideal line, ${dg(m['gt'][k])}$")
@@ -736,12 +736,12 @@ def fig_music_terms(path):
     for j in range(mu["terms"].shape[1]):
         ax.plot(az, 10 * np.log10(mu["terms"][:, j]), color=PAL[j], lw=1.2, marker=MK[j], markevery=140, ms=5,
                 label=rf"$|\mathbf e_{{{M + j + 1}}}^H\tilde{{\mathbf a}}_g|^2$")
-    ax.plot(az, 10 * np.log10(mu["terms"].sum(axis=1)), color=INK, lw=1.8, label=r"sum: $\lVert\mathbf E_n^H\tilde{\mathbf a}_g\rVert^2$")
+    ax.plot(az, 10 * np.log10(mu["terms"].sum(axis=1)), color=INK, lw=1.8, marker="D", ms=5, markevery=(70, 140), label=r"sum: $\lVert\mathbf E_n^H\tilde{\mathbf a}_g\rVert^2$")
     _truth(ax, gt); ax.set_xlabel(r"$\theta_g$ [deg]"); ax.set_ylabel(r"[dB]"); ax.legend(fontsize=6); ax.set_ylim(-45, 3)
     ax.set_title(r"noise-subspace leakage, term by term")
     ax = axs[1]
-    ax.plot(az, mu["spec"], color=PAL[0], lw=1.6, label=r"$S_{\mathrm{MU}}(\theta_g)$")
-    ax.plot(az, 10 * np.log10(mu["s"]), color=PAL[1], lw=1.2, ls="--", label=r"$10\log_{10}s(\theta_g)$")
+    ax.plot(az, mu["spec"], color=PAL[0], lw=1.6, marker=MK[0], ms=5, markevery=(0, 140), label=r"$S_{\mathrm{MU}}(\theta_g)$")
+    ax.plot(az, 10 * np.log10(mu["s"]), color=PAL[1], lw=1.2, ls="--", marker=MK[1], ms=5, markevery=(70, 140), label=r"$10\log_{10}s(\theta_g)$")
     ax.plot(mu["raw"], mu["spec"][np.searchsorted(az, mu["raw"])], "o", ms=9, color=PAL[2], label=r"MUSIC's peak")
     _truth(ax, gt); ax.set_xlabel(r"$\theta_g$ [deg]"); ax.set_ylabel(r"[dB]"); ax.legend(fontsize=6)
     ax.set_ylim(mu["spec"].max() - 35, mu["spec"].max() + 3); ax.set_title(r"inverted and shifted")
@@ -1311,8 +1311,8 @@ def _specs():
 
     w0 = du
     out.append(_steps("du6", "du6", "C", du_t, "C2.6 Prior refine", [
-        _st(r"\mathcal C=\{(\theta_1,\theta_2):|\theta_m-\hat\theta^{\mathrm{raw}}_m|\le%g^\circ\}\cup\{\hat{\boldsymbol\theta}^{\mathrm{raw}},\hat{\boldsymbol\theta}^{\mathrm{ref}}\}" % w0["win"],
-            r"Grid pairs near DU's own angles, plus its pair and the plain refinement.", ["Cset", "thraw", "thref"],
+        _st(r"\mathcal C=\{(\theta_1,\theta_2):\theta_2-\theta_1>\delta_{\min},\ |\theta_m-\hat\theta^{\mathrm{raw}}_m|\le%g^\circ\}\cup\{\hat{\boldsymbol\theta}^{\mathrm{raw}},\hat{\boldsymbol\theta}^{\mathrm{ref}}\}" % w0["win"],
+            r"Grid pairs near DU's own angles, plus its pair and the plain refinement.", ["Cset", "thraw", "thref", "dmin"],
             {"thraw": th(w0["raw"]), "thref": th(w0["ref"])}),
         _st(r"w(\rho)\," + U(r"NT", str(w0["NT"])) + r"\ln\operatorname{tr}[\mathbf P_A^\perp(\boldsymbol\theta)\hat{\mathbf R}]",
             r"The fit: the concentrated ML cost of each candidate, weighted.", ["w", "Pp", "dp_tr"]),
@@ -1427,14 +1427,14 @@ def _specs():
         _st(r"\text{for }m=1..M:\ \ \mathbf P^\perp_{\bar m}\text{ from the other angles},\ \ \theta_m\leftarrow\operatorname{climb}(f_m,\theta_m)",
             r"Each angle climbs its own lobe, the others projected out.", ["climb", "Pm", "m"]),
         _st(U(r"F(\boldsymbol\theta)", "1") + r"=\operatorname{tr}[\mathbf P_A\hat{\mathbf R}]=\operatorname{tr}[\mathbf P_{A_{\bar m}}\hat{\mathbf R}]+f_m(\theta_m)",
-            r"Each climb raises $f_m$, so the joint fit never falls (slide %s)." % IV.ref("D4"), ["dp_F", "PA", "PAm"],
+            r"A climb never lowers the joint fit; a spacing jump can (slide %s)." % IV.ref("D4"), ["dp_F", "PA", "PAm"],
             {"dp_F": "%.1f $\\to$ %.1f" % (rf["steps"][0]["fit"], rf["steps"][-1]["fit"])}),
         _st(txt=r"Stop when no angle moves %g$^\circ$, or after %d sweeps." % (rf["tol"], rf["max_iter"]),
             why=r"Here %d sweeps; the result %s." % (max(s["sweep"] for s in sweeps), th(rf["est"]))),
     ], "ml_ap_doa (deck/eval_150.py:209), local=True", "_refine"))
     out.append(_form("ref4", "ref4", "C", rf_t, "C4.4 Alternating sweeps", "sweeps",
                      [("Left:", "each update's 1-D fit: where the angle started and ended."),
-                      ("Right:", "the joint fit after each update only rises."),
+                      ("Right:", "the joint fit after each update; here it never falls."),
                       ("Read:", "after the first sweep the angles barely move.")],
                      [r"F=\operatorname{tr}[\mathbf P_{A_{\bar m}}\hat{\mathbf R}]+f_m(\theta_m)"], ["fm", "dp_F", "PAm", "R"],
                      "ml_ap_doa (deck/eval_150.py:209) log of every update", "_refine", ex={"dp_F": "%.1f" % rf["steps"][-1]["fit"]}))
@@ -1510,8 +1510,8 @@ def _specs():
     th_ = "DUNCS"
     phi1 = 2 * np.pi * (IV.SP / IV.WL) * np.sin(np.deg2rad(gt[0]))
     out.append(_steps("D1", "D1", "D", th_, "D1. The array model", [
-        _st(r"(n-1)\,\Delta\sin\theta", r"Element $n$'s extra path: a plane wave reaches the elements in turn.", ["nel", "Dl", "theta"]),
-        _st(U(r"a_n(\theta)", "1") + r"=e^{-j(n-1)\phi(\theta)},\quad\phi(\theta)=2\pi\frac{\Delta}{\Lambda}\sin\theta",
+        _st(r"(n-1)\,\Delta\sin\theta", r"For $\theta>0$ element $n$'s path is this much shorter: it hears the wave earlier.", ["nel", "Dl", "theta"]),
+        _st(U(r"a_n(\theta)", "1") + r"=e^{j(n-1)\phi(\theta)},\quad\phi(\theta)=2\pi\frac{\Delta}{\Lambda}\sin\theta",
             r"Narrowband: a delay is a phase. The bench reads $\mathbf a(\theta)$ from a measured table.",
             ["an", "j", "phi", "pic", "Lw"], {"phi": r"$%.2f$ rad at $%s$" % (phi1, dg(gt[0]))}),
         _st(U(r"\mathbf x_t", N1) + r"=" + U(r"\mathbf A(\boldsymbol\theta)", NM) + r"\;" + U(r"\boldsymbol\alpha_t", M1) + r"+" + U(r"\boldsymbol\varepsilon_t", N1),
@@ -1580,9 +1580,9 @@ def _specs():
         _st(r"\hat{\boldsymbol\theta}=\arg\max_{\boldsymbol\theta}\operatorname{tr}[" + U(r"\mathbf P_A", NN) + r"\hat{\mathbf R}]",
             r"Fit as much power as possible. The surface's maximum here:", ["PA", "thatv"],
             {"thatv": r"$%s$ ($%g^\circ$ grid)" % (dgs([s_["grid"][jm[0]], s_["grid"][jm[1]]]), s_["step"])}),
-        _st(r"M=1:\ \operatorname{tr}[\mathbf P_a\hat{\mathbf R}]=\frac{\mathbf a^H\hat{\mathbf R}\mathbf a}{\mathbf a^H\mathbf a}=s(\theta)",
+        _st(r"M=1:\ \operatorname{tr}[\mathbf P_a\hat{\mathbf R}]=\frac{\mathbf a^H\hat{\mathbf R}\mathbf a}{\mathbf a^H\mathbf a}=T^2\,s(\theta)",
             r"One source: the beamscan.", ["a", "s"]),
-    ], "ml2d_criterion and fit_pairs (deck/eval_150.py:144, :475)", "_surface"))
+    ], "ml2d_criterion (deck/eval_150.py:144), fit_pairs (:475)", "_surface"))
     out.append(_form("D3", "D3", "D", th_, "D3. Deterministic ML", "surface",
                      [("Left:", "the fraction of power each pair explains, over the cone."),
                       ("Right:", "zoom: the alternating climb from MUSIC's seed (slide %s) to the top." % IV.ref("D4")),
@@ -1600,7 +1600,7 @@ def _specs():
         _st(r"f_m(\theta)=\frac{\mathbf a^H\mathbf P^\perp_{\bar m}\hat{\mathbf R}\,\mathbf P^\perp_{\bar m}\mathbf a}{\mathbf a^H\mathbf P^\perp_{\bar m}\mathbf a}",
             r"Maximise it over $\theta$ alone: a 1-D search.", []),
         _st(txt=r"Sweep $m=1..M$ in turn; repeat until no angle moves.",
-            why=r"Every step raises the joint fit, so it converges. The path is on slide %s's plot." % IV.ref("D3")),
+            why=r"A move to the top never lowers the fit; a spacing jump can. Path: slide %s." % IV.ref("D3")),
         _st(txt=r"%s points per source per sweep, against %s pairs on a 2-D grid." % tuple(f"{v:,}".replace(",", "{,}") for v in (IV.N_GRID, IV.N_PAIRS2D)),
             why=r"Linear in the grid instead of quadratic."),
     ], "ml_ap_doa (deck/eval_150.py:209)", "_refine"))
@@ -1638,7 +1638,7 @@ def _specs():
             r"Fisher information: more power, more snapshots, more information.", ["J", "had", "transp"],
             {"J": r"diagonal %.0f, %.0f" % (cr["J"][0, 0], cr["J"][1, 1])}),
         _st(r"\operatorname{CRB}(\theta_m)=[\mathbf J^{-1}]_{mm}",
-            r"The variance floor for an unbiased estimator; its root in degrees here:", ["CRB"], {"CRB": r"$%s$" % dgs(cr["crb"], 2)}),
+            r"The variance floor for an unbiased estimator; its root in degrees here:", ["CRB"], {"CRB": r"$\sqrt{\cdot}=%s$" % dgs(cr["crb"], 2)}),
         _st(txt=r"Close pairs: $\mathbf P_A^\perp$ removes most of $\dot{\mathbf A}$. Coherence: $\mathbf P$ turns singular.",
             why=r"Both inflate the CRB."),
     ], "crb_scene (deck/eval_150.py:562), rebuilt step by step and asserted equal", "_crb"))
@@ -1649,7 +1649,7 @@ def _specs():
                           abs(cr["J"][0, 1]) / np.sqrt(cr["J"][0, 0] * cr["J"][1, 1])))],
                      [r"\mathbf J=\frac{2T}{\hat\eta}\operatorname{Re}[\mathbf G\odot\mathbf P^T]"],
                      ["Adot", "Pp", "dp_G", "Pls", "J", "CRB"], "crb_scene (deck/eval_150.py:562)", "_crb",
-                     ex={"CRB": r"$%s$" % dgs(cr["crb"], 2)}))
+                     ex={"CRB": r"$\sqrt{\cdot}=%s$" % dgs(cr["crb"], 2)}))
 
     out.append(_steps("D7", "D7", "D", th_, "D7. MFOCUSS", [
         _st(r"\min_{\mathbf B}\ \lVert" + U(r"\tilde{\mathbf A}", sz(N, G)) + r"\;" + U(r"\mathbf B", sz(G, T)) + r"-" + U(r"\mathbf X", NT)

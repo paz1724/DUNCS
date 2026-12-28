@@ -267,7 +267,7 @@ def c_ridge():
 
 
 def _solves():
-    """Both routes to the weighted fit, on every 5th grid angle."""
+    """Both routes to the weighted fit, on every 4th grid angle."""
     lam = 0.01
     x, Ad, gam, Bv = SF.first_solve(lam, 341)
     t0 = time.perf_counter()
@@ -289,7 +289,7 @@ def c_small_inv():
     d = np.abs(big - Bv).max() / np.abs(Bv).max()
     assert d < 1e-6, d
     n = len(gam)
-    return [[f"{TWO.capitalize()}, every 5th grid angle", "Value"], ["Unknowns of the big system", f"{n} × {n}"], ["Size of the small matrix", "5 × 5"], ["Largest difference of the two answers", "0 (rounding error)"]]
+    return [[f"{TWO.capitalize()}, every 4th grid angle", "Value"], ["Unknowns of the big system", f"{n} × {n}"], ["Size of the small matrix", "5 × 5"], ["Largest difference of the two answers", "0 (rounding error)"]]
 
 
 def c_pnorm():
@@ -557,10 +557,10 @@ DER = {
         ("Turn the trace of the new part into a number", r"$\operatorname{tr}[\mathbf n\,\mathbf n^H\hat{\mathbf R}]=\mathbf n^H\hat{\mathbf R}\,\mathbf n=f_m(\theta)$", "The trace rule, then insert the new part. We write n for n(θ)."),
         ("mlap.proj", 4)],
         "x_f2", f"Update 2 on the {TWO}: the extra power of source 2.", c_extra),
-    "never_falls": D("Why the fit never gets worse", [
+    "never_falls": D("Why a move to the highest point never lowers the fit", [
         ("Explained power before the update", r"$F_u=\operatorname{tr}[\mathbf P_{A_{\bar m}}\hat{\mathbf R}]+f_m(\theta_m)$", "What the others explain, plus what source m adds at its present angle."),
         ("The update takes the highest point", r"$\theta^{\mathrm{new}}_m:=\arg\max_\theta f_m(\theta)\ \Rightarrow\ f_m(\theta^{\mathrm{new}}_m)\ \ge\ f_m(\theta_m)$", "The present angle is one of the choices. So the best one cannot be worse."),
-        ("Explained power after the update", r"$F_{u+1}=\operatorname{tr}[\mathbf P_{A_{\bar m}}\hat{\mathbf R}]+f_m(\theta^{\mathrm{new}}_m)\ \ge\ F_u$", "The others did not move, so their part is the same."),
+        ("Explained power after the update", r"$F_{u+1}=\operatorname{tr}[\mathbf P_{A_{\bar m}}\hat{\mathbf R}]+f_m(\theta^{\mathrm{new}}_m)\ \ge\ F_u$", "The others did not move, so their part is the same. Exception: if the 3° rule forces a jump to another hill, the fit can drop."),
         ("It cannot grow for ever", r"$F_u\ \le\ \operatorname{tr}\hat{\mathbf R}=P_{\mathrm{tot}}$", "No fit explains more than all the power. Values that rise below a ceiling must settle.")],
         "mlap_F", f"Unexplained power after every update, {TWO}.", c_never_falls),
     "eig_power": D("Eigenvalues are powers, eigenvectors are at right angles", [

@@ -72,6 +72,9 @@ LEG_MIN_MEANING_CM = 3.0                       # the meaning column is never nar
 SCALE_LOG = []
 
 # ---------------------------------------------------------------- the deck's symbols: one meaning each, deck-wide
+SECTIONS = ["ml", "ml2d", "mlap", "ref", "music", "mfocuss", "mft", "iaa", "du", "ssn", "dfm", "lite"]   # the deck's order
+sec = lambda k: SECTIONS.index(k) + 1                                    # a section's number, for cross-references
+
 SYM = {
     "X": (r"\mathbf X", r"snapshot matrix, one column per snapshot", "--"),
     "xt": (r"\mathbf x_t", r"snapshot $t$: column $t$ of $\mathbf X$", "--"),
@@ -154,7 +157,7 @@ SYM = {
     "rho": (r"\rho", r"pair coherence: $|$correlation$|$ of the two least-squares source waveforms", "--"),
     "w": (r"w(\rho)", "weight of the fit against the squared move", r"deg$^2$"),
     "WW": (r"W_{\mathrm{inc}},\,W_{\mathrm{coh}}", r"$w$ at $\rho=0$ and at $\rho=1$", r"deg$^2$"),
-    "Cset": (r"\mathcal C", r"candidates: grid pairs within $\pm6^\circ$ of DU's angles, DU's pair, its refinement", "--"),
+    "Cset": (r"\mathcal C", r"candidates: grid pairs ($>3^\circ$ apart) within $\pm6^\circ$ of DU's angles, DU's pair, its refinement", "--"),
     "Xb": (r"\bar{\mathbf X}", r"$\mathbf X$ scaled to unit mean power", "--"),
     "Rb": (r"\bar{\mathbf R}", r"$\tfrac1T\bar{\mathbf X}\bar{\mathbf X}^H$", "--"),
     "Y": (r"\mathbf y_t", r"centred snapshot $\bar{\mathbf x}_t-\operatorname{mean}_t\bar{\mathbf x}_t$", "--"),
@@ -180,10 +183,10 @@ SYM = {
     "smm": (r"s_{\min},\,s_{\max}", "least and largest beamscan power", "power"),
     "Slin": (r"S^{\mathrm{lin}}", r"MUSIC spectrum in linear power, $10^{S_{\mathrm{MU}}/10}$", "power"),
     "fp": (r"\operatorname{findpeaks}_M^{\delta}", r"MATLAB findpeaks: the $M$ largest local maxima, $\delta$ apart", "--"),
-    "pick": (r"\operatorname{pick}", "ML-AP's pick rule (section 3, block 2)", "--"),
-    "climb": (r"\operatorname{climb}", "walk uphill to the lobe top (section 4, block 3)", "--"),
-    "MLAP": (r"\operatorname{ML\text{-}AP}", "alternating-projection ML (section 3)", "--"),
-    "mlrc": (r"\operatorname{ml\_refine\_count}", "the count-aware ML refinement (section 4)", "--"),
+    "pick": (r"\operatorname{pick}", "ML-AP's pick rule (section " + str(sec("mlap")) + r", block 2)", "--"),
+    "climb": (r"\operatorname{climb}", "walk uphill to the lobe top (section " + str(sec("ref")) + r", block 3)", "--"),
+    "MLAP": (r"\operatorname{ML\text{-}AP}", "alternating-projection ML (section " + str(sec("mlap")) + r")", "--"),
+    "mlrc": (r"\operatorname{ml\_refine\_count}", "the count-aware ML refinement (section " + str(sec("ref")) + r")", "--"),
     "ell": (r"\ell", "lag index", "--"),
     "LN": (r"\operatorname{LN}", "layer normalisation", "--"),
     "MHA": (r"\operatorname{MHA}", "multi-head self-attention, 4 heads", "--"),
@@ -555,8 +558,6 @@ OUT_EXACT = r"$\hat{\boldsymbol\theta}$ \small($M$, edge: fewer)"
 EX0 = {"X": r"$5\times8$", "N": "5", "T": "8"}
 
 ALGS = {}
-SECTIONS = ["ml", "ml2d", "mlap", "ref", "music", "mfocuss", "mft", "iaa", "du", "ssn", "dfm", "lite"]   # the deck's order
-sec = lambda k: SECTIONS.index(k) + 1                                    # a section's number, for cross-references
 
 # ---------------------------------------------------------------- 1. ML (beamscan)
 ALGS["ml"] = dict(
@@ -694,7 +695,7 @@ ALGS["mlap"] = dict(
     inp=IN_X, out=r"$\hat{\boldsymbol\theta}$ \small($M$)",
     intro=[("What:", "the same criterion as ML-2D, maximised one angle at a time."),
            ("Cost:", "linear in the grid instead of quadratic."),
-           ("Role:", "a classical row, and the engine of the count-aware ML refinement (section 4).")],
+           ("Role:", "a classical row, and the engine of the count-aware ML refinement (section " + str(sec("ref")) + r").")],
     diag_syms=["X", "N", "T", "fm", "M", "thatv"], diag_ex=dict(EX0, M="2"),
     notes=f"eval_150.ml_ap_doa ({loc(EV, 'ml_ap_doa')}) with seeds=None, local=False.",
     blocks=[
@@ -755,11 +756,11 @@ ALGS["mlap"] = dict(
 # ---------------------------------------------------------------- 4. count-aware ML refinement (shared)
 ALGS["ref"] = dict(
     name="Count-aware ML refinement (shared stage)", theme="Code",
-    sub="ml_refine_count: ML-AP seeded by a method's own angles; ends MUSIC, MFOCUSS, IAA and DU",
+    sub="ml_refine_count: ML-AP seeded by a method's own angles; ends MUSIC, MFOCUSS, MFOCUSS tuned, IAA, SubspaceNet and DU",
     inp=r"$\mathbf X$, \small seeds", out=OUT_EXACT,
     intro=[("What:", "ML-AP started from a spectral method's angles, each angle climbing its own lobe."),
            ("Why:", "the spectral methods often find one lobe for two sources; this stage fits the M told."),
-           ("Used by:", "MUSIC, MFOCUSS, IAA and DU-MFOCUSS rows (and SubspaceNet, if adopted).")],
+           ("Used by:", "MUSIC, MFOCUSS, MFOCUSS tuned, IAA, SubspaceNet and DU-MFOCUSS rows.")],
     diag_syms=["X", "M", "fm", "thatv"], diag_ex={"X": r"$5\times8$", "M": "2"},
     notes=f"eval_150.ml_refine_count ({loc(EV, 'ml_refine_count')}) -> ml_ap_doa(seeds, local=True) "
           f"({loc(EV, 'ml_ap_doa')}) -> drop_cone_edge ({loc(EV, 'drop_cone_edge')}).",
@@ -769,7 +770,8 @@ ALGS["ref"] = dict(
              does="takes the method's own angles, sorted, at most M of them.",
              io="0 to M angles in; the starting angles out.",
              why=["the method's angles keep their lobes; the ML fit only polishes them.",
-                  f"Short of two: MUSIC {V('ref_1', 'MUSIC')}, MFOCUSS {V('ref_1', 'MFOCUSS')}, IAA {V('ref_1', 'IAA')} of pair scenes."],
+                  "Short of two: " + ", ".join(f"{m} " + V('ref_1', m).replace(r"\,\%", " %") for m in ("MUSIC", "MFOCUSS", "IAA"))
+                  + " of pair scenes."],
              syms=["thv", "M"], ex={"M": "2", "thv": "0, 1 or 2 seeds"},
              code=f"ml_ap_doa ({loc(EV, 'ml_ap_doa')}): th = sorted(seeds)[:M]"),
         dict(title="Add missing sources", arrow=r"$M$ angles", fig="ref_2", scene="pair",
@@ -799,7 +801,7 @@ ALGS["ref"] = dict(
                   r"stop when no angle moves $0.01^\circ$, or after 12 sweeps"],
              does="repeats the climbs, each angle with the others projected out, until settled.",
              io="M angles in; M refined angles out.",
-             why=["each climb raises the joint ML fit, so the sweeps converge.",
+             why=["a climb never lowers the joint ML fit; only a spacing jump can.",
                   "Twelve sweeps cap coherent pairs that creep slowly."],
              syms=["climb", "fm", "theta", "thatv", "M", "m", "tstar"],
              ex={"thatv": V("ref_4", r"\hat{\boldsymbol\theta}"), "M": "2", "tstar": gt_txt("pair")},
@@ -835,7 +837,7 @@ def refine_block(fig, who, raw_row, ref_row, scene="pair"):
                      r"\text{seeds}=\text{own angles},\ \text{climb}\big)$, then the cone-edge drop",
                      r"$\displaystyle \text{climbs }f_m(\theta)=\frac{\mathbf a^H\mathbf P^{\perp}_{\bar m}\hat{\mathbf R}\,"
                      r"\mathbf P^{\perp}_{\bar m}\mathbf a}{\mathbf a^H\mathbf P^{\perp}_{\bar m}\mathbf a}$"],
-                does=f"fits the M told sources from {who}'s own angles (section 4).",
+                does=f"fits the M told sources from {who}'s own angles (section {sec('ref')}).",
                 io=f"{who}'s angles in; M angles out (fewer if one ends on the cone edge).",
                 why=[f"{who} gives under two angles on {short_pct(raw_row):.0f} % of pair scenes.",
                      f"Refined vs own: {words(ref_row, raw_row)}; pair GOSPA {mean_g(raw_row):.2f}° → {mean_g(ref_row):.2f}°."],
@@ -881,7 +883,7 @@ ALGS["music"] = dict(
              does="takes the M largest MUSIC peaks in the cone, 3° apart.",
              io="the spectrum in; at most M angles out.",
              why=["Hof's rules, shared with ML: the same guard and the same peak search.",
-                  "Here the pair is one lobe: one peak only."],
+                  "The pair is one lobe: one peak on it, a second far away."],
              syms=["fp", "SMU", "s", "thg", "G", "that", "M", "dmin", "theta", "tstar"],
              ex={"that": V("music_3", "peaks"), "M": "2", "dmin": r"3^\circ", "G": "1701", "tstar": gt_txt("pair")},
              code=f"HofDOA._skip_edge_ml ({loc(HF, '_skip_edge_ml')}), HofDOA._read_db ({loc(HF, '_read_db')})"),
@@ -910,7 +912,7 @@ ALGS["music"] = dict(
             (r"drop weak peaks (30 \% of the range) $\to$ own $\hat{\boldsymbol\theta}$", "Hof's filter; the raw row", 4,
              "HofDOA._read_db"),
             (r"$\hat{\boldsymbol\theta}\leftarrow\operatorname{ml\_refine\_count}(\mathbf X,\text{own},M)$",
-             "fit the M sources told (section 4)", 5, "ml_refine_count")],
+             "fit the M sources told (section " + str(sec("ref")) + r")", 5, "ml_refine_count")],
     pseudo_syms=["s", "thg", "G", "R", "X", "T", "En", "M", "N", "SMU", "ag", "fp", "dmin", "mlrc", "thatv"],
 )
 
@@ -1000,7 +1002,7 @@ ALGS["mfocuss"] = dict(
             (r"\quad stop if $\mathbf B$ settles", "convergence test", 3, "mfocuss_core"),
             (r"$S_{\mathrm{MF}}\leftarrow10\log_{10}\tfrac1T\sum_t|B_{gt}/c|^2$; findpeaks; drop $<-120$ dB", "own output", 4,
              "mfocuss, _peaks"),
-            (r"$\hat{\boldsymbol\theta}\leftarrow\operatorname{ml\_refine\_count}(\mathbf X,\text{own},M)$", "fit M sources (section 4)",
+            (r"$\hat{\boldsymbol\theta}\leftarrow\operatorname{ml\_refine\_count}(\mathbf X,\text{own},M)$", "fit M sources (section " + str(sec("ref")) + r")",
              5, "ml_refine_count")],
     pseudo_syms=["s", "thg", "G", "lam", "p", "k", "K", "rule", "cnu", "dom1", "gamma", "I", "Ad", "Dg", "UV", "om", "Bm", "c", "X", "T",
                  "SMF", "fp", "mlrc", "M", "thatv"],
@@ -1112,7 +1114,7 @@ ALGS["mft"] = dict(
              "sparse recovery", 3, "mfocuss_core"),
             (r"$S_{\mathrm{MF}}$; findpeaks; drop $<-120$ dB", "own output", 4, "mfocuss, _peaks"),
             (r"$\hat{\boldsymbol\theta}\leftarrow\operatorname{ml\_refine\_count}(\mathbf X,\text{own},M)$",
-             "fit M sources (section 4)", 5, "ml_refine_count")],
+             "fit M sources (section " + str(sec("ref")) + r")", 5, "ml_refine_count")],
     pseudo_syms=["fvec", "dom1", "cnu", "bpk", "R", "lphat", "leaf", "W12", "ftil", "sigf", "s", "thg", "G", "gamma", "lam", "p",
                  "k", "Bm", "SMF", "fp", "mlrc", "X", "M", "thatv"],
 )
@@ -1161,7 +1163,8 @@ ALGS["iaa"] = dict(
              does="reads M peaks with no spacing, then keeps the strongest of each 3° cluster.",
              io="the spectrum in; IAA's own output (“Hof raw”) out.",
              why=["Hof's IAA order: peaks first, clusters after (Take_only_strongest_peak).",
-                  f"Short of two on {short_pct('IAA (Hof raw)'):.0f} % of pair scenes."],
+                  f"Short of two on {short_pct('IAA (Hof raw)'):.0f} % of pair scenes.",
+                  "Here the second peak is far away and weak: the filter drops it."],
              syms=["fp", "SIAA", "that", "M", "dmin", "theta", "tstar"],
              ex={"that": V("iaa_4", "peaks") + r" $\to$ " + V("iaa_4", "raw"), "M": "2", "dmin": r"3^\circ", "tstar": gt_txt("pair")},
              code=f"HofDOA._read_db ({loc(HF, '_read_db')}), _one_per_cluster ({loc(HF, '_one_per_cluster')})"),
@@ -1174,7 +1177,7 @@ ALGS["iaa"] = dict(
             (r"\quad if $\operatorname{mean}_g|\Delta\eta_g|^2<10^{-6}$: break", "converged", 2, "iaa"),
             (r"$S_{\mathrm{IAA}}\leftarrow10\log_{10}\eta$ at the beamscan's peak level", "comparable spectrum", 3, "iaa"),
             (r"findpeaks (no spacing), weak-peak filter, one per $\delta_{\min}$ cluster", "own output", 4, "_read_db, _one_per_cluster"),
-            (r"$\hat{\boldsymbol\theta}\leftarrow\operatorname{ml\_refine\_count}(\mathbf X,\text{own},M)$", "fit M sources (section 4)", 5,
+            (r"$\hat{\boldsymbol\theta}\leftarrow\operatorname{ml\_refine\_count}(\mathbf X,\text{own},M)$", "fit M sources (section " + str(sec("ref")) + r")", 5,
              "ml_refine_count")],
     pseudo_syms=["s", "thg", "G", "eta", "Reta", "deta", "Ad", "SIAA", "dmin", "mlrc", "X", "M", "thatv"],
 )
@@ -1204,7 +1207,7 @@ ALGS["du"] = dict(
              code=f"DUHofMFOCUSS.schedules ({loc(DUF, 'schedules')}) -> HofDOA.mfocuss_schedules ({loc(HF, 'mfocuss_schedules')})"),
         dict(title="Learned layer shifts", arrow=r"$(\lambda_k,p_k)$", fig="du_2", scene="learned weights (Synth); pair: the example scene's schedule",
              eqs=[r"$\displaystyle \Delta^{\lambda}_k=\Delta_{\max}\tanh\Big(\frac{1}{\Delta_{\max}}\sum_{b=0}^{5}"
-                  r"\vartheta^{\lambda}_b\cos\frac{\pi bk}{K-1}\Big),\quad\Delta^{p}_k\ \text{likewise}$",
+                  r"\vartheta^{\lambda}_b\cos\frac{\pi b(k-1)}{K-1}\Big),\quad\Delta^{p}_k\ \text{likewise}$",
                   r"$\displaystyle \operatorname{logit}\lambda_k=\operatorname{logit}\lambda^0_k+\Delta^{\lambda}_k,\qquad"
                   r"\operatorname{logit}p_k=\operatorname{logit}p^0_k+\Delta^{p}_k$"],
              does="shifts each layer's λ and p in log-odds by a smooth learned amount.",
@@ -1497,7 +1500,7 @@ def former_alg(key, pre, name, row, size_txt, why_net, why_map):
                       r"\qquad \beta=\beta_{\mathrm{single}}\ \ (M=1)$"],
                  does="measures how coherent the proposed pair looks and sets the likelihood's weight.",
                  io="the snapshots and the network's angles in; β out.",
-                 why=["coherent pairs make the two-source fit ill-conditioned; there the network is trusted more.",
+                 why=["coherent-looking pairs get a larger β: there the fit is trusted more.",
                       "Both end values are tuned on validation scenes, never on the bench."],
                  syms=["rho", "Pls", "A", "R", "beta", "bb", "bs", "mu", "M"],
                  ex={"rho": V(f"{pre}_4", r"\rho"), "beta": V(f"{pre}_4", r"\beta"),
@@ -1559,7 +1562,7 @@ def build_algs():
         ALGS["lite"] = former_alg(
             "lite", "lite", "DoAFormer-Lite", "DoAFormer-Lite",
             f"{net_params('lite')} weights (d = {V('lite_2', 'd')}, {V('lite_2', 'layers')} encoder layers).",
-            ["σ is trained by a Gaussian likelihood on the angle error, so it tracks real uncertainty.",
+            ["σ is trained by a Gaussian likelihood on the angle error, yet only its largest values go with clearly larger misses.",
              f"Retrained on 20,000 scenes, same size: {nopt('Lite new | Lite deployed')}."],
             ["a small network plus the ML fit: memory-light, close to the likelihood's accuracy.",
              f"Held-out pair mean: network {nmean('Lite new net only', 'held'):.2f}° → MAP {nmean('Lite new', 'held'):.2f}°.",

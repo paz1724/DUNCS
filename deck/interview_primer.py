@@ -48,6 +48,7 @@ def _syms():
     S, OP = ZS.SCALAR, ZS.OP
     sw = D["swin"]
     return {
+        "Gc": (r"G_{\mathrm{ML}}", "number of grid angles inside the cone", "--", S),
         # beamscan
         "pr_y": (r"y_t(\theta)", r"beam output at snapshot $t$: $\tilde{\mathbf a}(\theta)^H\mathbf x_t$", "--", S),
         "pr_res": (r"\mathcal R(\theta)", r"power the one-source fit leaves unexplained, per snapshot", "power", S),
@@ -168,9 +169,8 @@ def fig_ml_phase():
     q = IV.SP / IV.WL
     for i, (t, ph) in enumerate(m["ph"].items()):
         ideal = 360 * q * np.sin(np.deg2rad(t)) * (n - 1)
-        sgn = np.sign(np.polyfit(n, ph, 1)[0]) or 1.0
         ax.plot(n, ph, marker=MK[i], color=PAL[i], lw=1.4, ms=7, label=rf"table, $\theta={t:.1f}^\circ$")
-        ax.plot(n, sgn * ideal, ls="--", marker=MK[i], mfc="white", color=PAL[i], lw=1.0, ms=6,
+        ax.plot(n, ideal, ls="--", marker=MK[i], mfc="white", color=PAL[i], lw=1.0, ms=6,
                 label=rf"ideal ramp, $\theta={t:.1f}^\circ$")
     ax.set_xticks(n); ax.set_xlabel(r"element $n$"); ax.set_ylabel(r"phase of $a_n(\theta)$ vs element 1 [deg]")
     ax.legend(loc="upper left", fontsize=7)
@@ -564,10 +564,10 @@ def fig_dfm_softmax():
     N, T = D["x2"].shape
     e, a = z["scores"][0][0], z["att"][0][0]
     x = np.arange(N + T)
-    fig, (a1, a2) = plt.subplots(2, 1, figsize=(FIG_W, FIG_H), sharex=True)
+    fig, (a1, a2) = plt.subplots(2, 1, figsize=(5.4, 2.3), sharex=True)
     a1.bar(x, e, color=PAL[0], edgecolor=INK, hatch="//"); a1.set_ylabel(r"score $e_{1n'}$")
     a2.bar(x, a, color=PAL[1], edgecolor=INK, hatch="xx"); a2.set_ylabel(r"weight $\mathcal A_{1n'}$")
-    a2.set_xticks(x); a2.set_xticklabels(_tok_labels(N, T), rotation=90, fontsize=7)
+    a2.set_xticks(x); a2.set_xticklabels(_tok_labels(N, T), rotation=90, fontsize=8)
     a2.set_xlabel(r"key token $n'$ (query: token 1)")
     _save(fig, "dfm_softmax")
 
@@ -798,9 +798,9 @@ def _sci(v):
 
 
 def _half_width(az, v):
-    """The width of the highest peak at half its power [deg]."""
+    """The width of the highest peak at half its power [deg]; v is in dB."""
     i = int(np.argmax(v))
-    below = np.flatnonzero(np.asarray(v) <= v[i] / 2)
+    below = np.flatnonzero(np.asarray(v) <= v[i] - 10 * np.log10(2))
     return float(az[below[below > i].min()] - az[below[below < i].max()])
 
 
@@ -838,16 +838,15 @@ def _specs():
         flow_syms=["X", "N", "T", "M", "pr_y", "s", "theta", "that", "thatv"],
         steps=[
             st("A delay is a phase",
-               [r"\textbf{1. Path.} The wave reaches element $n$ after travelling $(n-1)\Delta\sin\theta$ farther.",
+               [r"\textbf{1. Path.} For $\theta>0$ the path to element $n$ is $(n-1)\Delta\sin\theta$ shorter: it hears the wave earlier.",
                 r"\textbf{2. Phase.} A path of one wavelength $\Lambda$ turns the phase once: $2\pi$.",
-                r"\textbf{3. So} element $n$ lags by $(n-1)\phi(\theta)$, with $\displaystyle\phi(\theta)=2\pi\frac{\Delta}{\Lambda}\sin\theta$.",
-                r"\textbf{4. Steering vector.} $a_n(\theta)=e^{-j(n-1)\phi(\theta)}$; stack them: $\mathbf a(\theta)$, $N\times1$.",
+                r"\textbf{3. So} element $n$ leads by $(n-1)\phi(\theta)$, with $\displaystyle\phi(\theta)=2\pi\frac{\Delta}{\Lambda}\sin\theta$.",
+                r"\textbf{4. Steering vector.} $a_n(\theta)=e^{j(n-1)\phi(\theta)}$; stack them: $\mathbf a(\theta)$, $N\times1$.",
                 r"\textbf{5. Snapshot.} $\mathbf x_t=\mathbf a(\theta)\,\alpha_t+\boldsymbol\varepsilon_t$: one waveform, phased per element.",
-                r"\textbf{6. Real array.} Element patterns bend the ramp; the code reads $\mathbf a(\theta)$ from a table.",
-                r"\textbf{7. Sign:} which side counts as positive angle; the plot uses the table's sign."],
+                r"\textbf{6. Real array.} Element patterns bend the ramp; the code reads $\mathbf a(\theta)$ from a table."],
                "the model that ties phases across the array to the angle.",
                "nothing links the data to the angle; no method can start.",
-               "ml_phase", "Phase of the table's steering vector against element 1; dashed: the ideal ramp, same sign.",
+               "ml_phase", "Phase of the table's steering vector against element 1; dashed: the ideal ramp of step 4.",
                ["nel", "Dl", "theta", "Lw", "pic", "phi", "an", "j", "a", "N", "xt", "pr_a1", "epsv"]),
             st("Steer and sum: the beamformer",
                [r"\textbf{1. Steer.} Unit-norm weights $\tilde{\mathbf a}(\theta)=\mathbf a(\theta)/\lVert\mathbf a(\theta)\rVert$.",
@@ -936,12 +935,12 @@ def _specs():
                [r"\textbf{1. Grid:} $%s$ angles in the cone, $%s^\circ$ apart." % (f"{IV.N_GRID:,}".replace(",", "{,}"), f"{IV.GRID:g}"),
                 r"\textbf{2. Pairs:} $%s$ with $\theta_1<\theta_2$; each needs $F$." % f"{IV.N_PAIRS2D:,}".replace(",", "{,}"),
                 r"\textbf{3. Each $F$:} a $2\times2$ solve and products with $\hat{\mathbf R}$.",
-                r"\textbf{4. Three sources} would need about $G^3/6$ triples: the search explodes.",
+                r"\textbf{4. Three sources} would need about $G_{\mathrm{ML}}^3/6$ triples: the search explodes.",
                 r"\textbf{5. Why still useful:} it is the reference the faster methods try to match."],
                "the global optimum, whatever the starting point.",
                "no reference for what a perfect search would give.",
                "ml2d_cost", "Time per two-source scene on the bench (explorer parity run).",
-               ["F", "theta", "R", "G"])],
+               ["F", "theta", "R", "Gc"])],
         example=dict(
             rows=[["Angles tried", "Explained power", "Unexplained"],
                   [f"one: beamscan peak {deg(z2['peak'])}", f"{100 * z2['F1_peak'] / z2['trR']:.2f} %", f"{100 * (1 - z2['F1_peak'] / z2['trR']):.2f} %"],
@@ -985,13 +984,13 @@ def _specs():
                "the second source hides under the first one's lobe.",
                "mlap_proj", f"Source 2's profile before and after projecting source 1 out, {SCN2()}.",
                ["Abar", "Pm", "PAm", "xt", "Id", "a", "fm", "R", "theta", "tstar", "m", "herm", "s"]),
-            st("Each update raises the fit",
+            st("A move to the top never lowers the fit",
                [r"\textbf{1. An update} maximises $F$ over one angle, so $F$ rises or stays.",
                 r"\textbf{2. $F\le\operatorname{tr}\hat{\mathbf R}$:} a rising, bounded sequence converges.",
                 r"\textbf{3. Coordinate ascent} stops where no single angle can improve.",
                 r"\textbf{4. That may be} a local optimum: two angles may need to move together.",
                 r"\textbf{5. Measured:} it reaches the joint optimum on $%.0f\,\%%$ of %d bench pair scenes." % (apchk["same_pct"], apchk["scenes"]),
-                r"\textbf{6. One exception:} our spacing rule may push an angle to a lower peak."],
+                r"\textbf{6. One exception:} a spacing jump to a lower peak lowers $F$."],
                "a guarantee of progress at 1-D cost per step.",
                "no reason to trust the cheap search.",
                "mlap_F", f"Unexplained power after every update, {SCN2()}.",
@@ -1055,7 +1054,7 @@ def _specs():
                   ["Keeps each seed's lobe", "a seed in the right lobe stays there"],
                   ["Cheap: local climbs", f"{IV.N_GRID:,} angles per profile, a few sweeps"]],
             remember=["Seeds pick the lobes; the joint fit places the angles.",
-                      "Climb, do not jump: a good seed is never thrown away.",
+                      "Climb, do not jump: only the 3° rule moves a seed away.",
                       "It ends six of our methods."]),
     )
 
@@ -1195,7 +1194,7 @@ def _specs():
             rows=[["The papers say", "Our bench shows"],
                   ["Sparse rows recovered from few measurements", f"two-source GOSPA {g2(IV.RAW):.2f}° raw"],
                   ["Several snapshots help (M-FOCUSS)", f"{T} snapshots shared by every row"],
-                  ["Needs a good regularisation", f"with ML refine: {pair(IV.BASE):.2f}°; tuned version: section 2.7"]],
+                  ["Needs a good regularisation", f"with ML refine: {pair(IV.BASE):.2f}°; tuned version: section {IV.SEC_NO['mft']}"]],
             remember=["Every grid angle is a candidate column.",
                       "Weighted ridge plus reweighting gives few non-zero rows.",
                       "λ and p decide what survives."],
@@ -1493,7 +1492,7 @@ def _specs():
                 r"\textbf{2. DETR:} match predictions to truths first (Hungarian), then score.",
                 r"\textbf{3. Two sources:} only 2 orders; take the cheaper one.",
                 r"\textbf{4. Loss:} $\displaystyle\mathcal L_{\mathrm{angle}}=\min_\Pi\Big(\frac1M\sum_m(\mu_{\Pi(m)}-\theta^\ast_m)^2\Big)^{1/2}$, errors folded into $\pm90^\circ$.",
-                r"\textbf{5. Plus} $\mathcal L_{\mathrm{NLL}}$ for $\sigma_m$ (section 2.13) and a count loss."],
+                r"\textbf{5. Plus} $\mathcal L_{\mathrm{NLL}}$ for $\sigma_m$ (section %s) and a count loss." % IV.SEC_NO["lite"]],
                "no penalty for listing the sources in another order.",
                "the network would chase an arbitrary label order.",
                "dfm_loss", f"The two orders' RMSPE for the network's angles, {SCN2()}.",
@@ -1508,7 +1507,7 @@ def _specs():
                   ["Truth", degs(gt2)]],
             notes=[("Read:", f"the network alone is {errs(dfm['mu'])} off."),
                    ("Then:", "the MAP readout moves them using the likelihood."),
-                   ("Section 2.13:", "the same design, 11× smaller.")]),
+                   (f"Section {IV.SEC_NO['lite']}:", "the same design, 11× smaller.")]),
         verdict=dict(
             rows=[["The papers say", "Our bench shows"],
                   ["Attention models long-range relations (Vaswani)", f"two-source GOSPA {pair(IV.DFM):.2f}°; rank {I.rank_txt(IV.DFM)} of {len(I.RANK)}"],
@@ -1630,7 +1629,7 @@ def _specs():
                 r"\textbf{3. Swin's Eq. 4:} $\operatorname{softmax}\big(\mathbf Q\mathbf K^T/\sqrt{d_h}+\mathbf b_{\mathrm{rel}}\big)\mathbf V$.",
                 r"\textbf{4. $\mathbf b_{\mathrm{rel}}$:} one learned number per relative offset: nearness matters.",
                 r"\textbf{5. Block:} $\hat{\boldsymbol\Phi}^{(l)}=\operatorname{W\text{-}MSA}(\operatorname{LN}\boldsymbol\Phi^{(l-1)})+\boldsymbol\Phi^{(l-1)}$, then $\operatorname{FFN}$ with a residual.",
-                r"\textbf{6. Same formula} as section 2.12, only restricted to the window."],
+                r"\textbf{6. Same formula} as section %s, only restricted to the window." % IV.SEC_NO["dfm"]],
                "neighbouring angle bins compare their spectra.",
                "each bin would decide alone, from its own values.",
                "swin_watt", f"Trained attention near the first source: square blocks = windows. {UP(SCN2())}.",

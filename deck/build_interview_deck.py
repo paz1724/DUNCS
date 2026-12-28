@@ -389,7 +389,7 @@ def fig_beam():
         ax.text(th[hi] + 2, -3.6, f"−3 dB width {w3:.0f}°", fontsize=9, color="#555555")
         ax.set_xlim(-85, 85); ax.set_ylim(-15, 1)
         ax.set_xlabel("azimuth [deg]"); ax.set_ylabel("beam power [dB]")
-        ax.grid(alpha=0.3); ax.legend(fontsize=8.5, loc="lower center", frameon=False, ncol=3)
+        ax.grid(alpha=0.3); ax.legend(fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, -0.16), frameon=False, ncol=3)
         fig.tight_layout()
         out = FIGD / "beam.png"
         fig.savefig(out, dpi=200); plt.close(fig)
@@ -399,7 +399,8 @@ def fig_beam():
 COST_YTICKS = [3, 4, 5, 6, 8, 10, 12]          # the run-time panel's GOSPA ticks [deg] (log axis)
 LABEL_AT = {ML_BS: (8, 0, "left"), MUSIC_ROW: (0, 11, "center"), LITE: (-9, 0, "right"), DFM: (9, -3, "left"),
             SSN: (-9, -9, "right"), BASE: (0, 11, "center"), DU: (0, -12, "center"), ML_2D: (0, 11, "center"),
-            IAA: (-6, -12, "right")}           # label offsets [pt] in the run-time panel: the 4.1-4.4 deg cluster
+            IAA: (4, -12, "left"),
+            MFT: (0, 26, "center")}   # label offsets [pt] in the run-time panel: the 4.1-4.4 deg cluster
 
 
 def fig_cost():
@@ -418,13 +419,14 @@ def fig_cost():
             C.mk(a1, [tx[m]], [gy[m]], m, ls="none")
             dx, dy, ha = LABEL_AT.get(m, (6, 4, "left"))
             a1.annotate(NAME(m), (tx[m], gy[m]), textcoords="offset points", xytext=(dx, dy), fontsize=8, ha=ha,
-                        va="center")
+                        va="center", arrowprops=dict(arrowstyle="-", lw=0.6, color="#777777") if abs(dy) > 15 else None)
         fl, = a1.plot([tx[m] for m in front], [gy[m] for m in front], color="#999999", lw=1, ls="--", zorder=0,
                       label="Pareto front")
         a1.set_xscale("log"); a1.set_yscale("log")
         a1.yaxis.set_major_locator(matplotlib.ticker.FixedLocator(COST_YTICKS))
         a1.yaxis.set_major_formatter(matplotlib.ticker.FormatStrFormatter("%g"))
         a1.yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+        a1.set_xlim(right=a1.get_xlim()[1] * 5)                # room for the last label
         a1.set_xlabel("time per two-source scene [ms], one at a time"); a1.set_ylabel("two-source GOSPA [deg], mean of 12 cells")
         a1.set_title(f"Accuracy vs run time (all {len(rows)})", fontsize=10.5)
         a1.grid(alpha=0.3, which="both"); a1.legend(handles=[fl], fontsize=8, frameon=False, loc="upper right")
@@ -608,7 +610,7 @@ def a_families():
     for h, d, c, y in fam:
         B._arrow(sl, 2.15, 3.6, 2.85, y + 0.55, c)
         B._box(sl, 2.9, y, 3.7, 1.1, f"{h}\n{d}", c, size=12)
-    reads = [("ML refinement\n(fit M angles)", B.THEMES["Overview"][1], 1.2),
+    reads = [("ML refinement (fit M):\nMUSIC, MFOCUSS, IAA", B.THEMES["Overview"][1], 1.2),
              ("prior search\nnear DU's angles", B.THEMES["DUNCS"][1], 3.0),
              ("MUSIC + refine, or\nMAP search with σ", B.THEMES["SubspaceNet"][1], 4.8)]
     for t, c, y in reads:
@@ -617,7 +619,7 @@ def a_families():
         B._arrow(sl, 10.15, y + 0.55, 10.75, 3.6, c)
     B._box(sl, 10.8, 3.0, 2.1, 1.2, "M angles", B.COL_TEXT, size=14, bold=True)
     A.bullets(sl, 0.5, 6.15, 7.2, 1.2, [
-        "Every classical spectrum ends in the same ML refinement: close pairs share one lobe.",
+        "MUSIC, MFOCUSS and IAA end in the same ML refinement: close pairs share one lobe.",
         f"σ is the network's own uncertainty per angle ({ref('C1')})."], size=13)
     legend_in(sl, ["lam", "p", "M", "sig"], [(7.9, 5.95, 5.1, 1.43)], meaning_cm=5.6)
     A.notes(sl, "Script: three families. Classical needs no training. Unfolded keeps an algorithm and learns a few "
@@ -808,7 +810,7 @@ def a_limits():
         ("Below the CRLB:", f"Lite is under it in {I.below_txt(LITE)} two-source cells. Its prior is biased."),
         ("Trails DoAFormer:", f"in {len(TRAIL_CELLS)} cells."),
         ("One source:", "every refined method is equal. No gain is left there.")], size=15)
-    B._add_card(sl, 6.9, 1.25, 6.0, 5.8, line=C.C_ACC("Final"))
+    B._add_card(sl, 6.9, 1.25, 6.0, 5.8, line=C.C_ACC("Final")).adjustments[0] = 0.03
     A.text(sl, 7.1, 1.35, 5.6, 0.45, "Next steps", size=17, bold=True, color=C.C_ACC("Final"))
     A.bullets(sl, 7.1, 1.9, 5.6, 5.0, [
         "Add a source-count estimator; score detection and angles jointly.",
@@ -1063,10 +1065,26 @@ def e_fails(hard_png, d):
 
 
 # ================================================================ Part 2: twelve algorithms, block by block
+def _own_sections():
+    """build_algo_deck's texts cite 'section N', its own numbering; this deck shows those sections as SEC_NO."""
+    def own(o):
+        if isinstance(o, str):
+            return re.sub(r"\bsection (\d+)(?!\d|\.\d)", lambda m: f"section {SEC_NO[A.SECTIONS[int(m[1]) - 1]]}", o)
+        if isinstance(o, dict):
+            return {k: own(v) for k, v in o.items()}
+        if isinstance(o, (list, tuple)):
+            return type(o)(own(v) for v in o)
+        return o
+    for table in (A.SYM, A.ALGS):
+        for k in list(table):
+            table[k] = own(table[k])
+
+
 def fix_stale():
-    """build_algo_deck's Lite block 4 says coherent pairs trust the network more; the deployed weights say the opposite."""
+    """Own section numbers, and Lite's two deployed end values of β on its block 4."""
+    _own_sections()
     lite = A.ALGS["lite"]["blocks"][3]
-    stale = [k for k, w in enumerate(lite["why"]) if "trusted more" in w]
+    stale = [k for k, w in enumerate(lite["why"]) if "larger β" in w]
     if stale:
         lite["why"][stale[0]] = (f"tuned on validation: β goes from {BETA['beta_pair_inc']:g} (incoherent) to "
                                  f"{BETA['beta_pair_coh']:g} (coherent), synthetic weights.")
@@ -1161,8 +1179,8 @@ def helps():
         ("mlap", 4): "the joint fit at 1-D cost.",
         ("ref", 1): "lobe choice: each method's angles keep their lobes; the fit only polishes them.",
         ("ref", 2): f"merged pairs: raw MUSIC is short of two on {pc(sh(rm))} % of pair scenes; refined, {pc(sh(MUSIC_ROW))} %.",
-        ("ref", 3): "off-peak angles: each climbs to its own lobe's top, never across a dip.",
-        ("ref", 4): f"a fit that rises every sweep. MUSIC two-source: {g2(rm):.2f}° raw, {pair(MUSIC_ROW):.2f}° refined.",
+        ("ref", 3): "off-peak angles: each climbs to its lobe's top; only a spacing jump leaves it.",
+        ("ref", 4): f"accuracy, not only a lobe. MUSIC two-source: {g2(rm):.2f}° raw, {pair(MUSIC_ROW):.2f}° refined.",
         ("ref", 5): "edge angles that locate nothing inside the cone.",
         ("music", 1): f"needs independent sources: raw MUSIC {re_mean(rm):.2f}° on reuse pairs, {mp_mean(rm):.2f}° on "
                       "multipath.",
@@ -1229,8 +1247,8 @@ def d(key, title, sub, steps, say, trap, syms):
 def build_derivations():
     rb = h2h(DU, BASE)
     d("D1", "D1. The narrowband array model", "From a plane wave to the snapshot model and its covariance",
-      [r"\textbf{1. Path.} Element $n$ is $(n-1)\Delta\sin\theta$ farther along the wavefront.",
-       r"\textbf{2. Narrowband: a delay is a phase.} $a_n(\theta)=e^{-j(n-1)\phi(\theta)},\quad"
+      [r"\textbf{1. Path.} For $\theta>0$ element $n$ hears the wave earlier: its path is $(n-1)\Delta\sin\theta$ shorter.",
+       r"\textbf{2. Narrowband: a delay is a phase.} $a_n(\theta)=e^{j(n-1)\phi(\theta)},\quad"
        r"\displaystyle\phi(\theta)=2\pi\frac{\Delta}{\Lambda}\sin\theta$",
        r"\textbf{3. Snapshots.} $\mathbf x_t=\mathbf A(\boldsymbol\theta)\,\boldsymbol\alpha_t+\boldsymbol\varepsilon_t,\quad t=1,\dots,T$",
        r"\textbf{4. Covariance.} $\mathbf R=\mathbb E[\mathbf x_t\mathbf x_t^H]=\mathbf A\mathbf R_\alpha\mathbf A^H+\eta\,\mathbf I$",
@@ -1264,14 +1282,14 @@ def build_derivations():
        r"\textbf{5. Concentrated.} $-\ell_{\mathbf X}(\boldsymbol\theta)=NT\ln\operatorname{tr}[\mathbf P_A^\perp(\boldsymbol\theta)\hat{\mathbf R}]+\mathrm{const}$",
        r"\textbf{6. ML.} $\hat{\boldsymbol\theta}=\arg\min_{\boldsymbol\theta}\operatorname{tr}[\mathbf P_A^\perp\hat{\mathbf R}]"
        r"=\arg\max_{\boldsymbol\theta}\operatorname{tr}[\mathbf P_A\hat{\mathbf R}]$",
-       r"\textbf{7. One source,} $\mathbf A=\mathbf a$: $\displaystyle\operatorname{tr}[\mathbf P_A\hat{\mathbf R}]=\frac{\mathbf a^H\hat{\mathbf R}\mathbf a}{\mathbf a^H\mathbf a}=s(\theta)$: the beamscan."],
+       r"\textbf{7. One source,} $\mathbf A=\mathbf a$: $\displaystyle\operatorname{tr}[\mathbf P_A\hat{\mathbf R}]=\frac{\mathbf a^H\hat{\mathbf R}\mathbf a}{\mathbf a^H\mathbf a}=T^2\,s(\theta)$: the beamscan."],
       ["Step 5 is the term Lite's MAP readout uses.",
        "Nothing here needs a full-rank source covariance: ML survives coherence.",
        "Cost: an M-dimensional search. The beamscan is the M = 1 case."],
       ("Why not run the joint ML everywhere?", f"{ms(ML_2D):.0f} ms per pair scene, {ms(ML_2D) / ms(LITE):.0f}× Lite's. "
                                                f"With no prior a wrong lobe can win; it ranks {I.rank_txt(ML_2D)}."),
       ["xt", "CN", "A", "al", "etan", "Id", "llik", "N", "T", "Apinv", "Pp", "PA", "R", "thv", "thatv", "a", "s", "herm"])
-    d("D4", "D4. Alternating projection", "Why a 1-D search per source raises the joint fit",
+    d("D4", "D4. Alternating projection", "Why a 1-D search per source can raise the joint fit",
       [r"\textbf{1. Split.} $\mathbf A=[\,\mathbf A_{\bar m}\ \ \mathbf a(\theta)\,]$: all angles but $m$ held fixed.",
        r"\textbf{2. Projector update.} $\displaystyle\mathbf P_{[\mathbf A_{\bar m}\,\mathbf a]}=\mathbf P_{A_{\bar m}}"
        r"+\frac{\mathbf P^\perp_{\bar m}\mathbf a\mathbf a^H\mathbf P^\perp_{\bar m}}{\mathbf a^H\mathbf P^\perp_{\bar m}\mathbf a}$",
@@ -1281,7 +1299,7 @@ def build_derivations():
        r"{\mathbf a^H\mathbf P^\perp_{\bar m}\mathbf a}$",
        r"\textbf{5. Sweep.} Maximise $f_m$ over $\theta$ for each $m$ in turn; repeat until no angle moves.",
        r"\textbf{6. Cost.} %s points per source per sweep, against %s pairs on a 2-D grid." % tuple(f"{v:,}".replace(",", "{,}") for v in (N_GRID, N_PAIRS2D))],
-      ["Each step is a 1-D search, yet the joint fit never drops.",
+      ["A 1-D move to the top never lowers the fit; a spacing jump can.",
        "It climbs to a local maximum: the seeds decide which one.",
        "The count-aware refinement adds a missing source at the best projected-out peak."],
       ("Does it find the global ML?", "Not guaranteed: a climb never crosses a dip. Good seeds matter."),
@@ -1334,7 +1352,7 @@ def build_derivations():
        "herm"])
     d("D8", "D8. Deep unfolding: DU-MFOCUSS", "Iterations become layers; a few numbers are learned",
       [r"\textbf{1. Unroll.} One MFOCUSS iteration = one layer; $K=%d$ layers in a row." % I.K_DU,
-       r"\textbf{2. Learned shift.} $\displaystyle\Delta^{\lambda}_k=\Delta_{\max}\tanh\Big(\tfrac{1}{\Delta_{\max}}\sum_{b=0}^{%d}\vartheta^{\lambda}_b\cos\frac{\pi bk}{K-1}\Big)$; the same form for $\Delta^p_k$." % (N_BASIS - 1),
+       r"\textbf{2. Learned shift.} $\displaystyle\Delta^{\lambda}_k=\Delta_{\max}\tanh\Big(\tfrac{1}{\Delta_{\max}}\sum_{b=0}^{%d}\vartheta^{\lambda}_b\cos\frac{\pi b(k-1)}{K-1}\Big)$; the same form for $\Delta^p_k$." % (N_BASIS - 1),
        r"\textbf{3. Apply.} $\operatorname{logit}\lambda_k=\operatorname{logit}\lambda^0_k+\Delta^{\lambda}_k$, $p_k$ likewise: both stay inside $(0,1)$.",
        r"\textbf{4. Zero start.} $\vartheta=0\Rightarrow\Delta=0\Rightarrow$ exactly MFOCUSS: DU starts at its baseline.",
        r"\textbf{5. Size.} %d coefficients $\times$ 2 shifts $\times$ %d regimes $=%d$ numbers." % (N_BASIS, N_REG, I.DU_PARAMS),
@@ -1762,7 +1780,7 @@ def e_rule():
         ("3. Memory:", "weights the target must store."),
         ("4. Run time:", "per scene, the search included."),
         ("5. Risk:", "simple operations: matrix products, softmax, a small grid search.")], size=16)
-    B._add_card(sl, 6.9, 1.25, 6.0, 5.9, line=C.C_ACC("Results"))
+    B._add_card(sl, 6.9, 1.25, 6.0, 5.9, line=C.C_ACC("Results")).adjustments[0] = 0.03
     A.text(sl, 7.1, 1.35, 5.6, 0.45, "The rule", size=17, bold=True, color=C.C_ACC("Results"))
     A.bullets(sl, 7.1, 1.9, 5.6, 5.1, [
         "Take the top tier: rows that lose only to the leader.",

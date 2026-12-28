@@ -1603,12 +1603,18 @@ Status: Done (2026-12-28)
 Date: 2026-12-28
 Request: "yes, remove the false points, rebuild the four decks, commit and push / invoke an agent who he sole purpose is to
 find all the bugs in the deck and solve them / write me back when he finishes solving all the bugs and problems he finds"
-Status: In progress (2026-12-28)
+Status: Done (2026-12-29)
 - `[x]` The one-point drops are gone from every plot of f_m: at the other source's angle f_m is 0/0, which the code clamps to 0.
   Student decks (2 plots), interview decks (4) and the shared block figures (12). The curves and the numbers are unchanged
 - `[x]` The caption sentence about these dips (Task 79) is removed: nothing is left to explain
 - `[x]` deck/tools/bug_hunt_brief.md: the brief for such an agent
-- `[ ]` The agent's list of bugs in the student and interview decks, reviewed and fixed
+- `[x]` 31 bugs found by two agents in the student and interview decks, fixed by the first, and confirmed by a separate verifier:
+  the IAA peak width is 40° to 30° (not 50° to 37°); the array phase had the wrong sign in the interview decks; the beamscan
+  filter often drops the second source ("hardly ever acts" was wrong); an update can lower the joint fit when the 3° rule forces
+  a jump (5 of 400 runs); section numbers of another deck; second peaks outside the plot; curves told apart by colour only
+- `[x]` 10 more points from the verifier and the student reader, fixed by the main session
+- `[x]` deck/tools/run_with_marker_check.py: lists markers drawn outside their axes (0 left)
+- `[x]` The block-by-block deck is rebuilt with the same corrections. The results tables and the networks are unchanged
 
 ## In Progress
 

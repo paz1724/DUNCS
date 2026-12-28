@@ -34,7 +34,7 @@ WORDS = {
     "ml2d.cost": dict(purpose="it finds the best pair on the grid, without a starting guess.", without="we could not say how good a perfect search would be."),
     "mlap.proj": dict(title="Remove the other source, then look again", purpose="it searches one angle at a time and still counts both sources.",
                       without="the second source stays hidden under the first one's hill."),
-    "mlap.rise": dict(purpose="every cheap step makes the fit better, never worse.", without="we would have no reason to trust the cheap search."),
+    "mlap.rise": dict(purpose="a move to the highest point never makes the fit worse.", without="we would have no reason to trust the cheap search."),
     "ref.climb": dict(title="Climb the hill, do not jump", purpose="it keeps the hill that the seed chose, and finds its top.",
                       without="a wrong hill could win and undo a good seed."),
     "music.eig": dict(title="Eigenvectors: the covariance's own directions", purpose="it splits the data into separate directions, each with its own power.",
@@ -439,7 +439,7 @@ def basics(V):
           title="The task: where does the wave come from?", fig="st_task", cap="A plane wave reaches the line of antennas at an angle.",
           purpose="the one question that every method in this deck answers.",
           extra=[("Used in:", "radar, sonar, radio, microphone arrays.")],
-          talk=("follow one ray: the green piece is the extra path to the farther antenna.", "What is the extra path straight ahead?",
+          talk=("follow the ray to antenna 4: the green piece is its extra path, compared with antenna 5.", "What is the extra path straight ahead?",
                 "Zero: all antennas hear the wave at the same moment.")),
         P("complex", [
             S("The wave's signal at one moment is an arrow", r"$\alpha_t:=A_t\,e^{j\chi_t}$",
@@ -726,7 +726,7 @@ def chapters(V):
               f"Here source 2 goes to {V['ap_t2']}. Next, source 1 moves and source 2 is removed.", "st_thm")], base=1),
         P("rise", [
             S("Follow the explained power from update to update", r"$F_u:=F$ after update $u$, $\qquad F_{u+1}\ge F_u$",
-              "Each update picks the best place for one angle. So the fit rises or stays the same.", "st_Fu"),
+              "A move to the highest point never lowers the fit.", "st_Fu"),
             S("There is a ceiling", r"$\zeta_u:=1-F_u/P_{\mathrm{tot}}\ \ge\ 0$",
               "Nothing explains more than all the power. A share that falls but cannot pass zero must settle.", "st_zeta", end=True),
             S("Stop when nothing moves", r"$\Delta\theta_{\max}:=$ largest move in one sweep, $\quad$ stop at $\Delta\theta_{\max}<0.01^\circ$",
@@ -736,7 +736,7 @@ def chapters(V):
             S("How often does it find the best pair?",
               r"$\operatorname{hit}:=$ share of scenes with $\boldsymbol\theta_{\mathrm{stop}}$ at $F_{\max}$ $=%.0f\,\%%$ of %d" % (V["ap_pct"], V["ap_n"]),
               "We ran the full search of {ml2d} on the same scenes and compared.", "st_hit", end=True)], base=2,
-          extra=[("One exception:", "our spacing rule may push an angle to a lower place.")]),
+          extra=[("One exception:", "two angles must stay 3° apart. If that forces a jump to another hill, the fit can drop.")]),
     ]
 
     # ---------------------------------------------------------------- the refine
@@ -750,7 +750,7 @@ def chapters(V):
             S("Take one small step uphill", r"$\theta^{(u+1)}_m:=\theta^{(u)}_m\pm%g^\circ$, to the side where $f_m$ is higher" % V["grid"],
               "Look at the two neighbours on the grid and move to the higher one.", "st_climb"),
             S("Stop at the top of this hill", r"$\theta^{\mathrm{top}}_m:=\theta^{(u)}_m$ as soon as both neighbours are lower",
-              "The seed keeps its own hill. A jump to the highest hill could throw a good seed away.", "st_top"),
+              "The seed keeps its own hill, unless that top is within 3° of another source. A free jump could lose a good seed.", "st_top"),
             S("Repeat for every source until nothing moves", r"$\hat{\boldsymbol\theta}:=(\theta^{\mathrm{top}}_1,\dots,\theta^{\mathrm{top}}_M)$",
               "One move changes the other hills a little. If one of two angles ends on ±70°, we drop it.", "thatv")], base=1,
           lec_title="The ML refine: climb the hill, do not jump",

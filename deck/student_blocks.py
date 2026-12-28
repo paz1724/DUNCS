@@ -257,7 +257,7 @@ PAGES = {
     "dfm.map": [G([1, 2, 3, 4, 5], [("dfm_dec", f"The network's angles with their doubt, and the final angles, {TWO}."),
                                        ("x_prices_dfm", "Moving source 2 only, with β = 1: both prices and their sum.")], {4: "bayes"}, (5,))],
     "lite.sigma": [G([1, 2, 3, 5], [("x_sbell", "A narrow and a wide bell curve (the formula)."),
-                                    ("lite_sigma", "300 training-like scenes: large stated doubts go with large misses.")], {3: "sigma_best"}, (2,))],
+                                    ("lite_sigma", "300 training-like scenes: a loose match. The largest misses are cut off.")], {3: "sigma_best"}, (2,))],
     "lite.map": [G([1, 2, 3, 7], [("lite_read", f"The network's angles with their doubt, and the final angles, {TWO}."),
                                   ("x_prices_lite", "Moving source 2 only, with β = 1: both prices and their sum.")], {1: "bayes"}, (3,),
                    title="MAP: add two prices"),

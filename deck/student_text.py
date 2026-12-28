@@ -11,7 +11,7 @@ LECTURE  the step slides that the lecture shows, and the ones a short lecture ca
 # ================================================================ project wording -> student wording
 # {key}: that algorithm's chapter in this deck, or "the self-study deck" when this deck does not cover it.
 WORDING = [
-    ("; dashed: the ideal ramp, same sign.", "; dashed: the ideal ramp."),
+    ("; dashed: the ideal ramp of step 4.", "; dashed: the ideal ramp."),
     ("Beam pattern at broadside,", "Beam pattern straight ahead (0°),"),
     ("the M strongest rows", "the M strongest separate peaks"),
     ("the two strongest rows give the angles.", "the two strongest separate peaks give the angles."),
@@ -224,7 +224,7 @@ PSEUDO = {
          r"\textbf{for} every $g$: $s(\theta_g)\leftarrow\tilde{\mathbf a}_g^H\hat{\mathbf R}\tilde{\mathbf a}_g/T^2$", "1, 2"),
         (*_GUARD, "3"),
         ("Keep the strongest separate peaks", r"$\hat\theta_m\leftarrow$ the $M$ largest peaks of $s$ inside $\pm70^\circ$, at least $\delta_{\min}$ apart", "4"),
-        ("Meant to ignore very weak peaks; in practice it hardly ever acts", r"drop $\hat\theta_m$ if its peak is far too low", "4"),
+        ("Ignore very weak peaks; with two sources this often drops the second one", r"drop $\hat\theta_m$ if its peak is far too low", "4"),
         ("Report the angles in order", r"\textbf{return} sorted $\hat{\boldsymbol\theta}$", "4")]),
     "ml2d": dict(lines=[
         ("With one source, the beamscan is enough", r"\textbf{if} $M=1$: \textbf{return} the beamscan's answer", "1"),

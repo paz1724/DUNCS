@@ -64,12 +64,6 @@ def tex_deg(v):
     return rf"{v:.1f}^\circ"
 
 
-def tex_sci(v):
-    """v in TeX scientific notation at 1 significant digit: 3\times10^{-4}."""
-    m, e = f"{v:.0e}".split("e")
-    return rf"{m}\times10^{{{int(e)}}}"
-
-
 def unit_max(v):
     """A value inside (0, 1), shown so that it never rounds to 1: 0.798, or 1 - 4e-04 near 1."""
     return f"{v:.3g}" if float(f"{v:.3g}") < 1 else f"1 - {1 - v:.1e}"
@@ -104,6 +98,11 @@ def zoom_y(ax, floor=-25.0, pad=0.6, top=0.6):
             ys.append(yd[(xd >= x0) & (xd <= x1)])
     lo = np.nanpercentile(np.concatenate(ys), 5) - pad
     ax.set_ylim(max(floor, min(-1.0, lo)), top)
+
+
+def peak_xlim(gt, peaks):
+    """x limits round the truths that also keep every found peak on the axis."""
+    return min(gt.min() - 35, np.min(peaks, initial=np.inf) - 8), max(gt.max() + 35, np.max(peaks, initial=-np.inf) + 8)
 
 
 # ---------------------------------------------------------------- scenes
@@ -151,7 +150,7 @@ def refine_fig(x, gt, seeds, M, name, who, drop_edge=True):
     for k, r in sorted(last.items()):
         f = r["f"] / np.max(r["f"])
         ax.plot(E.MG, np.where(f > 1e-9, 10 * np.log10(np.maximum(f, 1e-6)), np.nan), color=PAL[k], lw=1.6,
-                label=rf"$f_{k + 1}(\theta)$, source {k + 1} with the other projected out")
+                marker=MK[k], ms=5, markevery=(50 * k, 100), label=rf"$f_{k + 1}(\theta)$, source {k + 1} with the other projected out")
     for j, s in enumerate(seeds_s):
         ax.plot([s], [0.3], MK[j], ms=9, mfc="white", mec=PAL[j], mew=1.8,
                 label=(rf"seed from {who}" if j == 0 else None))
@@ -239,7 +238,7 @@ def figs_ml2d(P):
     ax.legend(loc="lower right")
     save(fig, "ml2d_1", {"SNR": f"{snr:.1f} dB", r"\theta^\ast": ", ".join(tex_deg(t) for t in gt), "grid": r"0.1^\circ, 1401"})
     lim = ((gt[0] - 12, gt[0] + 12), (gt[0] - 4, gt[1] + 12))
-    mask = np.where(up, np.where(E._ML2D_PAIRS, 1.0, 0.0), np.nan)
+    mask = np.where(up & E._ML2D_PAIRS, 1.0, 0.0)
     fig, ax = plt.subplots(figsize=(FIG_W, FIG_H))
     heat(ax, mask, lim, cmap="Greys_r")
     ax.plot([gt[0]], [gt[1]], "*", ms=14, color=PAL[1], mec=INK, label=r"truth")
@@ -279,8 +278,8 @@ def figs_mlap(P):
     # 1: a projected profile vs plain beamscan
     r = sweeps[0]
     fig, ax = plt.subplots(figsize=(FIG_W, FIG_H))
-    ax.plot(E.MG, nz(adds[0]["f"]), color=PAL[0], lw=1.6, label=r"no angle projected out (beamscan)")
-    ax.plot(E.MG, nz(r["f"]), color=PAL[1], lw=1.6, label=rf"$f_{r['k'] + 1}$: ${r['others'][0]:.1f}^\circ$ projected out")
+    ax.plot(E.MG, nz(adds[0]["f"]), color=PAL[0], lw=1.6, marker=MK[0], ms=5, markevery=(0, 120), label=r"no angle projected out (beamscan)")
+    ax.plot(E.MG, nz(r["f"]), color=PAL[1], lw=1.6, marker=MK[1], ms=5, markevery=(60, 120), label=rf"$f_{r['k'] + 1}$: ${r['others'][0]:.1f}^\circ$ projected out")
     truth_lines(ax, gt); ax.set_xlim(gt.min() - 35, gt.max() + 35); zoom_y(ax)
     ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel(r"$f/\max f$ [dB]"); ax.legend(loc="lower center")
     save(fig, "mlap_1", {r"\bar{\boldsymbol\theta}": tex_deg(r["others"][0])})
@@ -297,7 +296,7 @@ def figs_mlap(P):
     # 3: sequential initialisation
     fig, ax = plt.subplots(figsize=(FIG_W, FIG_H))
     for k, r in enumerate(adds):
-        ax.plot(E.MG, nz(r["f"]), color=PAL[k], lw=1.6, label=rf"add source {k + 1}")
+        ax.plot(E.MG, nz(r["f"]), color=PAL[k], lw=1.6, marker=MK[k], ms=5, markevery=(60 * k, 120), label=rf"add source {k + 1}")
         ax.plot([r["to"]], [0.3], MK[k], ms=10, color=PAL[k])
     truth_lines(ax, gt); ax.set_xlim(gt.min() - 35, gt.max() + 35); zoom_y(ax)
     ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel(r"$f/\max f$ [dB]"); ax.legend(loc="lower center")
@@ -370,7 +369,7 @@ def figs_refine(P):
         ax.bar(np.arange(len(REF_ROWS)) + (v - 1) * bw, [100 * cnt[m][v] / cnt[m].sum() for m in REF_ROWS], bw * 0.92,
                color=PAL[v], hatch=["//", "..", ""][v], edgecolor="white", label=rf"{v} seed" + ("s" if v != 1 else ""))
     ax.set_xticks(range(len(REF_ROWS))); ax.set_xticklabels([lab[m] for m in REF_ROWS])
-    ax.set_ylabel(r"pair scenes [\%]"); ax.set_ylim(0, 100); ax.legend(loc="upper right")
+    ax.set_ylabel(r"pair scenes [\%]"); ax.set_ylim(0, 122); ax.set_yticks(range(0, 101, 20)); ax.legend(loc="upper center", ncol=3)
     ax.set_title(rf"own outputs on the bench's {int(cnt[REF_ROWS[0]].sum()):,} pair scenes, $M=2$")
     save(fig, "ref_1", {lab[m]: rf"{100 * (cnt[m][0] + cnt[m][1]) / cnt[m].sum():.0f}\,\%" for m in REF_ROWS})
     # 2-4: the pair scene, seeded by MUSIC's own output (as the MUSIC + ML refine row is)
@@ -455,8 +454,8 @@ def figs_music(P):
     save(fig, "music_1", {"SNR": f"{snr:.1f} dB", r"\nu_i/\nu_1": ", ".join(f"{v:.2g}" for v in lam / lam[0])})
     s = bf_spectrum(x, H.Af)
     fig, ax = plt.subplots(figsize=(FIG_W, FIG_H)); cone(ax)
-    ax.plot(H.az, X - X.max(), color=PAL[0], lw=1.6, label=r"MUSIC $S_{\mathrm{MU}}(\theta)$")
-    ax.plot(H.az, 10 * np.log10(s / s.max()), color=PAL[1], lw=1.4, ls="--", label=r"beamscan $s(\theta)$")
+    ax.plot(H.az, X - X.max(), color=PAL[0], lw=1.6, marker=MK[0], ms=5, markevery=(0, 120), label=r"MUSIC $S_{\mathrm{MU}}(\theta)$")
+    ax.plot(H.az, 10 * np.log10(s / s.max()), color=PAL[1], lw=1.4, ls="--", marker=MK[1], ms=5, markevery=(60, 120), label=r"beamscan $s(\theta)$")
     truth_lines(ax, gt); ax.set_xlim(-85, 85); ax.set_ylim(-30, 2)
     ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel(r"[dB, max $=0$]"); ax.legend(loc="lower left")
     save(fig, "music_2", {})
@@ -465,8 +464,9 @@ def figs_music(P):
     fig, ax = plt.subplots(figsize=(FIG_W, FIG_H)); cone(ax)
     ax.plot(H.az, X, color=PAL[0], lw=1.6, label=r"$S_{\mathrm{MU}}(\theta)$")
     ax.plot(doa, pk, "o", ms=9, color=PAL[1], label=rf"findpeaks, $M=2$, $\delta_{{\min}}=3^\circ$: {len(doa)} peak" + ("s" if len(doa) != 1 else ""))
-    truth_lines(ax, gt); ax.set_xlim(gt.min() - 35, gt.max() + 35)
-    ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel(r"$S_{\mathrm{MU}}(\theta)$ [dB]"); ax.legend(loc="lower center")
+    xl = peak_xlim(gt, doa)
+    truth_lines(ax, gt); ax.set_xlim(*xl)
+    ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel(r"$S_{\mathrm{MU}}(\theta)$ [dB]"); ax.legend(loc="upper right")
     save(fig, "music_3", {"peaks": ", ".join(tex_deg(t) for t in doa)})
     Xp = 10 ** (X / 10)
     th = 10 * np.log10(np.min(Xp) + H.power_ratio_min_max_th * (np.max(Xp) - np.min(Xp)))
@@ -474,7 +474,7 @@ def figs_music(P):
     ax.plot(H.az, X, color=PAL[0], lw=1.6, label=r"$S_{\mathrm{MU}}(\theta)$")
     ax.axhline(th, color=PAL[2], ls="-.", lw=1.4, label=r"weak-peak threshold (30\,\% of the range)")
     ax.plot(raw, X[np.searchsorted(H.az, raw)], "o", ms=9, color=PAL[1], label=r"MUSIC output (Hof raw)")
-    truth_lines(ax, gt); ax.set_xlim(gt.min() - 35, gt.max() + 35)
+    truth_lines(ax, gt); ax.set_xlim(*xl)
     ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel(r"$S_{\mathrm{MU}}(\theta)$ [dB]"); ax.legend(loc="lower center")
     save(fig, "music_4", {"threshold": f"{th:.1f} dB", "raw": ", ".join(tex_deg(t) for t in raw)})
     refine_fig(x, gt, raw, 2, "music_5", r"MUSIC")
@@ -503,14 +503,14 @@ def mf_layers_fig(hof, x, gt, lam, p, name, ref=None, ref_label=r"MFOCUSS, last 
         sp, _ = mf_after(hof, x, lam, p, k)
         if k == K:
             assert np.allclose(sp, final), "layer-K spectrum differs from mfocuss()"
-        ax.plot(hof.az, np.maximum(sp - sp.max(), -60), color=PAL[j], lw=1.5, marker=MK[j], markevery=120, ms=6,
+        ax.plot(hof.az, np.maximum(sp - sp.max(), -120), color=PAL[j], lw=1.5, marker=MK[j], markevery=120, ms=6,
                 label=rf"after layer {k}" + (" (stop)" if k == K else ""))
     if ref is not None:
-        ax.plot(hof.az, np.maximum(ref - ref.max(), -60), color=INK, lw=1.0, ls=":", label=ref_label)
+        ax.plot(hof.az, np.maximum(ref - ref.max(), -120), color=INK, lw=1.0, ls=":", label=ref_label)
     truth_lines(ax, gt); ax.set_xlim(gt.min() - 35, gt.max() + 35); ax.set_ylim(-62, 3)
     ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel(r"$\frac1T\sum_t|B_{gt}|^2$ [dB, max $=0$]"); ax.legend(loc="lower left")
-    save(fig, name, {"layers run": str(K), r"\lambda_k": f"{lam[0]:.2g}" + (" (const.)" if np.allclose(lam, lam[0]) else f" .. {lam[K - 1]:.2g}"),
-                     r"p_k": f"{p[0]:.2g}" + (" (const.)" if np.allclose(p, p[0]) else f" .. {p[K - 1]:.2g}")})
+    save(fig, name, {"layers run": str(K), r"\lambda_k": f"{lam[0]:.2g} (const.)" if np.allclose(lam[:K], lam[0]) else f"{lam[:K].min():.2g} .. {unit_max(lam[:K].max())}",
+                     r"p_k": f"{p[0]:.2g} (const.)" if np.allclose(p[:K], p[0]) else f"{p[:K].min():.2g} .. {unit_max(p[:K].max())}"})
     return raw, final
 
 
@@ -692,8 +692,8 @@ def figs_iaa(P):
     H = E.HOF["iaa"]
     s = bf_spectrum(x, H.Af); G = H.Af.shape[1]
     fig, ax = plt.subplots(figsize=(FIG_W, FIG_H)); cone(ax)
-    ax.plot(H.az, np.full(G, 1.0 / G), color=PAL[0], lw=1.6, label=rf"$\eta^{{(0)}}_g=1/G$, $G={G}$")
-    ax.plot(H.az, s / s.sum(), color=PAL[1], lw=1.3, ls="--", label=r"beamscan (scaled), max not at $\pm85^\circ$")
+    ax.plot(H.az, np.full(G, 1.0 / G), color=PAL[0], lw=1.6, marker=MK[0], ms=5, markevery=(0, 120), label=rf"$\eta^{{(0)}}_g=1/G$, $G={G}$")
+    ax.plot(H.az, s / s.sum(), color=PAL[1], lw=1.3, ls="--", marker=MK[1], ms=5, markevery=(60, 120), label=r"beamscan (scaled), max not at $\pm85^\circ$")
     truth_lines(ax, gt); ax.set_xlim(-85, 85)
     ax.set_xlabel(r"$\theta_g$ [deg]"); ax.set_ylabel(r"power"); ax.legend(loc="upper left")
     save(fig, "iaa_1", {"G": str(G), "SNR": f"{snr:.1f} dB"})
@@ -715,8 +715,8 @@ def figs_iaa(P):
     ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel(r"$\eta_g$ [dB, max $=0$]"); ax.legend(loc="lower left")
     save(fig, "iaa_2", {"passes": str(curves[old][1])})
     fig, ax = plt.subplots(figsize=(FIG_W, FIG_H)); cone(ax)
-    ax.plot(H.az, X, color=PAL[0], lw=1.6, label=r"IAA $S_{\mathrm{IAA}}(\theta)$ (aligned)")
-    ax.plot(H.az, 10 * np.log10(s), color=PAL[1], lw=1.3, ls="--", label=r"beamscan $10\log_{10}s$")
+    ax.plot(H.az, X, color=PAL[0], lw=1.6, marker=MK[0], ms=5, markevery=(0, 120), label=r"IAA $S_{\mathrm{IAA}}(\theta)$ (aligned)")
+    ax.plot(H.az, 10 * np.log10(s), color=PAL[1], lw=1.3, ls="--", marker=MK[1], ms=5, markevery=(60, 120), label=r"beamscan $10\log_{10}s$")
     truth_lines(ax, gt); ax.set_xlim(-85, 85)
     ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel(r"[dB]"); ax.legend(loc="lower left")
     save(fig, "iaa_3", {})
@@ -729,7 +729,7 @@ def figs_iaa(P):
     ax.plot(doa, pk, "o", ms=10, mfc="white", mec=PAL[1], mew=1.8, label=r"findpeaks, no min distance")
     ax.axhline(th, color=PAL[2], ls="-.", lw=1.4, label=r"weak-peak threshold")
     ax.plot(raw, X[np.searchsorted(H.az, raw)], "s", ms=8, color=PAL[3], label=r"after one-per-cluster: IAA output")
-    truth_lines(ax, gt); ax.set_xlim(gt.min() - 35, gt.max() + 35)
+    truth_lines(ax, gt); ax.set_xlim(*peak_xlim(gt, doa))
     ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel(r"[dB]"); ax.legend(loc="lower left")
     save(fig, "iaa_4", {"peaks": ", ".join(tex_deg(t) for t in doa), "raw": ", ".join(tex_deg(t) for t in raw)})
     refine_fig(x, gt, raw, 2, "iaa_5", r"IAA")
@@ -756,7 +756,7 @@ def figs_du(S, P):
     for v, sty, col, sym in lines:
         up = sym == hi
         axs[1].text(END_LABEL_X * K, v[-1] * (END_LABEL_PAD if up else 1 / END_LABEL_PAD),
-                    rf"${sym} = {tex_sci(v[-1])}$", color=INK, ha="right", va="bottom" if up else "top")
+                    rf"${sym} = {v[-1]:.2g}$", color=INK, ha="right", va="bottom" if up else "top")
     allv = np.concatenate([lam0, p0])
     dec = lambda v: np.round(np.log10(v), 9)       # 3e-4 / 3 must land on 1e-4, not just under it
     axs[1].set_ylim(10.0 ** np.floor(dec(allv.min() / LOG_HEADROOM)), 10.0 ** np.ceil(dec(allv.max() * LOG_HEADROOM)))
@@ -928,17 +928,17 @@ def figs_subspacenet(P):
     save(fig, "ssn_3", {"r": f"{r:.3f}", r"\nu_3/\nu_2\ (\bar R)": f"{ev_b[2] / ev_b[1]:.3f}",
                         r"\nu_3/\nu_2\ (R_z)": f"{ev_z[2] / ev_z[1]:.3f}"})
     fig, ax = plt.subplots(figsize=(FIG_W, FIG_H))
-    ax.plot(grid, 20 * np.log10(spec_z / spec_z.max()), color=PAL[0], lw=1.6, label=r"MUSIC on $\mathbf R_z$ (learned)")
-    ax.plot(grid, 20 * np.log10(spec_r / spec_r.max()), color=PAL[1], lw=1.4, ls="--", label=r"same readout on $\bar{\mathbf R}$")
-    truth_lines(ax, gt); ax.set_xlim(gt.min() - 35, gt.max() + 35); ax.set_ylim(-30, 2)
+    ax.plot(grid, 20 * np.log10(spec_z / spec_z.max()), color=PAL[0], lw=1.6, marker=MK[0], ms=5, markevery=(0, 120), label=r"MUSIC on $\mathbf R_z$ (learned)")
+    ax.plot(grid, 20 * np.log10(spec_r / spec_r.max()), color=PAL[1], lw=1.4, ls="--", marker=MK[1], ms=5, markevery=(60, 120), label=r"same readout on $\bar{\mathbf R}$")
+    truth_lines(ax, gt); ax.set_xlim(*peak_xlim(gt, est)); ax.set_ylim(-30, 2)
     ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel(r"[dB, max $=0$]"); ax.legend(loc="lower center")
     save(fig, "ssn_4", {"grid": r"0.0625^\circ"})
     fig, ax = plt.subplots(figsize=(FIG_W, FIG_H))
     sd = 20 * np.log10(spec_z / spec_z.max())
-    ax.plot(grid, sd, color=PAL[0], lw=1.6, label=r"$s(\theta)$ on $\mathbf R_z$")
+    ax.plot(grid, sd, color=PAL[0], lw=1.6, label=r"$S_{\mathrm{SN}}(\theta)$")
     for k, t in enumerate(np.sort(est)):
         ax.plot([t], [sd[np.argmin(np.abs(grid - t))]], MK[k], ms=10, color=PAL[1], label=r"two largest peaks $\ge8^\circ$ apart" if k == 0 else None)
-    truth_lines(ax, gt); ax.set_xlim(gt.min() - 35, gt.max() + 35); ax.set_ylim(-30, 2)
+    truth_lines(ax, gt); ax.set_xlim(*peak_xlim(gt, est)); ax.set_ylim(-30, 2)
     ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel(r"[dB]"); ax.legend(loc="lower center")
     save(fig, "ssn_5", {"raw": ", ".join(tex_deg(t) for t in np.sort(est))})
     return est
