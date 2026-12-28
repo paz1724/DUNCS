@@ -419,7 +419,8 @@ def fig_cost():
             C.mk(a1, [tx[m]], [gy[m]], m, ls="none")
             dx, dy, ha = LABEL_AT.get(m, (6, 4, "left"))
             a1.annotate(NAME(m), (tx[m], gy[m]), textcoords="offset points", xytext=(dx, dy), fontsize=8, ha=ha,
-                        va="center", arrowprops=dict(arrowstyle="-", lw=0.6, color="#777777") if abs(dy) > 15 else None)
+                        va="center", bbox=dict(fc="white", ec="none", pad=0.6), zorder=2 if abs(dy) > 15 else 3,
+                        arrowprops=dict(arrowstyle="-", lw=0.6, color="#777777") if abs(dy) > 15 else None)
         fl, = a1.plot([tx[m] for m in front], [gy[m] for m in front], color="#999999", lw=1, ls="--", zorder=0,
                       label="Pareto front")
         a1.set_xscale("log"); a1.set_yscale("log")
