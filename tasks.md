@@ -1567,11 +1567,20 @@ there is and equation step that is not straight foreward then put a button with 
 drawings of examples"; "the legend shgoud be in one place in a slide and contain only the necessary parameters for this
 slide"; "the name of each algoruthm should be big in the colored title"; then "yes, rebuild both decks this way, update the
 presentations, commit and push"
-Status: In progress
-- `[ ]` Title band with the algorithm's name; block diagram with loops and a picture per block; strip on every step slide
-- `[ ]` One legend per slide, only that slide's symbols; basic notation on one linked slide
-- `[ ]` Merged step slides with two pictures; derivation appendix with buttons there and back
-- `[ ]` Checks: links, legends, derivations on real data; student reader and verifier
+Status: Done (2026-12-28)
+- `[x]` Title band with the algorithm's name in large letters and the step below it. Every chapter opens with a block diagram:
+  its loops, a picture and one line per block. Step slides repeat it as a strip with the current block highlighted
+- `[x]` One legend per slide, with only that slide's symbols; 37 basic symbols on one slide, one click away
+- `[x]` Merged step slides (up to five steps) with two pictures each. Derivation appendix: a button there, a button back
+- `[x]` Who is m (self-study slide 32): the number of the source that we move now. Source 1 is found first; then they take turns
+- `[x]` DOA_AI_Students.pptx 157 slides (38 derivations); DOA_AI_Students_Lecture.pptx 81 slides (24 derivations), about 79
+  minutes, 57 without the slides that can be skipped. The interview decks are unchanged
+- `[x]` New files: student_blocks.py (diagrams, page plan), student_appendix.py (derivations, tested on the two scenes),
+  student_figs.py (new drawings and plots)
+- `[x]` Automatic checks: leak check 0 hits, every symbol explained, 1,052 links right, nothing leaves its slide
+- `[x]` Student readers (Sonnet), 2 rounds: some steps confusing, none blocking; then PASS. Fixed: DU's second search had no
+  slide, the fold and w(rho) had no formula, the plots for lambda did not match their steps
+- `[x]` Verifier (Sonnet), 2 rounds: two wrong (arrows cut off, a scale in A1.3), one misleading (DU keeps edge angles); then PASS
 
 ## In Progress
 

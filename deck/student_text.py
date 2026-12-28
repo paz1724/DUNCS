@@ -4,7 +4,7 @@ adds what a student needs on top of it. The equation steps are in student_steps.
 The user (2026-12-26): "make a new standalone deck and presentation for the students".
 
 WORDING  project wording -> student wording, applied to the primer's text (each rule must be used)
-PSEUDO   beginner pseudocode, one list per algorithm: (title, LaTeX line, box of the flow slide)
+PSEUDO   beginner pseudocode, one list per algorithm: (title, LaTeX line, block of student_blocks.BLOCKS)
 LECTURE  the step slides that the lecture shows, and the ones a short lecture can skip
 """
 
@@ -138,7 +138,7 @@ IDEA = {                                  # the idea slides in plain words: they
     "ref": {"Source:": "our own last step, built on Ziskind and Wax's alternating projection.",
             "Problem:": "many methods put their peaks slightly off, or merge two sources into one.",
             "Idea:": "start from their angles. Each angle climbs only to the top of its own hill.",
-            "Choice:": "angles that end on the edge of the search range are dropped."},
+            "Choice:": "angles that end on the edge of the search range are dropped. Only DU keeps them, for its second search."},
     "music": {"Problem:": "separate sources that are closer than a beam is wide, without trying pairs.",
               "Idea:": "the covariance has signal and noise directions. A source's fingerprint has nothing in the noise ones.",
               "We kept:": "the split, the spectrum and its peaks.",
@@ -168,42 +168,6 @@ IDEA = {                                  # the idea slides in plain words: they
     "swin": {"Problem:": "in a transformer, the work grows with the square of the number of tokens.",
              "Idea:": "each token reads only a window of near tokens. Windows shift and tokens merge, so the view widens.",
              "Ours:": "the windows run along the angle axis, over three classical spectra."},
-}
-FLOW = {                                  # box -> what it does, in the same order as the interview deck's boxes
-    "ml2d": [("Fit every pair", "two fingerprints, least squares, all pairs of grid angles"),
-             ("Keep valid pairs", "both angles in the search range, and not too close"),
-             ("Local peaks", "only pairs that beat all their neighbours"), ("Best pair", "the largest fit wins")],
-    "mlap": [("Add sources", "one after the other; the earlier ones are removed first"),
-             ("Sweep", "one round: fit each angle again, the others fixed"), ("Stop", "when no angle moves")],
-    "ref": [("Seeds", "another method's angles"), ("Add missing", "search for a missing source, with the seeds removed"),
-            ("Climb", "each angle to the top of its own hill"), ("Sweep", "round after round, until no angle moves"),
-            ("Edge drop", "no answer on the edge of the search range")],
-    "music": [("Covariance", "which antennas move together, from all snapshots"), ("Eigenvectors", "split into signal and noise directions"),
-              ("Spectrum", "large where a fingerprint misses the noise directions"), ("Peaks", "the M largest, not too close"),
-              ("ML refine", "improve the angles, add a missing source")],
-    "mfocuss": [("Dictionary", "the fingerprint of every grid angle, as one column each"), ("Start weights", "from the beamscan"),
-                ("Weighted solve", "a small least squares, with a price per row"), ("Reweight", "big rows grow, small rows die"),
-                ("Peaks", "the M strongest separate peaks")],
-    "mft": [("Scene features", "how the eigenvalues share the power; how peaked the beamscan is"), ("Small network", "turns them into λ and p"),
-            ("MFOCUSS layers", "as in {mfocuss}, with these values"), ("Peaks", "the M strongest separate peaks")],
-    "iaa": [("Equal start", "every angle gets the same power"), ("Model covariance", "what the current powers predict"),
-            ("Per-angle fit", "weighted least squares for each angle"), ("New powers", "the average power of the fitted signals"),
-            ("Peaks", "repeat, then one angle per group of near peaks")],
-    "du": [("Start values", "λ and p from MFOCUSS tuned, for this scene"), ("Learned shifts", "move λ and p in every layer"),
-           ("Layers", "one MFOCUSS round per layer"), ("Peaks", "the M strongest separate peaks"),
-           ("Refine", "ML refine, then a second search near the network's angles")],
-    "ssn": [("Lags", "the snapshots against time-shifted copies"), ("Network (CNN)", "a small image-style network: squeeze, then expand"),
-            ("Repair", "a matrix that is always a valid covariance"), ("MUSIC", "reads the repaired covariance"),
-            ("Refine", "ML refine from two starts; one of our two trained versions stops before it")],
-    "dfm": [("Tokens", "covariance rows and snapshots"), ("Encoder", "the tokens exchange information"),
-            ("Decoder", "one learned question per source"), ("Outputs", "an angle and its doubt per source; also a guess of M"),
-            ("MAP readout", "the data's likelihood places the angles")],
-    "lite": [("Small DoAFormer", "tokens, encoder, decoder, with far fewer weights"), ("Angle and σ", "where, and how sure"),
-             ("MAP readout", "the data's likelihood plus the network's belief")],
-    "swin": [("Spectra", "three spectra and sin θ on one grid"), ("Tokens", "each bin of the grid becomes one"),
-             ("Window attention", "each token reads its own window"), ("Shifted windows", "windows moved by half"),
-             ("Merge", "pairs of tokens become one"), ("Outputs", "per token: a source here? where? how sure?"),
-             ("Readout", "pick M tokens; the likelihood places them")],
 }
 DROP_PAPER = ("Also:",)                   # paper rows a student cannot look up (an unpublished talk) ...
 DROP_VERDICT = ("Talk:",)                 # ... and the verdict row that answers it
@@ -238,7 +202,7 @@ ONE_LINE = {"ml": "steer a beam, take the strongest angle", "ml2d": "try every p
             "du": "MFOCUSS's iterations as learned layers", "ssn": "a network repairs the covariance for MUSIC",
             "dfm": "a transformer outputs the angles", "lite": "a small transformer plus physics",
             "swin": "attention in shifted windows along the angle axis"}
-RELATES = {"ml2d": "the beamscan, with two sources fitted at once", "ref": "the last step after MUSIC and MFOCUSS",
+RELATES = {"ml2d": "the beamscan, with two sources fitted at once",
            "mft": "MFOCUSS; a small network picks its two settings", "iaa": "a beamscan that repeats, using its own last map",
            "du": "MFOCUSS; training picks the settings of each layer", "ssn": "MUSIC, after a network has cleaned its input",
            "lite": "the same idea as DoAFormer, with far fewer weights"}      # the lecture's one-line table
@@ -250,9 +214,9 @@ LECTURE = {"ml": ("ml.steer", "ml.why", "ml.width"), "music": ("music.eig", "mus
            "swin": ("swin.cost", "swin.input", "swin.watt", "swin.shift", "swin.merge", "swin.heads", "swin.read")}
 SKIP = ("db", "ml.why", "dfm.enc", "dfm.train", *LECTURE["swin"])        # nothing after the DoA-Swin chapter needs it
 
-# ================================================================ pseudocode for beginners: (title, line, flow box)
+# ================================================================ pseudocode for beginners: (title, line, block)
 _REFINE = r"$\hat{\boldsymbol\theta}\leftarrow$ the ML refine, started at those angles%s"
-_GUARD = ("A peak at the grid's end: the source is likely outside, so give no answer",
+_GUARD = ("First a quick beamscan: a peak at the grid's end means no answer",
           r"\textbf{if} the largest $s(\theta_g)$ is at $g=1$ or $g=G$: \textbf{return} no angle")
 PSEUDO = {
     "ml": dict(lines=[
@@ -260,8 +224,8 @@ PSEUDO = {
          r"\textbf{for} every $g$: $s(\theta_g)\leftarrow\tilde{\mathbf a}_g^H\hat{\mathbf R}\tilde{\mathbf a}_g/T^2$", "1, 2"),
         (*_GUARD, "3"),
         ("Keep the strongest separate peaks", r"$\hat\theta_m\leftarrow$ the $M$ largest peaks of $s$ inside $\pm70^\circ$, at least $\delta_{\min}$ apart", "4"),
-        ("Meant to ignore very weak peaks; in practice it hardly ever acts", r"drop $\hat\theta_m$ if its peak is far too low", "5"),
-        ("Report the angles in order", r"\textbf{return} sorted $\hat{\boldsymbol\theta}$", "5")]),
+        ("Meant to ignore very weak peaks; in practice it hardly ever acts", r"drop $\hat\theta_m$ if its peak is far too low", "4"),
+        ("Report the angles in order", r"\textbf{return} sorted $\hat{\boldsymbol\theta}$", "4")]),
     "ml2d": dict(lines=[
         ("With one source, the beamscan is enough", r"\textbf{if} $M=1$: \textbf{return} the beamscan's answer", "1"),
         ("Measure how much power every pair explains", r"$F(\theta_1,\theta_2)\leftarrow\operatorname{tr}[\mathbf P_A\hat{\mathbf R}]$ for every grid pair", "1"),
@@ -272,12 +236,12 @@ PSEUDO = {
     "mlap": dict(lines=[
         ("With one source, the beamscan is enough", r"\textbf{if} $M=1$: \textbf{return} the beamscan's answer", "1"),
         ("Add the sources one at a time, each where it helps most",
-         r"\textbf{while} fewer than $M$ angles: append the highest point of $f_m(\theta)$", "1"),
+         r"\textbf{while} fewer than $M$ angles: append the highest point of $f_m(\theta)$", "1, 2"),
         ("Re-fit each angle while the others stay fixed",
-         r"\textbf{for} up to 12 sweeps, \textbf{for} $m=1..M$: $\theta_m\leftarrow$ the highest point of $f_m(\theta)$", "2"),
-        ("Never put one source on top of another", r"\quad take a point at least $\delta_{\min}$ from the other angles", "2"),
-        ("Stop when nothing moves", r"\quad \textbf{if} no angle moved by $0.01^\circ$: \textbf{stop}", "3"),
-        ("Report the angles in order", r"\textbf{return} sorted $\hat{\boldsymbol\theta}$", "3")]),
+         r"\textbf{for} up to 12 sweeps, \textbf{for} $m=1..M$: $\theta_m\leftarrow$ the highest point of $f_m(\theta)$", "3, 4"),
+        ("Never put one source on top of another", r"\quad take a point at least $\delta_{\min}$ from the other angles", "4"),
+        ("Stop when nothing moves", r"\quad \textbf{if} no angle moved by $0.01^\circ$: \textbf{stop}", "5"),
+        ("Report the angles in order", r"\textbf{return} sorted $\hat{\boldsymbol\theta}$", "5")]),
     "ref": dict(lines=[
         ("Start where another method found sources", r"$\boldsymbol\theta\leftarrow$ the seed angles, at most $M$", "1"),
         ("Add a source the other method missed", r"\textbf{while} fewer than $M$ angles: append the highest point of $f_m(\theta)$", "2"),
@@ -348,7 +312,7 @@ PSEUDO = {
         ("Let all tokens exchange information", r"$\mathbf H\leftarrow$ encoder$(\mathbf Z)$", "2"),
         ("One learned query per source collects its evidence", r"$\mathbf d_m\leftarrow$ decoder$(\mathbf q_m,\mathbf H)$", "3"),
         ("Two small output layers: the angle, and how sure it is", r"$\mu_m,\sigma_m\leftarrow$ output layers$(\mathbf d_m)$", "4"),
-        ("Decide how much the physics counts", r"$\beta\leftarrow$ a tuned value; for a pair, two values mixed by the likeness of the signals ({lite}, step 2)", "5"),
+        ("Decide how much the physics counts", r"$\beta\leftarrow$ a tuned value; for a pair, two values mixed by the likeness of the signals ({lite})", "5"),
         ("Fit the data, but stay near the network's guess",
          r"$\hat{\boldsymbol\theta}\leftarrow\arg\min\ \beta\,NT\ln\operatorname{tr}[\mathbf P_A^\perp\hat{\mathbf R}]+\sum_m\frac{(\theta_m-\mu_m)^2}{2\sigma_m^2}$", "5")]),
     "lite": dict(lines=[
