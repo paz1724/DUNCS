@@ -1637,13 +1637,13 @@ Request: "go over the DOA_AI_Interview_Sanitized deck and see that you have issu
 presentation issues of DF_Estimators_Interview_Sanitized / generalize the prompt there so the same concepts of how i want a presentation
 will have, also will be here / make the new presentation: DOA_AI_Presentation and no need updating all the others"; "go with
 recoimmendations i approve them ahead"
-Status: In progress: only the run times on a free computer are left (design: deck/presentation/DESIGN.md)
+Status: Done (2026-12-29; design: deck/presentation/DESIGN.md)
 - `[x]` Design, and the issues found in the Sanitized deck
 - `[x]` New measurements: weak-peak rule on and off, plain ML refine from the networks' angles, own and fit run times
 - `[x]` The order of a whole presentation is now a rule in the design-presentation skill
 - `[x]` deck/build_presentation_deck.py builds the deck without findings: 216 slides, 811 links
 - `[x]` Independent verifier: numbers, equations, wording, links (three rounds, every finding fixed)
-- `[ ]` Run times measured again on a free computer; until then the slides say that it was busy
+- `[x]` Run times measured again on a free computer, and confirmed by a verifier's own timing
 
 ## In Progress
 

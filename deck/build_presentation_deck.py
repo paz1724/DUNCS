@@ -111,8 +111,9 @@ found = lambda s, row: np.concatenate([hits(s, c, row).sum(1) for c in COLS])   
 def numbers():
     n = SimpleNamespace()
     n.own_ms, n.fit_ms = TIMES["own_ms"], TIMES["fit_ms"]
-    n.ap_gain = 50 * round(n.own_ms["ml2d"] / n.own_ms["mlap"] / 50)          # a ratio: it hardly depends on the load
+    n.ap_gain = 10 * round(n.own_ms["ml2d"] / n.own_ms["mlap"] / 10)
     n.all_ms = {k: n.own_ms[k] + n.fit_ms.get(FIT_OF.get(k), 0) for k in END_ROW}
+    n.all_ms["ssn"] += n.own_ms["music"]                 # its fit starts from MUSIC's angles too
     for name, group in (("own2", "pair"), ("one", "one"), ("re", "re"), ("mp", "mp")):
         setattr(n, name, {k: mean(r, GOSPA, group) for k, r in OWN_ROW.items()})
     n.md, n.rms = ({k: mean(r, q, "pair") for k, r in OWN_ROW.items()} for q in (MD, RMS))
@@ -942,7 +943,7 @@ def block2(S, steps):
     heat(sl, 0.35, 1.25, 12.6, rows, [2.1, 1.45, 1.15, 2.2, 1.5, 2.0, 2.2], [(1, True, 2), (2, True, 1)], size=13.5, row_h=0.5)
     A.bullets(sl, 0.35, 4.1, 12.5, 3.2, [
         ("Time:", "the whole of MFOCUSS on one processor core, with these settings, before the final fit." + BUSY),
-        ("Where the time goes:", "into MFOCUSS's layers. Picking λ and p costs almost nothing."),
+        ("Where the time goes:", "into MFOCUSS's layers. Picking λ and p costs almost nothing. With the network's values, more layers run and more angles stay in each."),
         ("Our choice for MFOCUSS:", "the fixed pair when a final fit follows, the small network when none does."),
         ("Our system:", "uses DoAFormer-Lite, so it skips this block.")], size=16)
 

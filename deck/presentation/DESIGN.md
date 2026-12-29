@@ -59,10 +59,13 @@ No algorithm code changes.
 - The red frame sits on the slide's result, which is not always the last step: `FRAME` in the builder.
 - The missed share is counted from the stored angles. The bench table holds whole percents only.
 - DoAFormer-Lite trusts the data more when the two signals are alike, DU-MFOCUSS less. So the deck states no common rule.
-- The run times: one thread at high priority, the best of 15 runs per scene (5 for the two slow methods). Measured 2026-12-29 on a busy
-  computer: with the final fit, the methods take 1.5 to 5 times longer than on 2026-12-22. So the slides say that the computer was busy.
-  The script stores the load. Below 35 % the remark goes away by itself.
-  On a free computer: `python deck/presentation_times.py`, then build again.
+- The run times: one thread at high priority, the best of 15 runs per scene (5 for the two slow methods). Measured 2026-12-29 at 08:35,
+  on a computer that was 15 to 20 % busy. With the final fit they are 0.4 to 1.5 times the values of 2026-12-22.
+  An earlier run the same night, on a full computer, gave up to 5 times those values. It is replaced.
+  The script stores the load. Above 35 % the slides say by themselves that the computer was busy.
+- Picking λ and p takes 0.15 ms of about 12 ms (six scenes). MFOCUSS is slower with them: it runs 44 layers on average, not 37,
+  and keeps 299 angles in each, not 251.
+- SubspaceNet's final fit also starts from MUSIC's angles, so its total time includes MUSIC.
 
 ## Checked by the verifier (brief: `VERIFY_BRIEF.md`)
 
@@ -72,3 +75,5 @@ No algorithm code changes.
   now refuses a wording rule that applies to its own result.
 - Round 3 (a second verifier, the last changed slides): all confirmed but one. Slide 171 showed times without the remark on the busy computer.
   Fixed, and three sentences about the joint search now give a ratio instead of milliseconds.
+- Round 4 (a verifier's own timing of the new run times): all within 26 %. SubspaceNet's total lacked MUSIC's time, and slide 142 named only
+  half of the reason for the slower MFOCUSS. Both are fixed.
