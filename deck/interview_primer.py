@@ -303,9 +303,10 @@ def fig_mlap_F():
     fig, ax = _ax()
     ax.plot(np.arange(1, len(F) + 1), 100 * (1 - F), "-o", color=PAL[0], ms=6, lw=1.6)
     for i, r in enumerate(z["rows"]):
-        ax.annotate("add" if r["step"] == "add" else f"sweep {r['sweep']}", (i + 1, 100 * (1 - F[i])), fontsize=7,
-                    xytext=(4, 4), textcoords="offset points")
-    ax.set_yscale("log"); ax.set_xlabel("update"); ax.set_ylabel(r"unexplained $1-F/\operatorname{tr}\hat{\mathbf R}$ [\%]")
+        if r["step"] == "add" or r["sweep"] != z["rows"][i - 1]["sweep"]:          # a sweep's name stands at its first update
+            ax.annotate("add" if r["step"] == "add" else f"sweep {r['sweep']}", (i + 1, 100 * (1 - F[i])), fontsize=7,
+                        xytext=(4, 4), textcoords="offset points")
+    ax.margins(x=0.1, y=0.15); ax.set_yscale("log"); ax.set_xlabel("update"); ax.set_ylabel(r"unexplained $1-F/\operatorname{tr}\hat{\mathbf R}$ [\%]")
     _save(fig, "mlap_F")
 
 

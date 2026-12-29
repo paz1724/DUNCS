@@ -1616,6 +1616,35 @@ Status: Done (2026-12-29)
 - `[x]` deck/tools/run_with_marker_check.py: lists markers drawn outside their axes (0 left)
 - `[x]` The block-by-block deck is rebuilt with the same corrections. The results tables and the networks are unchanged
 
+## Task 81: Pentagon or ULA3: the performance comparison
+Date: 2026-12-29
+Request: "make the same performance research you did on the ula3, now on pentagon and cpmpare the results in a dditional tables
+for this comparison, because we want to check if we should switch to pentagon from ula3 / update all the decks and presentations
+and guis"; design approved: "yes, build the pentagon comparison as described, in a fresh session"
+Status: In progress (design approved 2026-12-29: deck/pentagon/DESIGN.md)
+- `[ ]` Pattern export, and its check against Hof's own steering
+- `[ ]` The array setting; ULA3 numbers identical (regression)
+- `[ ]` Full circle: scenes, peaks, refinement, scoring, networks
+- `[ ]` Reference check of the classical methods against cArray
+- `[ ]` Part A (150 MHz, front), part B (150 MHz, full circle), part C (310 MHz, front, both arrays)
+- `[ ]` Part D: read the Hof session's results
+- `[ ]` 3 sample slides and one sample view of the DoA Explorer, for the user's approval
+- `[ ]` All decks and the Explorer
+
+## Task 82: DOA_AI_Presentation, one presentation with every method explained once
+Date: 2026-12-29
+Request: "go over the DOA_AI_Interview_Sanitized deck and see that you have issues: / see what i wrote in the Hof repo regarding the
+presentation issues of DF_Estimators_Interview_Sanitized / generalize the prompt there so the same concepts of how i want a presentation
+will have, also will be here / make the new presentation: DOA_AI_Presentation and no need updating all the others"; "go with
+recoimmendations i approve them ahead"
+Status: In progress: only the run times on a free computer are left (design: deck/presentation/DESIGN.md)
+- `[x]` Design, and the issues found in the Sanitized deck
+- `[x]` New measurements: weak-peak rule on and off, plain ML refine from the networks' angles, own and fit run times
+- `[x]` The order of a whole presentation is now a rule in the design-presentation skill
+- `[x]` deck/build_presentation_deck.py builds the deck without findings: 216 slides, 811 links
+- `[x]` Independent verifier: numbers, equations, wording, links (three rounds, every finding fixed)
+- `[ ]` Run times measured again on a free computer; until then the slides say that it was busy
+
 ## In Progress
 
 

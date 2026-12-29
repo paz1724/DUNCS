@@ -14,8 +14,11 @@ For the CPU only: `CUDA_VISIBLE_DEVICES=-1 PYTHONIOENCODING=utf-8 OMP_NUM_THREAD
 | 5 | `python deck/build_swincaps_deck.py` | `DOA_AI_Design_SwinCaps.pptx` |
 | 6 | `python deck/sanitize.py figs`, then `python deck/build_interview_deck.py` | `DOA_AI_Interview_Full.pptx`, `DOA_AI_Interview_Sanitized.pptx` |
 | 7 | `python deck/build_student_deck.py` | `DOA_AI_Students.pptx`, `DOA_AI_Students_Lecture.pptx` |
+| 7b | `python deck/build_presentation_deck.py` | `DOA_AI_Presentation.pptx` |
 | 8 | `python deck/build_progress_deck.py` | `DOA_AI_Progress.pptx` |
 | 9 | `python deck/build_improvements_doc.py`, last | `MFOCUSS_AI_Improvements_Combined.docx` |
+
+- Since 2026-12-29 the user concentrates on `DOA_AI_Presentation.pptx`. Rebuild the other decks only when the user asks.
 
 The six runs of step 1 set these variables:
 
@@ -40,7 +43,8 @@ The builders import helpers from each other, so a change in one script can reach
 | `swincaps_data.py`, `swincaps_pilot.py`, `interview_deep_data.py` | 5, 6, 7, 8 |
 | `explorer/shots.py` | 5, 8 |
 | `build_interview_deck.py`, the other `interview_*.py`, `sanitize.py` | 6, 7 |
-| `build_student_deck.py`, `student_*.py` | 7 |
+| `build_student_deck.py`, `student_*.py` | 7, 7b |
+| `build_presentation_deck.py`, `presentation_text.py` | 7b |
 | `tasks.md`: a finished task | 3 (its task table) |
 | A major step in the project | 8, after adding a dated batch in `build_progress_deck.py` |
 | New numbers or a retrained network | first the inputs below, then all |
@@ -60,6 +64,8 @@ The builders read saved results, and they do not recompute them. Old inputs give
 4. The design, interview and student decks' data, in this order: `interview_deep_data.py`, `swincaps_data.py`, `interview_primer_data.py`,
    `interview_crb_bins.py`, `interview_lite_ablate.py`.
 5. After a retrained DU-MFOCUSS: `du_param_count.py`.
+6. For `DOA_AI_Presentation.pptx`: `presentation_own.py`, `presentation_filter.py`, `presentation_fit.py`, `presentation_times.py`.
+   - Run `presentation_times.py` on a free computer. Other programs make its times too long.
 
 - This list covers the usual inputs. A single study has its own script; its result file has the same name.
 - In `tasks.md`, a task's `Status:` starts with "Done" or "In progress". Other text stops every builder that reads it.
@@ -75,9 +81,12 @@ The builders read saved results, and they do not recompute them. Old inputs give
 
 | Command | What it does |
 |---|---|
-| `python deck/tools/check_student_deck.py <deck.pptx>` | student decks: one legend, large names, overlaps, type size, links; exit code 1 on a finding |
+| `python deck/tools/check_student_deck.py <deck.pptx>` | student decks and `DOA_AI_Presentation.pptx`: one legend, large names, overlaps, type size, links; exit code 1 on a finding |
 | `python deck/tools/dump_student_deck.py self\|lecture <deck.pptx> <out.txt>` | a student deck as text with LaTeX, for a reader or a verifier; uses the last build's formula list |
 | `python deck/tools/run_with_marker_check.py <script> [arguments]` | runs a figure script or a builder as usual, and lists markers drawn outside their axes |
+| `python deck/tools/dump_deck.py <deck.pptx> <out.txt>` | any deck as plain text, tables included; equations are pictures and are only counted |
+| `python deck/tools/dry_run_presentation.py <out.pptx>` | builds `DOA_AI_Presentation` with every slide function guarded, and lists all errors in one run |
+| `python deck/tools/contact_sheet.py <folder> <out.png> <columns> <width> <n,n,...> <stem>` | rendered slides next to each other in one picture |
 
 - Steps 6 and 7 stop when a plot in `Plots/algo` is newer than its public copy: run `python deck/sanitize.py figs` first.
 - Do not start two builders in the same second. Both write to one LaTeX cache, and one may stop with a `PermissionError`.

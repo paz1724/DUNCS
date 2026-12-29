@@ -1,4 +1,5 @@
-"""Automatic checks of a student deck: one legend, one large name, nothing overlaps or leaves its slide, type size, links.
+"""Automatic checks of a student deck, or of DOA_AI_Presentation: one legend, one large name, nothing overlaps or leaves its
+slide, type size, links. A title slide (a shape named "Title slide") must hold one text and nothing else.
 
 Run: python deck/tools/check_student_deck.py deck.pptx [most findings to print] [titles]   (exit code 1 when it finds something)
 """
@@ -10,7 +11,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 prs = Presentation(sys.argv[1]); IN = 914400
 W, H = prs.slide_width / IN, prs.slide_height / IN
 num = {sl.slide_id: i for i, sl in enumerate(prs.slides, 1)}
-bad, links, title, n_leg = [], {}, {}, 0
+bad, links, title, n_leg, name_only = [], {}, {}, 0, set()
 def text(sh): return sh.text_frame.text if sh.has_text_frame else ""
 def size(sh):
     r = [r.font.size.pt for p in sh.text_frame.paragraphs for r in p.runs if r.font.size]
@@ -31,6 +32,10 @@ def need(sh):                                                 # the height of th
     return h
 for i, sl in enumerate(prs.slides, 1):
     box = []
+    if any(s.name == "Title slide" for s in sl.shapes):
+        name_only.add(i); title[i] = "TITLE SLIDE " + " ".join(text(s) for s in sl.shapes)
+        if len(sl.shapes) > 1: bad.append((i, "a title slide with more than its name"))
+        continue
     legs = [s for s in sl.shapes if s.name == "Legend"]; n_leg += len(legs)
     if len(legs) > 1: bad.append((i, "more than one legend"))
     big = [s for s in sl.shapes if s.has_text_frame and s.top < 0.2 * IN and s.left < IN and size(s) >= 28]
@@ -53,6 +58,12 @@ for i, sl in enumerate(prs.slides, 1):
         if getattr(s, "has_table", False) and s.has_table:
             h = sum(r.height for r in s.table.rows) / IN
         box.append((x + .06, y + .02, x + w - .06, y + h - .03, s.shape_type, text(s)[:45] or s.name))
+        if s.name == "In cell":                               # a formula in a table cell: inside one row, and no overlap with its table
+            box.pop()
+            tb = next(q for q in sl.shapes if getattr(q, "has_table", False) and q.has_table)
+            edge, edges = tb.top / IN, []
+            for r in tb.table.rows: edges.append((edge, edge := edge + r.height / IN))
+            if not any(a <= y and y + h <= b for a, b in edges): bad.append((i, f"a formula crosses the border of its table row at {y:.2f}"))
         if y + h > H: bad.append((i, f"reaches below the slide: {text(s)[:40] or s.name}"))
     ly = min([s.top / IN for s in legs] or [99]); lx = min([s.left / IN for s in legs] or [99])
     for a in range(len(box)):
@@ -63,7 +74,7 @@ for i, sl in enumerate(prs.slides, 1):
             ox, oy = min(x2, u2) - max(x1, u1), min(y2, v2) - max(y1, v1)
             if ox > .05 and oy > .03: bad.append((i, f"overlap {ox:.2f}x{oy:.2f}: [{name}] with [{name2}]"))
 # links: a derivation button leads to the slide with its number; the way back exists
-no = {i: (re.match(r"\s*([A\d]+\.\d+)\s", t.split(" | ")[-1] + " ") or [None, None])[1] for i, t in title.items()}
+no = {i: (re.match(r"\s*(A?\d[\d.]*\.\d+)\s", t.split(" | ")[-1] + " ") or [None, None])[1] for i, t in title.items()}
 at = {v: k for k, v in no.items() if v}
 for i, ls in links.items():
     for t, to in ls:
@@ -75,7 +86,7 @@ for i, ls in links.items():
             if not any(x.startswith("Derivation") and y == i for x, y in links.get(to, [])): bad.append((i, f"{t}: that slide does not open this one"))
 for i in range(2, len(prs.slides) + 1):
     t = [x for x, _ in links.get(i, [])]
-    if not any("Agenda" in x for x in t) and "How to" not in title[i] and "plan" not in title[i]: bad.append((i, "no Agenda button"))
+    if i not in name_only and not any("Agenda" in x or "Map" in x for x in t) and "How to" not in title[i] and "system map" not in title[i] and "plan" not in title[i]: bad.append((i, "no Agenda or Map button"))
 der = sum(x.startswith("Derivation") for l in links.values() for x, _ in l)
 print(f"{len(prs.slides)} slides, {n_leg} legends, {sum(map(len, links.values()))} links, {der} derivation buttons, {sum(str(v).startswith('A') for v in no.values() if v)} derivations; {len(bad)} findings")
 for b in bad[:int(sys.argv[2]) if len(sys.argv) > 2 else 60]: print(*b)
