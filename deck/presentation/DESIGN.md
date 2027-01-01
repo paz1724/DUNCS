@@ -66,6 +66,20 @@ No algorithm code changes.
 - Picking λ and p takes 0.15 ms of about 12 ms (six scenes). MFOCUSS is slower with them: it runs 44 layers on average, not 37,
   and keeps 299 angles in each, not 251.
 - SubspaceNet's final fit also starts from MUSIC's angles, so its total time includes MUSIC.
+- 2026-12-31: derivation A0.4 (least squares) takes two slides, steps 1 to 3 and 4 to 8. (Replaced on 2027-01-01, see below.) The old slide was right, but it never said where the
+  best signal comes from. `part` and `then` in student_appendix.py split a derivation; the student decks get it at their next build.
+- 2026-12-31: all equations and derivations were reviewed (brief `EQUATION_BRIEF.md`, findings `EQUATION_FINDINGS.md`, tests `check_equations.py`).
+  - The beamscan starts from the most probable angle: Bayes' rule, flat prior, Gaussian noise, logarithm, best signal, strongest beam (three slides, first in its section).
+  - MFOCUSS shows the textbook solve and, on a slide of its own, the variant that our code runs. The picture asserts that its rows are the code's rows.
+  - The bound says where J comes from: a new derivation, checked by moving the angles a little. Its formula did not change.
+  - The decoder of DoAFormer takes two slides: its three updates in the code's order with four joined heads, then the outputs with their offsets.
+  - Checked by a student reader (17 points in round 1, none confusing in round 2) and by a verifier against the code (6 points, all fixed).
+  - A step that only applies a rule and defines nothing is marked `rule=True` in student_steps.py.
+- 2027-01-01: derivation A0.4 (best signal) is rewritten on three slides: what 'best' means, find it, why it makes sense. The old one completed
+  a square: right, but the best signal came from nowhere. Now: most probable signal, size and phase, zero slope, upward bend. Then two reasons:
+  it is the weighted average of the antennas' own guesses, and any other signal adds power. Example: the one-source scene, at 53.7 and 20 degrees.
+  `SA.slides` and `der_nav` now allow a derivation on any number of slides.
+  Student reader: pass. Verifier: every equation and number confirmed; five sentences were true only under a condition and are fixed.
 
 ## Checked by the verifier (brief: `VERIFY_BRIEF.md`)
 

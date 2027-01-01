@@ -174,7 +174,7 @@ DROP_VERDICT = ("Talk:",)                 # ... and the verdict row that answers
 FIG_WORDING = [(r"^\$\\mathcal A_\{nn'\}\$$", r"$\\mathcal A_{mn}$"),   # the decoder plot: source m asks, token n answers
                (r"plus covariance channels, token \$\\mathbf g\$", "with the covariance added"),
                # one letter, one meaning: the decoder's output, the centred snapshot, the extra token
-               (r"\\mathbf d_m", r"\\mathbf h^{\\mathrm q}_m"), (r"\\mathbf y_", r"\\tilde{\\mathbf x}_"), (r"\\mathbf g(?![a-zA-Z])", r"\\mathbf z_R"),
+               (r"\\mathbf d_m", r"\\mathbf h^{\\mathrm q}_m"), (r"\\mathbf q_m", r"\\mathbf q^{\\mathrm{src}}_m"), (r"\\mathbf y_", r"\\tilde{\\mathbf x}_"), (r"\\mathbf g(?![a-zA-Z])", r"\\mathbf z_R"),
                (r"\\mathbf R_\{\\eta,", r"\\mathbf R_{P,"), (r"\\mathbf R_\\eta(?![a-zA-Z])", r"\\mathbf R_P"),
                (r"\\eta_g(?![a-zA-Z])", r"{P_g}"),                               # IAA's powers: eta stays the noise power
                (r" \(run 2\)", ""), (r"^run 2: ", ""), (r"^step C: ", ""),     # the plots' own labels
@@ -208,11 +208,11 @@ RELATES = {"ml2d": "the beamscan, with two sources fitted at once",
            "lite": "the same idea as DoAFormer, with far fewer weights"}      # the lecture's one-line table
 # the lecture's step slides, as chapter.slide of student_steps; a short lecture skips the ones in SKIP
 LECTURE_BASICS = ("task", "phase", "snap", "db", "cov", "echo", "train", "score")
-LECTURE = {"ml": ("ml.steer", "ml.why", "ml.width"), "music": ("music.eig", "music.noise", "music.coh", "ref.climb"),
+LECTURE = {"ml": ("ml.why", "ml.steer", "ml.width"), "music": ("music.eig", "music.noise", "music.coh", "ref.climb"),
            "mfocuss": ("mfocuss.dict", "mfocuss.solve", "mfocuss.reweight"),
            "dfm": ("dfm.tokens", "dfm.att", "dfm.enc", "dfm.dec", "dfm.train", "dfm.map"),
            "swin": ("swin.cost", "swin.input", "swin.watt", "swin.shift", "swin.merge", "swin.heads", "swin.read")}
-SKIP = ("db", "ml.why", "dfm.enc", "dfm.train", *LECTURE["swin"])        # nothing after the DoA-Swin chapter needs it
+SKIP = ("db", "dfm.enc", "dfm.train", *LECTURE["swin"])        # nothing after the DoA-Swin chapter needs it
 
 # ================================================================ pseudocode for beginners: (title, line, block)
 _REFINE = r"$\hat{\boldsymbol\theta}\leftarrow$ the ML refine, started at those angles%s"
@@ -265,7 +265,7 @@ PSEUDO = {
         ("Give every recording the same strength, so that one price suits all", r"$\mathbf X\leftarrow\mathbf X$ scaled to an RMS size of 15", "2"),
         ("Start from the beamscan: strong angles get large weights", r"$\gamma_g\leftarrow s(\theta_g)$, scaled to length one", "2"),
         ("Rows with almost no weight leave the problem", r"\textbf{for} $k=1..K$: drop the rows whose $\gamma_g$ is almost zero", "3"),
-        ("Solve the weighted fit, then rescale it", r"\quad $\mathbf B\leftarrow$ weighted solve of $\mathbf X\approx\tilde{\mathbf A}\mathbf B$ with $\gamma_g$ and $\lambda_k$", "3"),
+        ("Solve the weighted fit with our code's factors, then rescale it", r"\quad $\mathbf B\leftarrow$ weighted solve of $\mathbf X\approx\tilde{\mathbf A}\mathbf B$ with $\gamma_g$ and $\lambda_k$", "3"),
         ("Strong rows get larger weights, weak rows fade", r"\quad $\gamma_g\leftarrow\big(\lVert\mathbf B_{g,:}\rVert^2/T\big)^{1-p_k/2}$", "4"),
         ("Stop when the solution settles", r"\quad \textbf{if} $\mathbf B$ hardly changed: \textbf{stop}", "4"),
         ("Read the strongest separate peaks as angles", r"$\hat\theta_m\leftarrow$ the $M$ largest peaks of $S_{\mathrm{MF}}(\theta_g)$ inside $\pm70^\circ$", "5"),
@@ -300,7 +300,7 @@ PSEUDO = {
          r"\quad $\hat{\boldsymbol\theta}\leftarrow$ the pair with the smallest $w(\rho)\,NT\ln\operatorname{tr}[\mathbf P_A^\perp\hat{\mathbf R}]+\lVert\boldsymbol\theta-\hat{\boldsymbol\theta}^{\mathrm{raw}}\rVert^2$", "5")]),
     "ssn": dict(lines=[
         ("Compare the snapshots with shifted copies of themselves", r"$\mathbf R_\ell\leftarrow$ covariance at lag $\ell$, for $\ell=0..\tau-1$", "1"),
-        ("The network turns them into one matrix", r"$\mathbf C\leftarrow\operatorname{CNN}(\mathbf R_0,\dots,\mathbf R_{\tau-1})$", "2"),
+        ("The network turns them into one matrix", r"$\mathbf C\leftarrow\operatorname{CNN}(\mathbf R_0,\dots,\mathbf R_{\tau-1})\,/$ its largest singular value", "2"),
         ("Mix it with the measured covariance: always valid",
          r"$\mathbf R_z\leftarrow\bar{\mathbf R}/\operatorname{tr}\bar{\mathbf R}+r\,(\mathbf C^H\mathbf C+\mathbf I)/\operatorname{tr}(\mathbf C^H\mathbf C+\mathbf I)$", "3"),
         ("MUSIC reads the result", r"$\hat\theta_m\leftarrow$ the $M$ largest peaks of MUSIC on $\mathbf R_z$", "4"),

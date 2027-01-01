@@ -83,7 +83,11 @@ for i, ls in links.items():
             if not any(x.startswith("◀ Back") and y == i and x.endswith(str(no[i])) for x, y in links.get(to, [])): bad.append((to, f"no way back to {no[i]}"))
         if m := re.match(r"◀ Back to ([\d.]+)", t):
             if no[to] != m[1]: bad.append((i, f"{t} leads to {no[to]}"))
-            if not any(x.startswith("Derivation") and y == i for x, y in links.get(to, [])): bad.append((i, f"{t}: that slide does not open this one"))
+            first = new = {i}                                                        # a derivation's later slides: its first one is opened
+            while new:
+                new = {y for q in new for x, y in links.get(q, []) if x.startswith("◀ Steps")} - first
+                first = first | new
+            if not any(x.startswith("Derivation") and y in first for x, y in links.get(to, [])): bad.append((i, f"{t}: that slide does not open this one"))
 for i in range(2, len(prs.slides) + 1):
     t = [x for x, _ in links.get(i, [])]
     if i not in name_only and not any("Agenda" in x or "Map" in x for x in t) and "How to" not in title[i] and "system map" not in title[i] and "plan" not in title[i]: bad.append((i, "no Agenda or Map button"))

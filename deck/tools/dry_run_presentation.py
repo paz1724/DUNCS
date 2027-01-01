@@ -27,4 +27,11 @@ for n in ("example_slide", "perf_slide", "hard_slide", "tests_slide", "map_slide
         setattr(P, n, guard(getattr(P, n)))
     else:
         print("no", n)
+KEEP, content = {}, D.content                                  # keep the LaTeX of every formula picture, for dump_student_deck.py
+def kept(S):
+    KEEP["save"] = D.keep_text()
+    return content(S)
+D.content = kept
 P.main()
+KEEP["save"]()
+print("TEXT", D.IV.FIGD, D.VARIANT)

@@ -85,7 +85,8 @@ The builders read saved results, and they do not recompute them. Old inputs give
 | `python deck/tools/dump_student_deck.py self\|lecture <deck.pptx> <out.txt>` | a student deck as text with LaTeX, for a reader or a verifier; uses the last build's formula list |
 | `python deck/tools/run_with_marker_check.py <script> [arguments]` | runs a figure script or a builder as usual, and lists markers drawn outside their axes |
 | `python deck/tools/dump_deck.py <deck.pptx> <out.txt>` | any deck as plain text, tables included; equations are pictures and are only counted |
-| `python deck/tools/dry_run_presentation.py <out.pptx>` | builds `DOA_AI_Presentation` with every slide function guarded, and lists all errors in one run |
+| `python deck/tools/quick_check_presentation.py [out.pptx page ...]` | `DOA_AI_Presentation`: all texts, symbols, slide plans and numeric checks in a minute; with pages such as `ml.why` it also draws them |
+| `python deck/tools/dry_run_presentation.py <out.pptx>` | builds `DOA_AI_Presentation` with every slide function guarded, lists all errors in one run, and keeps the equations for `dump_student_deck.py presentation` |
 | `python deck/tools/contact_sheet.py <folder> <out.png> <columns> <width> <n,n,...> <stem>` | rendered slides next to each other in one picture |
 
 - Steps 6 and 7 stop when a plot in `Plots/algo` is newer than its public copy: run `python deck/sanitize.py figs` first.

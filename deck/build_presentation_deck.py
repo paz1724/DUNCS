@@ -62,10 +62,10 @@ USED = set()                                                                  # 
 KEEP, FRAMED = [], []                                                         # every slide (their ids stay unique); the framed equations
 # slide title -> which of its steps is the result (else the last; 0: every step is one, so no frame)
 FRAME = {"Training a network: follow the slope": 4, "How we score a method": 4, "Three more numbers in our tables": 0, "The cost of searching every pair": 2,
-         "A move to the top never lowers the fit": 1, "Eigenvectors: the covariance's own directions": 3, "Reweighting leaves only a few rows": 2,
+         "A move to the top never lowers the fit": 1, "Eigenvectors: the covariance's own directions": 3, "Reweighting leaves only a few rows": 3, "The solve in our code": 3,
          "Training through MUSIC": 3, "Attention from scratch": 4, "Encoder: attention plus a small network": 2, "Shifted windows connect the neighbours": 4,
-         "One extra token carries the covariance": 2, "A tiny network picks λ and p": 3, **{f"derivation {k}": 3 for k in (
-             "ls_best", "grad", "beam_gain", "beam_power", "pair_power", "never_falls", "eig_power", "ridge", "valid", "soft_peak", "sigma_best", "logit")}}
+         "One extra token carries the covariance": 2, "A tiny network picks λ and p": 3, "derivation ls_best": 0, "derivation ls_best, part 3": 0, **{f"derivation {k}": 3 for k in (
+             "grad", "beam_gain", "beam_power", "pair_power", "never_falls", "eig_power", "valid", "soft_peak", "sigma_best", "logit")}}
 N = None                                                                      # numbers(), set by main
 
 
@@ -172,7 +172,7 @@ def fix(x):
 def patch_words():
     """Before setup: section names, block diagrams that hand over to block 3, plot labels, the words of the bound."""
     D.VARIANT = "presentation"
-    D.chapter = lambda key: {"mft": "block 2", "ref": "block 3"}.get(key) or f"section {SEC[key]}"
+    D.chapter = lambda key: {"mft": "block 2 of the system", "ref": "block 3 of the system"}.get(key) or f"section {SEC[key]}"
     D.refs = lambda x: fix(_refs(x))
     Z.SAN_MAP += [(a, b) for a, b in PT.PLOT_WORDING]
     for k in IV.TIMING:                                       # one set of times in the whole deck: presentation_times.py
@@ -180,7 +180,7 @@ def patch_words():
             IV.TIMING[k]["pair"] = N.all_ms[k] / 1e3
     names = SF._names                                         # DU-MFOCUSS's last picture: here its final fit is called the MAP fit
     SF._names = lambda ax, t: names(ax, ["after the MAP fit" if q == "after the refine" and t[0].startswith("from MFOCUSS tuned") else q for q in t])
-    fit = "The final fit, block 3: "
+    fit = "The final fit, block 3 of the system: "
     box = {("music", 5): ("Final fit", fit + "it improves the angles and adds a source that MUSIC missed."),
            ("mfocuss", 5): ("Peaks", "Take the M strongest peaks that are left. The final fit follows: {ref}."),
            ("mft", 4): ("Peaks", "Take the M strongest peaks that are left. The final fit follows: {ref}."),
@@ -204,10 +204,43 @@ def patch_words():
             ("What does MAP mean?", "maximum a posteriori: the most probable angles, given the data and the first estimate."),
             ("And for one source?", "the same prices, over the whole range of angles.")])
     D._RX["WW"] = [r"[wW]_\{\\mathrm\{(?:inc|coh)\}\}"]              # plots and equations: PT.PLOT_WORDING gives both weights a small w
-    SS.MEANING.update({"J": "how much the data tell about the angles", "Adot": "how fast each fingerprint changes with its angle",
+    SS.MEANING.update({"J": "bend of the leftover at the true angles", "Adot": "slopes of the fingerprints over the angle",
                        "K": "number of layers or passes, at most", "Pab": "powers of the two fitted signals, and their average product", "had": "multiply entry by entry", "CRB": r"smallest possible mean squared error of $\theta_m$"})
-    SS.SYM.update({"pr_Dp": (r"\dot{\mathbf A}_{\perp}", "the part of this change that no signal can imitate", "1/rad"),
+    SS.SYM.update({"pr_Dp": (r"\dot{\mathbf A}_{\perp}", "the part of them that no signal can imitate", "1/rad"),
                    "pr_Bd": (r"B_{\min}", "smallest possible error of all sources together", "deg")})
+    SA.SYM.update({"ap_x0": (r"\mathbf x^0_t", r"the signal part of snapshot $t$: $\mathbf A\boldsymbol\alpha_t$", "--"),
+                   "ap_dx0": (r"\delta\mathbf x^0_t", "how far the guessed signal part is off", "--"),
+                   "ap_dth": (r"\delta\theta_m", "how far the guess of source $m$ is off", "rad"),
+                   "ap_dal": (r"\delta\boldsymbol\alpha_t", "how far the guessed signals are off", "--"),
+                   "ap_adm": (r"\dot{\mathbf a}_m", "slope of the fingerprint of source $m$", "1/rad")})
+
+
+def bend():
+    """The two-path scene without its noise: (true angles [rad], noise power, a function: average surprise added by a guess
+    of the angles, with the best signals for that guess, J by the slide's formula)."""
+    m = PR.DD["model"]
+    x0 = m["gain"] * m["A"] @ m["S"]
+    N_, T = x0.shape
+    th, eta = np.deg2rad(m["gt"]), float(np.mean(np.abs(m["noise"]) ** 2))
+    steer = lambda q: np.stack([SA.E.steer(float(np.rad2deg(v))) for v in q], 1)
+    out = lambda A_: np.eye(N_) - A_ @ np.linalg.pinv(A_)
+    more = lambda q: float(np.sum(np.abs(out(steer(q)) @ x0) ** 2)) / eta
+    A0, h = steer(th), np.deg2rad(0.05)
+    dA = np.stack([(steer([v + h]) - steer([v - h]))[:, 0] / (2 * h) for v in th], 1)
+    al = np.linalg.pinv(A0) @ x0
+    dp = out(A0) @ dA
+    return th, eta, more, (2 * T / eta) * np.real((dp.conj().T @ dp) * (al @ al.conj().T / T).T)
+
+
+def c_info():
+    th, _, more, J = bend()
+    h, e = np.deg2rad(0.1), np.eye(2)
+    num = np.array([[(more(th + h * (e[i] + e[k])) - more(th + h * (e[i] - e[k])) - more(th - h * (e[i] - e[k])) + more(th - h * (e[i] + e[k]))) / (4 * h * h)
+                     for k in range(2)] for i in range(2)])
+    assert np.allclose(num, J, atol=0.01 * np.abs(J).max()), (num, J)
+    d = np.deg2rad(1) ** 2                                    # per squared degree, as in the picture
+    show = lambda v: f"{v * d:.3f}".replace("-", "−")
+    return [["Entry of J [1/deg²]", "By the formula", "By small shifts"]] + [[f"sources {i + 1} and {k + 1}" if i != k else f"source {i + 1}", show(J[i, k]), show(num[i, k])] for i, k in ((0, 0), (1, 1), (0, 1))]
 
 
 def patch_steps(basics, steps, steps_of, specs):
@@ -227,19 +260,38 @@ def patch_steps(basics, steps, steps_of, specs):
     S = SS.S
     bound = P("bound", [
         S("How fast does each fingerprint change with its angle?",
-          r"$\displaystyle\dot{\mathbf A}:=\Big[\ \frac{\partial\mathbf a(\theta_1)}{\partial\theta_1}\ \ \frac{\partial\mathbf a(\theta_2)}{\partial\theta_2}\ \Big]$",
+          r"$\dot{\mathbf A}:=\big[\ \partial\mathbf a(\theta_1)/\partial\theta_1\quad\partial\mathbf a(\theta_2)/\partial\theta_2\ \big]$",
           "One column per source. A fast change makes an angle easy to read.", "Adot"),
         S("Keep only the change that no signal can imitate", r"$\dot{\mathbf A}_\perp:=\mathbf P_A^\perp\,\dot{\mathbf A}$",
           "The signals are unknown too. They can hide a change that points along the fingerprints.", "pr_Dp"),
-        S("Collect it over all snapshots", r"$\displaystyle\mathbf J:=\frac{2T}{\eta}\,\operatorname{Re}\Big[\big(\dot{\mathbf A}_\perp^H\,\dot{\mathbf A}_\perp\big)\odot\mathbf P^T\Big]$",
-          "More snapshots, strong signals and little noise tell more about the angles.", "J"),
-        S("The smallest possible squared error of one angle", r"$\operatorname{CRB}(\theta_m):=\big[\mathbf J^{-1}\big]_{mm}$",
-          "The Cramér–Rao bound: our reference. Only a method with a bias can go below it.", "CRB"),
-        S("All sources together, as in our score", r"$B_{\min}:=\sqrt{\operatorname{CRB}(\theta_1)+\operatorname{CRB}(\theta_2)}$",
+        S("How sharply does the leftover bend at the true angles?",
+          r"$\displaystyle\big[\mathbf J\big]_{mm'}:=\frac T\eta\,\frac{\partial^2\,\mathbb E[Q(\boldsymbol\theta)]}{\partial\theta_m\,\partial\theta_{m'}}\ \Rightarrow\ \mathbf J=\frac{2T}{\eta}\,\operatorname{Re}\Big[\big(\dot{\mathbf A}_\perp^H\,\dot{\mathbf A}_\perp\big)\odot\mathbf P^T\Big],\quad\mathbf P:=\tfrac1T\sum_t\boldsymbol\alpha_t\boldsymbol\alpha_t^H$",
+          "A sharp bend pins the angles. More snapshots, strong signals and little noise make it sharper.", "J"),
+        S("The smallest possible squared error of one angle",
+          r"$\displaystyle\mathbb E\big[(\hat\theta_m-\theta^\ast_m)^2\big]\ \ge\ \operatorname{CRB}(\theta_m):=\big[\mathbf J^{-1}\big]_{mm}$",
+          "The Cramér–Rao bound, a known theorem. Only a method with a bias can go below it.", "CRB"),
+        S("All sources together, in degrees, as in our score", r"$B_{\min}:=\tfrac{180^\circ}{\pi}\sqrt{\operatorname{CRB}(\theta_1)+\operatorname{CRB}(\theta_2)}$",
           "Our score adds the squared errors of the sources. So we compare it with this sum.", "pr_Bd", end=True)],
         title="The lowest possible error", purpose="it tells how much room is left for any better method.")
     SB.PAGES["basics.bound"] = [G([1, 2, 3, 4, 5], [("pr_bound_snr", "Lowest error of one angle; pairs are 20° apart."),
-                                                    ("pr_bound_gap", "The same at 18 dB, against the distance of the two sources.")])]
+                                                    ("pr_bound_gap", "The same at 18 dB, against the distance of the two sources.")], {3: "info"})]
+    SA.DER["info"] = SA.D("Where J comes from", [
+        ("A wrong guess leaves its own error on top of the noise",
+         r"$\mathbf x^0_t:=\mathbf A\boldsymbol\alpha_t,\qquad\mathbb E\lVert\mathbf x_t-(\mathbf x^0_t+\delta\mathbf x^0_t)\rVert^2=\mathbb E\lVert\boldsymbol\varepsilon_t\rVert^2+\lVert\delta\mathbf x^0_t\rVert^2$",
+         "The mixed products of noise and error average to zero. So we only study the error of the guess."),
+        ("Small errors: the fingerprints move along their slopes",
+         r"$\delta\mathbf x^0_t=\sum_m\dot{\mathbf a}_m\,\alpha_{m,t}\,\delta\theta_m+\mathbf A\,\delta\boldsymbol\alpha_t$",
+         "The angles and the signals may both be a little wrong. Products of two small errors are left out."),
+        ("The best signals hide all they can",
+         r"$\min_{\delta\boldsymbol\alpha_t}\lVert\delta\mathbf x^0_t\rVert^2=\big\lVert\sum_m\mathbf P_A^\perp\dot{\mathbf a}_m\,\alpha_{m,t}\,\delta\theta_m\big\rVert^2$",
+         "Least squares again: only the part that points away from the fingerprints is left."),
+        ("Multiply out, add the snapshots: so much the leftover grows",
+         r"$T\,\mathbb E[Q(\boldsymbol\theta)]-\text{const}=\sum_t\min_{\delta\boldsymbol\alpha_t}\lVert\delta\mathbf x^0_t\rVert^2=T\sum_{m,m'}\operatorname{Re}\big(\big[\dot{\mathbf A}_\perp^H\dot{\mathbf A}_\perp\big]_{mm'}\big[\mathbf P^T\big]_{mm'}\big)\,\delta\theta_m\,\delta\theta_{m'}$",
+         "An average product of two signals is an entry of P. The sum is real, so only real parts count."),
+        ("Compare with a parabola: read off its bend",
+         r"$\displaystyle\frac T\eta\,\mathbb E[Q(\boldsymbol\theta)]-\text{const}=\frac12\sum_{m,m'}\big[\mathbf J\big]_{mm'}\,\delta\theta_m\,\delta\theta_{m'}\ \Rightarrow\ \mathbf J=\frac{2T}{\eta}\,\operatorname{Re}\Big[\big(\dot{\mathbf A}_\perp^H\dot{\mathbf A}_\perp\big)\odot\mathbf P^T\Big]$",
+         "Near its lowest point, a smooth curve is half its bend times the squared step. Compare with step 4.")],
+        "x_bend", f"Move source 1 of the {SB.TWO} a little: the leftover grows like the parabola of J.", c_info)
     by |= {f"basics.{p['id']}": p for p in basics} | {"basics.bound": bound}
     steps_of |= {"basics.bound": bound["steps"], "map.fit": fit["steps"], "map.near": near["steps"]}
     drop = {"dfm": "map", "lite": "map", "du": "near"}
@@ -249,10 +301,10 @@ def patch_steps(basics, steps, steps_of, specs):
     steps |= {"map": [("map", fit), ("map", near)], "du_lp": learn}
     i, read = next((i, p) for i, (_, p) in enumerate(steps["swin"]) if p["id"] == "read")      # its price and its search are block 3's
     assert len(read["steps"]) == 4
-    steps["swin"][i] = ("swin", {**read, "steps": read["steps"][:2], "extra": [("Then:", "the MAP fit of block 3 places the angles."), *read["extra"]]})
+    steps["swin"][i] = ("swin", {**read, "steps": read["steps"][:2], "extra": [("Then:", "the MAP fit, block 3 of the system, places the angles."), *read["extra"]]})
     SB.PAGES["swin.read"] = [{**SB.PAGES["swin.read"][0], "steps": [1, 2], "more": {}}]
     steps_of["swin.read"] = read["steps"][:2]
-    hand = lambda b, title="Hand the angles to the final fit", what=r"\hat{\boldsymbol\theta}": (title, rf"\textbf{{return}} ${what}$ $\ \rightarrow\ $ the final fit (block 3)", b)
+    hand = lambda b, title="Hand the angles to the final fit", what=r"\hat{\boldsymbol\theta}": (title, rf"\textbf{{return}} ${what}$ $\ \rightarrow\ $ the final fit (block 3 of the system)", b)
     rec = {k: dict(q, lines=list(q["lines"])) for k, q in TX.PSEUDO.items()}
     for k, b in (("music", "5"), ("mfocuss", "5"), ("mft", "4"), ("iaa", "5")):
         assert rec[k]["lines"][-1][1] == TX._REFINE
@@ -272,7 +324,7 @@ def patch_steps(basics, steps, steps_of, specs):
         ("Set the trust in the data by how alike the signals are", r"$\beta\leftarrow\beta_{\mathrm{inc}}^{\,1-\rho}\,\beta_{\mathrm{coh}}^{\,\rho}$; for one source, a value of its own", "2"),
         ("Give every pair near the first estimate its total price",
          r"\textbf{for} all pairs with $|\theta_m-\mu_m|\le W_m$: $\ C(\boldsymbol\theta)\leftarrow\beta\,NT\ln\operatorname{tr}[\mathbf P_A^\perp\hat{\mathbf R}]+\sum_m\frac{(\theta_m-\mu_m)^2}{2\sigma_m^2}$", "3"),
-        ("Never put both sources on one angle", r"leave out pairs with $\theta_2-\theta_1<\delta_{\min}$", "4"),
+        ("Never put both sources on one angle", rf"leave out pairs with $\theta_2-\theta_1<{PR.DD['lite']['min_gap']:g}^\circ$ (DU-MFOCUSS: $\le\delta_{{\min}}$)", "4"),
         ("The cheapest pair is the final answer", r"$\hat{\boldsymbol\theta}\leftarrow\arg\min C(\boldsymbol\theta)$", "4")],
         note="DU-MFOCUSS gives no width: it uses one constant width. It fits the signals at the refined pair, and also tries that pair.")
     TX.PSEUDO.clear(); TX.PSEUDO.update(fix(rec))
@@ -302,7 +354,7 @@ def step_figs():
         fig, ax = SF.ax1()
         for i, (k, t) in enumerate(lab.items()):
             ax.semilogy(q["snr_db"], q["b"][k], color=SF.PAL[i], marker=SF.MK[i], markevery=8, ms=5, lw=1.5, label=t)
-        ax.set_xlabel("SNR [dB]"); ax.set_ylabel("lowest error [deg]"); ax.set_ylim(.07, 600); ax.legend(loc="upper right", fontsize=7, ncol=2)
+        ax.set_xlabel("SNR [dB]"); ax.set_ylabel("lowest error [deg]"); ax.set_ylim(.07, 600); ax.legend(loc="upper right", fontsize=6.5, ncol=2, columnspacing=1, handlelength=1.6)
         PR._save(fig, "pr_bound_snr")
         fig, ax = SF.ax1()
         for i, (k, t) in enumerate(list(lab.items())[1:], 1):
@@ -310,6 +362,13 @@ def step_figs():
         ax.axhline(q["one_source"], color=SF.PAL[0], ls="--", lw=1.4, label="one source")
         ax.set_xlabel("distance of the two sources [deg]"); ax.set_ylabel("lowest error [deg]"); ax.set_ylim(0, 6.3); ax.legend(loc="upper right", fontsize=7, ncol=2)
         PR._save(fig, "pr_bound_gap")
+        th, _, more, J = bend()
+        d = np.linspace(-1.5, 1.5, 61)
+        fig, ax = SF.ax1()
+        ax.plot(d, [more(th + np.deg2rad([v, 0])) for v in d], color=SF.PAL[0], marker=SF.MK[0], markevery=6, ms=5, lw=1.6, label="added leftover / noise power")
+        ax.plot(d, J[0, 0] * np.deg2rad(d) ** 2 / 2, color=SF.PAL[1], marker=SF.MK[1], markevery=(3, 6), ms=5, ls="--", lw=1.6, label=r"parabola $\frac{1}{2}[\mathbf J]_{11}(\delta\theta_1)^2$")
+        ax.set_ylim(0, 1.5 * ax.get_ylim()[1]); ax.set_xlabel(r"$\delta\theta_1$ [deg]"); ax.set_ylabel("added"); ax.legend(loc="upper center")
+        PR._save(fig, "x_bend")
         fig, ax = SF._row(4)
         SF._ms(ax[0], l["mu"], l["sig"])
         r = np.linspace(0, 1, 50)
@@ -586,22 +645,22 @@ def new(*a, **k):
     return sl
 
 
-def boxed(sl, steps, y, yb, what, more=None):
+def boxed(sl, steps, y, yb, what, more=None, at=1):
     """The steps as in the student decks, with a frame around the slide's result."""
-    at = []
+    spots = []
 
     def rec(s, png, x, y0, *a, **k):
         r = _place(s, png, x, y0, *a, **k)
-        at.append((x, y0, *r))
+        spots.append((x, y0, *r))
         return r
     A.place = rec
-    out = _draw(sl, steps, y, yb, what, more)
+    out = _draw(sl, steps, y, yb, what, more, at)
     A.place = _place
     i = FRAME.get(what, len(steps)) - 1
     if i < 0:                                                  # every step is a result of its own
         return out
     FRAMED.append((len(B.prs.slides), what, steps[i]["title"], len(steps)))
-    x, y0, w, h = at[i]
+    x, y0, w, h = spots[i]
     fr = sl.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(x - 0.09), Inches(y0 - 0.03), Inches(w + 0.18), Inches(h + 0.02))
     fr.name = "Result"; fr.fill.background(); fr.line.color.rgb = D.RGBColor(0xC0, 0x39, 0x2B); fr.line.width = Pt(2.25); fr.shadow.inherit = False
     return out
@@ -1224,24 +1283,25 @@ def appendix(steps_of):
     for i, k in enumerate(order):
         button(sl, D.LX + 4.2 * (i // n), 1.2 + (i % n) * min(0.44, 5.5 / n), 4.05, min(0.36, 4.9 / n), f"{D.DER_NO[k]}  {SA.DER[k]['title']}", f"der_{k}", pt=11)
     button(sl, D.LX, 6.9, 4.05, 0.36, "Words you will meet", "words", pt=12); button(sl, D.LX + 4.2, 6.9, 4.05, 0.36, "Common symbols", "common", pt=12)
-    for k in order:
-        d, no = SA.DER[k], D.DER_NO[k][1:].rsplit(".", 1)[0]
+    for k, d, at in [(k, *q) for k in order for q in SA.slides(SA.DER[k])]:
+        no, (what, title, link) = D.DER_NO[k][1:].rsplit(".", 1)[0], D.der_slide(k, d, at)
         key = no_key[no]
         D.CUR.update(no=no, name="Appendix: " + (place.get("du_lp") if no == "2.5" else place.get(key) or PT.NAMES[key]), theme=TH["app"], key=key)
-        sl = new(d["title"], no=D.DER_NO[k], key=f"der_{k}")
+        sl = new(title, no=D.DER_NO[k], key=link)
+        D.der_nav(sl, k, d, at)
         for i, b in enumerate(reversed(D.DER_FROM[k])):
             button(sl, 10.35 - 1.6 * i, 0.12, 1.5, 0.34, f"◀ Back to {b}", b)
-        lines, table, cap = D.der_lines(k, steps_of), d["check"](), D.refs(d["cap"])
+        lines, table, cap = D.der_lines(d, steps_of), d["check"](), D.refs(d["cap"])
         plain = " ".join([cap] + [f"{q['title']} {q['why']}" for q in lines])
-        rows = D.rows_of(D.keys_of([q["eq"] for q in lines], [d["fig"]], plain, f"derivation {k}"))
-        yl = D.legend(sl, rows, what=d["title"]) - 0.06
-        D.draw_lines(sl, lines, D.TOP + 0.05, yl, f"derivation {k}")
+        rows = D.rows_of(D.keys_of([q["eq"] for q in lines], [d["fig"]], plain, what))
+        yl = D.legend(sl, rows, what=title) - 0.06
+        D.draw_lines(sl, lines, D.TOP + 0.05, yl, what, at=at)
         th = 0.3 + 0.3 * len(table)
         y = D.pictures(sl, [(d["fig"], cap)], D.TOP, max(yl - th, D.TOP + 1.6))
         A.text(sl, D.RX - 0.08, y - 0.04, D.RW, 0.28, "Check with real numbers", size=12, bold=True, color=B.THEMES[TH["app"]][1])
         C.table(sl, D.RX, y + 0.25, D.RW, table, {2: [2.75, 1.55], 3: [1.6, 1.35, 1.35], 4: [1.0, 1.1, 1.1, 1.1]}[len(table[0])], size=10.5, head_fill=B.THEMES[TH["app"]][0])
         if y - 0.05 + th > yl + 0.02:
-            D.NOFIT.append(f"derivation {k}: the table is {y - 0.05 + th - yl:.2f} in too tall")
+            D.NOFIT.append(f"{what}: the table is {y - 0.05 + th - yl:.2f} in too tall")
     part("", "Words you will meet", "app", "words")
     sl = new("Come back here whenever a word is new", no="", key="words")
     terms = [q for q in D.TERMS if q[0] not in PT.TERMS_DROP] + PT.TERMS_ADD

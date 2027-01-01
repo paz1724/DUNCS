@@ -159,7 +159,7 @@ TERMS_ADD = [("Own output:", "a method's angles before the final fit."), ("First
 WORDING = [
     ("the covariance from the basics", "the covariance of section 0.4"), ("The trace rule from the basics", "The trace rule of section 0.9"),
     ("; after the refine ", "; after the MAP fit "), ("it ties the angle to", "it links the angle to"), ("the network's prior", "the network's belief"),
-    ("as in the basics", "as in the problem part"), ("in the basics", "in the problem part"),
+    ("in the basics", "in the problem part"),
     ("the MAP readout", "the MAP fit"), ("MAP readout", "MAP fit"), ("a readout at the end", "a final fit"),
     ("the readout", "the MAP fit"), ("MAP pick", "MAP fit's answer"),
     ("; the last slides say why.", ": see its last slides."),

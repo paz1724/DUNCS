@@ -3,7 +3,7 @@
 The user (2026-12-27): "if there is and equation step that is not straight foreward then put a button with hyperlink to an
 appendix that shows the full mathematical derivation and explanations".
 
-DER  key -> D(title, lines, picture, caption, check). A line is (title, equation, explanation), or (topic, step number) for a
+DER  key -> D(title, lines, picture, caption, check). part and then: a derivation on several slides; `then` is the next one. A line is (title, equation, explanation), or (topic, step number) for a
      step of student_steps that the main slide leaves out. check() computes both sides of the result on the deck's own
      scenes, asserts that they agree, and returns the rows of the slide's table.
 SYM  the symbols that only these slides use
@@ -29,13 +29,35 @@ SYM = {
     "ap_Pnew": (r"\mathbf P_{\mathrm{new}}(\theta)", "keeps what all sources together explain", "--"),
     "ap_wg": (r"\varpi_g", r"softmax weight of grid angle $g$ near the peak", "--"),
     "ap_soft": (r"s_{\mathrm{soft}}", r"softness: 5\,\% of the peak's height", "--"),
-    "ap_dw": (r"\mathbf w_{\Delta}", "difference of a beam to the MVDR beam", "--"),
+    "ap_lL": (r"\lambda_{\mathrm L}", "Lagrange multiplier: a number that the condition fixes", "power"),
+    "ap_JL": (r"J_{\mathrm L}(\mathbf w)", "output power with the condition added", "power"),
+    "ap_Xi": (r"\boldsymbol\Xi", r"leftover divided by $\lambda_k$, $N\times T$", "--"),
+    "ap_Jf": (r"J_{\mathrm{few}}(\mathbf B)", "misfit plus a price per active row", "--"),
+    "ap_lf": (r"\lambda_{\mathrm f}", "price of one active row", "--"),
+    "ap_nu": (r"\nu", r"an eigenvalue of $\mathbf R_\alpha$, still unknown", "power"),
     "ap_bq": (r"q_b(b_g)", r"cost of one entry $b_g$ of the answer", "--"),
+    "ap_Yt": (r"Y_t", r"the fingerprint times the snapshot: $\mathbf a^H\mathbf x_t$", "--"),
+    "ap_pr1": (r"\Pr(\mathbf x_t\mid\theta,\alpha_t)", "probability of this snapshot for this angle and signal", "--"),
+    "ap_pha": (r"\phi_\alpha", r"phase of the signal $\alpha_t$", "rad"),
+    "ap_phh": (r"\hat\phi_\alpha", "the best phase of the signal", "rad"),
+    "ap_phY": (r"\phi_Y", r"phase of $Y_t$", "rad"),
+    "ap_gn": (r"\hat\alpha^{(n)}_t", r"antenna $n$'s own guess of the signal", "--"),
+    "ap_wn": (r"w_n", r"weight of antenna $n$'s guess; all add up to 1", "--"),
+    "ap_dal1": (r"\delta\alpha_t", "how far another signal is from the best one", "--"),
 }
 
 
-def D(title, lines, fig, cap, check):
-    return dict(title=title, lines=lines, fig=fig, cap=cap, check=check)
+def D(title, lines, fig, cap, check, part="", then=None):
+    return dict(title=title, lines=lines, fig=fig, cap=cap, check=check, part=part, then=then)
+
+
+def slides(d):
+    """[(slide, the number of its first step)] of a derivation: one, or more when the steps do not fit."""
+    out = [(d, 1)]
+    while out[-1][0]["then"]:
+        q, at = out[-1]
+        out.append((q["then"], at + len(q["lines"])))
+    return out
 
 
 # ================================================================ the numeric checks
@@ -88,14 +110,44 @@ def _ls():
     return x, a, np.vdot(a, x) / np.vdot(a, a).real, np.sum(np.abs(x) ** 2)
 
 
+def _best(ang):
+    """First snapshot of the one-source scene and one angle: |x|^2, |a|^2, Y, and the leftover of any signal."""
+    x, a = PR.D["x1"][:, 0], E.steer(ang)
+    return np.vdot(x, x).real, np.vdot(a, a).real, np.vdot(a, x), lambda v: float(np.sum(np.abs(x - a * v) ** 2)), x / a, np.abs(a) ** 2
+
+
+def c_ls_parts():
+    p, g, Y, J, _, _ = _best(PR.D["gt1"][0])
+    y, ph = abs(Y), np.exp(1j * (np.angle(Y) + np.deg2rad(60)))
+    a = float(num(p, 2)) - 2 * 5 * float(num(y, 2)) * 0.5 + float(num(g)) * 25
+    assert same(J(5 * ph), p - 2 * 5 * y * np.cos(np.deg2rad(60)) + g * 25) and num(a, 1) == num(J(5 * ph), 1)
+    return [["First snapshot, true angle", "Value"], ["Squared length of the snapshot", num(p, 2)], ["Squared length of the fingerprint", num(g)], ["Size of Y, step 5", num(y, 2)],
+            ["Size 5, 60° off Y's phase: leftover", num(J(5 * ph), 1)], ["The same by steps 5 and 6", num(a, 1)]]
+
+
 def c_ls_best():
-    x, a, al, tot = _ls()
-    r = x - a * al
-    J, f = np.sum(np.abs(r) ** 2) / tot, 1 - abs(np.vdot(a, x)) ** 2 / np.vdot(a, a).real / tot
-    worse = min(np.sum(np.abs(x - a * al * q) ** 2) / tot for q in (0.9, 1.1, np.exp(0.2j)))
-    assert same(J, f) and worse > J
-    return [["First snapshot, first path", "Share of its power"], ["Leftover, computed directly", pc(J)], ["Leftover by the formula of step 2", pc(f)],
-            ["Leftover with a signal 10 % too large", pc(np.sum(np.abs(x - a * al * 1.1) ** 2) / tot)], ["Leftover along the fingerprint", tiny(abs(np.vdot(a, r)) / tot)]]
+    p, g, Y, J, _, _ = _best(PR.D["gt1"][0])
+    y, al = abs(Y), Y / g
+    size, phase = y / g, np.angle(Y)
+    assert num(float(num(y, 2)) / float(num(g)), 2) == num(size, 2)
+    r, f = np.linspace(0, 3 * size, 3001), np.linspace(-np.pi, np.pi, 3601)                # by trying: no signal beats it
+    assert abs(r[np.argmin([J(v * np.exp(1j * phase)) for v in r])] - size) < 2e-3 * size
+    assert all(abs(np.angle(np.exp(1j * (f[np.argmin([J(s * size * np.exp(1j * v)) for v in f])] - phase)))) < 3e-3 for s in (0.3, 1, 2))
+    return [["First snapshot, true angle", "Value"], ["Best phase, step 8", deg(np.degrees(phase))], [f"Best size, step 9: {num(y, 2)} / {num(g)}", num(size, 2)],
+            ["Leftover of the best signal", num(J(al), 1)], ["Size 10 % larger", num(J(1.1 * al), 1)], ["Phase turned by 20°", num(J(al * np.exp(1j * np.deg2rad(20))), 1)], ["No signal at all", num(J(0), 1)]]
+
+
+def c_ls_why():
+    rows = [["First snapshot", "True angle", "Guess 20°"], ["Phases of the guesses"], ["Their average: size"], ["Best signal: size"], ["Left over"], ["Share of the power"]]
+    for t in (PR.D["gt1"][0], 20.0):
+        p, g, Y, J, q, w = _best(t)
+        al, f = Y / g, np.degrees(np.angle(q))
+        for d in (0.3, -0.3, 0.3j, 1 + 2j):
+            assert same(J(al + d), J(al) + g * abs(d) ** 2)
+        assert same(np.sum(w / g), 1) and same(J(al), p - abs(Y) ** 2 / g) and np.ptp(f) < 180
+        for r, v in zip(rows[1:], (f"{deg(f.min(), 0)} to {deg(f.max(), 0)}", num(abs(np.sum(w / g * q)), 2), num(abs(al), 2), num(J(al), 1), pc(J(al) / p, 1))):
+            r.append(v)
+    return rows
 
 
 def c_proj():
@@ -130,7 +182,7 @@ def c_noise_ml():
     e = np.linspace(0.5, 2, 30001) * q / N
     k = e[np.argmin(N * T * np.log(np.pi * e) + T * q / e)]
     assert abs(k / (q / N) - 1) < 1e-3
-    return [[f"{ONE.capitalize()}, best angle", "Value"], ["Leftover power Q", num(q)], ["Q divided by the 5 antennas", num(q / N)], ["Least surprise, found by trying", num(k)]]
+    return [[f"{ONE.capitalize()}, best angle", "Value"], ["Leftover power Q", num(q)], ["Q divided by the 5 antennas", num(q / N)], ["Noise power of least surprise, by trying", num(k)]]
 
 
 def c_echo_new():
@@ -263,7 +315,10 @@ def c_ridge():
     half = lambda p: int(np.sum(p > p.max() / 2))
     a, b = half(f["mn"]), half(10 ** (f["pw"][-1] / 10))
     assert a > 5 * b
-    return [[f"{TWO.capitalize()}: grid angles that hold", "Number"], ["over half the peak: plain fit", f"{a} of {f['G']:,}"], [f"the same after {f['K_run']} reweighted layers", f"{b} of {f['G']:,}"], ["true paths", "2"]]
+    q = f["pw"][-1]                                            # the last layer: both paths have a spike, one of them weaker
+    top = sorted((q[i] for i in range(1, len(q) - 1) if q[i] >= q[i - 1] and q[i] > q[i + 1]), reverse=True)
+    second = top[0] - top[1]
+    return [[f"{TWO.capitalize()}: grid angles that hold", "Number"], ["over half the peak: plain fit", f"{a} of {f['G']:,}"], [f"the same after {f['K_run']} reweighted layers", f"{b} of {f['G']:,}"], ["second spike, below the highest", f"{second:.0f} dB"]]
 
 
 def _solves():
@@ -284,16 +339,27 @@ def c_wridge():
     return [[f"{TWO.capitalize()}, price {lam:g}", "Cost, best = 1"], ["At the answer", "1.0000"], ["Answer made 5 % larger", num(J(1.05 * Bv) / j, 4)], ["Answer made 5 % smaller", num(J(0.95 * Bv) / j, 4)], ["Slope at the answer", "0 (rounding error)"]]
 
 
+def c_svd_form():
+    x, Ad, U, sv, lam, B, _ = SF.two_solves()                  # asserts that both forms agree
+    keep = 100 * sv ** 2 / (sv ** 2 + lam)
+    return [[f"First layer, {TWO}", "Value"], ["Strongest direction: kept", f"{keep[0]:.1f} %"], ["Weakest direction: kept", f"{keep[-1]:.1f} %"], ["Largest difference of the two forms", "0 (rounding error)"]]
+
+
 def c_small_inv():
     lam, x, Ad, gam, Bv, big, _ = _solves()
     d = np.abs(big - Bv).max() / np.abs(Bv).max()
-    assert d < 1e-6, d
+    Xi = (x - Ad @ big) / lam                                  # steps 2 and 3
+    assert d < 1e-6 and np.allclose(gam[:, None] * (Ad.conj().T @ Xi), big) and np.allclose(((Ad * gam) @ Ad.conj().T + lam * np.eye(len(x))) @ Xi, x), d
     n = len(gam)
-    return [[f"{TWO.capitalize()}, every 4th grid angle", "Value"], ["Unknowns of the big system", f"{n} × {n}"], ["Size of the small matrix", "5 × 5"], ["Largest difference of the two answers", "0 (rounding error)"]]
+    return [[f"{TWO.capitalize()}, every 4th grid angle", "Value"], ["Size of the big system", f"{n} × {n}"], ["Size of the small matrix", "5 × 5"], ["Largest difference of the two answers", "0 (rounding error)"]]
 
 
 def c_pnorm():
     f = lambda v, p: v ** p
+    b, d, h = PR.D["x2"][0], PR.D["x2"][1], 1e-6               # step 2: the slope of |b|^p along any change d
+    for p in (0.5, 0.01):
+        a = (np.linalg.norm(b + h * d) ** p - np.linalg.norm(b - h * d) ** p) / (2 * h)
+        assert same(a, p * np.linalg.norm(b) ** (p - 2) * np.vdot(b, d).real, 1e-6)
     return [["Strength of a row", "Cost, p = 2", "Cost, p = 0.01"]] + [[f"{v:g}", f"{f(v, 2):g}", f"{f(v, .01):.2f}"] for v in (0.01, 1, 100)] + [["A row with nothing", "0", "0"]]
 
 
@@ -346,6 +412,13 @@ def c_ista():
     lam, eps = 0.05, 1 / np.linalg.norm(Ad, 2) ** 2
     J = lambda b: 0.5 * np.sum(np.abs(x - Ad @ b) ** 2) + lam * np.sum(np.abs(b))
     b = np.zeros(Ad.shape[1], complex)
+    g = np.random.default_rng(0)
+    for _ in range(50):                                        # step 1: the bowl touches at b0 and lies above elsewhere
+        b0, v = (g.standard_normal((2, len(b))) + 1j * g.standard_normal((2, len(b)))) * .1
+        q0 = b0 + eps * Ad.conj().T @ (x - Ad @ b0)
+        bowl = lambda z: np.sum(np.abs(z - q0) ** 2) / (2 * eps)
+        fit = lambda z: 0.5 * np.sum(np.abs(x - Ad @ z) ** 2)
+        assert fit(v) <= bowl(v) + fit(b0) - bowl(b0) + 1e-9
     out, last = [["Iterations, first snapshot", "Cost", "Entries left"]], None
     for k in range(3001):
         if k in (0, 1, 10, 100, 3000):
@@ -437,7 +510,7 @@ def c_mvdr():
     for _ in range(200):
         d = g.standard_normal(5) + 1j * g.standard_normal(5)
         assert P(w + d - a * np.vdot(a, d)) >= q - 1e-9
-    assert same(q, f)
+    assert same(q, f) and np.allclose(R @ w, q * a) and same(np.vdot(w, a).real, 1)      # steps 3 to 5: the multiplier is the power
     return [[f"Beam aimed at 0°, {TWO}", "Output power"], ["Beamscan's weights", num(p, 2)], ["MVDR weights", num(q, 2)], ["By the formula of the spectrum", num(f, 2)], ["200 other allowed beams", "all higher"]]
 
 
@@ -472,11 +545,26 @@ DER = {
         ("The average removes the mixed products", r"$\hat R_{nn'}\approx\mathcal E_1\,e^{j\omega_{nn'}}\ $ for $n\ne n'$, $\qquad\hat R_{nn}\approx\mathcal E_1+\eta$", "Noise has a random phase, so its products average out. Only noise times itself stays, on the diagonal.")],
         "x_covph", f"Phases against antenna 1, {ONE}.", c_cov_phase),
     "ls_best": D("Why this is the best signal", [
-        ("Write the squared leftover out", r"$J_t=\lVert\mathbf x_t-\mathbf a\,\alpha_t\rVert^2=\lVert\mathbf x_t\rVert^2-\alpha_t\,\mathbf x_t^H\mathbf a-\overline{\alpha_t}\,\mathbf a^H\mathbf x_t+\lVert\mathbf a\rVert^2|\alpha_t|^2$", "Multiply out, as with real numbers. We write a for a(θ) here."),
-        ("Complete the square", r"$\displaystyle J_t=\lVert\mathbf a\rVert^2\,|\alpha_t-\hat\alpha_t|^2+\lVert\mathbf x_t\rVert^2-\frac{|\mathbf a^H\mathbf x_t|^2}{\lVert\mathbf a\rVert^2},\qquad\hat\alpha_t:=\frac{\mathbf a^H\mathbf x_t}{\lVert\mathbf a\rVert^2}$", "Multiply this out again and you get the first line back."),
-        ("Only one part depends on the signal", r"$\lVert\mathbf a\rVert^2\,|\alpha_t-\hat\alpha_t|^2\ \ge\ 0$, $\quad$ and it is $0$ only for $\alpha_t=\hat\alpha_t$", "A squared size is never negative. So this value of the signal gives the smallest leftover."),
-        ("What the leftover then looks like", r"$\mathbf a^H\mathbf r_t=\mathbf a^H\mathbf x_t-\lVert\mathbf a\rVert^2\,\hat\alpha_t=0$", "Nothing of it points along the fingerprint: it stands at right angles. The slides use this as a shortcut.")],
-        "st_ls", f"First snapshot of the {TWO}, first path only.", c_ls_best),
+        ("Fix one angle: which signal is the best one?", r"$\hat\alpha_t:=\arg\max_{\alpha_t}\ \Pr(\mathbf x_t\mid\theta,\alpha_t)$", "One source. The best signal makes the snapshot most probable. Every angle gets its own best signal."),
+        ("Gaussian noise: most probable means least left over", r"$\Pr(\mathbf x_t\mid\theta,\alpha_t)=\tfrac{1}{(\pi\eta)^N}\,e^{-J_t/\eta},\quad J_t:=\lVert\mathbf x_t-\mathbf a\,\alpha_t\rVert^2\quad\Rightarrow\quad\hat\alpha_t=\arg\min_{\alpha_t}J_t$", "If the guess is right, the leftover is noise, and small noise is more probable. Here a means a(θ)."),
+        ("Each snapshot can be solved alone", r"$\min_{\boldsymbol\alpha}\ \sum_tJ_t=\sum_t\ \min_{\alpha_t}J_t$", "Each leftover holds only its own signal. Changing one signal leaves the other snapshots as they are."),
+        ("Multiply the squared length out", r"$J_t=(\mathbf x_t-\mathbf a\,\alpha_t)^H(\mathbf x_t-\mathbf a\,\alpha_t)=\mathbf x_t^H\mathbf x_t-\alpha_t\,\mathbf x_t^H\mathbf a-\overline{\alpha_t}\,\mathbf a^H\mathbf x_t+|\alpha_t|^2\,\mathbf a^H\mathbf a$", "A squared length is the vector's raised H times the vector. Two brackets give four products."),
+        ("Name the product in the middle", r"$Y_t:=\mathbf a^H\mathbf x_t\quad\Rightarrow\quad J_t=\lVert\mathbf x_t\rVert^2-\alpha_t\,\overline{Y_t}-\overline{\alpha_t}\,Y_t+\lVert\mathbf a\rVert^2\,|\alpha_t|^2$", "It says how much of the snapshot looks like the fingerprint. Swapping the two vectors gives its conjugate."),
+        ("Write both complex numbers as size and phase", r"$\alpha_t=|\alpha_t|\,e^{j\phi_\alpha},\ \ Y_t=|Y_t|\,e^{j\phi_Y}\quad\Rightarrow\quad\alpha_t\,\overline{Y_t}+\overline{\alpha_t}\,Y_t=2\,|\alpha_t|\,|Y_t|\cos(\phi_\alpha-\phi_Y)$", "A number plus its conjugate is twice its real part. So the two middle products become one cosine.")],
+        "x_lsparts", "The parts of step 5 for signals with the phase of Y. Their sum, the leftover, falls first and then rises.", c_ls_parts,
+        part="what 'best' means", then=D("Why this is the best signal", [
+        ("Two real unknowns are left: the signal's size and phase", r"$J_t=\lVert\mathbf x_t\rVert^2-2\,|\alpha_t|\,|Y_t|\cos(\phi_\alpha-\phi_Y)+\lVert\mathbf a\rVert^2\,|\alpha_t|^2$", "Step 6 put into step 5. Only the part in the middle holds the phase."),
+        ("The best phase: the largest cosine", r"$\hat\phi_\alpha:=\phi_Y\quad\Rightarrow\quad\cos(\hat\phi_\alpha-\phi_Y)=1\quad\Rightarrow\quad J_t=\lVert\mathbf x_t\rVert^2-2\,|\alpha_t|\,|Y_t|+\lVert\mathbf a\rVert^2\,|\alpha_t|^2$", "The cosine is taken off, so we want its largest value: one. That holds for every size."),
+        ("The best size: where the slope is zero", r"$\displaystyle\frac{\partial J_t}{\partial|\alpha_t|}=-2\,|Y_t|+2\,\lVert\mathbf a\rVert^2\,|\alpha_t|=0\quad\Rightarrow\quad|\hat\alpha_t|=\frac{|Y_t|}{\lVert\mathbf a\rVert^2}$", "Against the size, the leftover is a parabola. At its lowest point it is flat."),
+        ("It is the lowest point, not the highest", r"$\displaystyle\frac{\partial^2J_t}{\partial|\alpha_t|^2}=2\,\lVert\mathbf a\rVert^2>0$", "The slope only grows, so the parabola opens upward. Its one flat point is its lowest point."),
+        ("Put size and phase together", r"$\displaystyle\hat\alpha_t=|\hat\alpha_t|\,e^{j\hat\phi_\alpha}=\frac{|Y_t|\,e^{j\phi_Y}}{\lVert\mathbf a\rVert^2}=\frac{\mathbf a^H\mathbf x_t}{\lVert\mathbf a\rVert^2}$", "If the fingerprint is scaled to length one, as in the beamscan, the denominator is one.")],
+        "x_bestsig", "Left: turn the phase, at the best size. Right: change the size, at the best phase.", c_ls_best, part="find it", then=D("Why this is the best signal", [
+        ("Each antenna makes its own guess", r"$\displaystyle\hat\alpha^{(n)}_t:=\frac{x_{n,t}}{a_n}=\alpha_t+\frac{\varepsilon_{n,t}}{a_n}$", "One source, true angle: antenna n hears the signal times its entry of a. Dividing undoes that."),
+        ("The best signal is the average of these guesses", r"$\displaystyle\hat\alpha_t=\frac{1}{\lVert\mathbf a\rVert^2}\sum_n\overline{a_n}\,x_{n,t}=\sum_nw_n\,\hat\alpha^{(n)}_t,\qquad w_n:=\frac{|a_n|^2}{\lVert\mathbf a\rVert^2}$", "The weights add up to one. An antenna with a larger entry of a counts more."),
+        ("Nothing of the fingerprint stays in the leftover", r"$\mathbf r_t:=\mathbf x_t-\mathbf a\,\hat\alpha_t\quad\Rightarrow\quad\mathbf a^H\mathbf r_t=Y_t-\lVert\mathbf a\rVert^2\,\hat\alpha_t=0$", "Zero by step 11: leftover and fingerprint are at right angles. The main slides start from this line."),
+        ("Any other signal is worse: a second proof", r"$\lVert\mathbf x_t-\mathbf a\,(\hat\alpha_t+\delta\alpha_t)\rVert^2=\lVert\mathbf r_t-\mathbf a\,\delta\alpha_t\rVert^2=\lVert\mathbf r_t\rVert^2+\lVert\mathbf a\rVert^2\,|\delta\alpha_t|^2$", "The mixed products are zero by step 14. So every change of the signal adds power."),
+        ("What the best signal leaves over", r"$\displaystyle J^{\min}_t:=\lVert\mathbf r_t\rVert^2=\lVert\mathbf x_t\rVert^2-\frac{|Y_t|^2}{\lVert\mathbf a\rVert^2}$", "Put the best size into step 8. It is the whole power minus the explained power.")],
+        "x_guesses", "The five antennas' guesses, first snapshot. At 20° they disagree, so more is left over.", c_ls_why, part="why it makes sense"))),
     "proj": D("What a projector does", [
         ("Projecting twice changes nothing more", r"$\displaystyle\mathbf P_A\mathbf P_A=\frac{\mathbf a\,(\mathbf a^H\mathbf a)\,\mathbf a^H}{\lVert\mathbf a\rVert^4}=\frac{\mathbf a\,\mathbf a^H}{\lVert\mathbf a\rVert^2}=\mathbf P_A$", "The bracket in the middle is a number: the squared length. It cancels. We write a for a(θ)."),
         ("The two parts are at right angles", r"$(\mathbf P_A\mathbf x_t)^H\,\mathbf P_A^{\perp}\mathbf x_t=\mathbf x_t^H\,\mathbf P_A(\mathbf I-\mathbf P_A)\,\mathbf x_t=\mathbf x_t^H(\mathbf P_A-\mathbf P_A)\,\mathbf x_t=0$", "A projector equals its own conjugate transpose. Then use the first line."),
@@ -484,21 +572,23 @@ DER = {
         ("The same holds for several fingerprints", r"$\mathbf P_A=\mathbf A(\mathbf A^H\mathbf A)^{-1}\mathbf A^H\ \Rightarrow\ \mathbf P_A\mathbf P_A=\mathbf A(\mathbf A^H\mathbf A)^{-1}(\mathbf A^H\mathbf A)(\mathbf A^H\mathbf A)^{-1}\mathbf A^H=\mathbf P_A$", "A matrix times its inverse is the identity, so the middle disappears.")],
         "x_ls", f"First snapshot of the {TWO}, first path only. To scale.", c_proj),
     "loglik": D("From a product of densities to a sum", [
-        ("The logarithm turns a product into a sum", r"$\displaystyle-\ln\Pr(\mathbf X\mid\boldsymbol\theta)=-\ln\prod_{n,t}\Pr(\varepsilon_{n,t})=-\sum_{n,t}\ln\Pr(\varepsilon_{n,t})$", "The rule ln(ab) = ln a + ln b, used again and again."),
+        ("The logarithm turns a product into a sum", r"$\displaystyle-\ln\Pr(\mathbf X\mid\boldsymbol\theta,\boldsymbol\alpha,\eta)=-\ln\prod_{n,t}\Pr(\varepsilon_{n,t})=-\sum_{n,t}\ln\Pr(\varepsilon_{n,t})$", "The rule ln(ab) = ln a + ln b, used again and again."),
         ("Put the bell curve in", r"$\displaystyle-\ln\Pr(\varepsilon_{n,t})=-\ln\Big(\frac1{\pi\eta}\,e^{-|\varepsilon_{n,t}|^2/\eta}\Big)=\ln(\pi\eta)+\frac{|\varepsilon_{n,t}|^2}{\eta}$", "The logarithm undoes the exponential."),
-        ("The first part is the same for every entry", r"$\displaystyle\sum_{n,t}\ln(\pi\eta)=NT\ln(\pi\eta)$", "There are N antennas times T snapshots."),
-        ("Collect the second part snapshot by snapshot", r"$\displaystyle\sum_{n}|\varepsilon_{n,t}|^2=\lVert\boldsymbol\varepsilon_t\rVert^2=\lVert\mathbf x_t-\mathbf A\boldsymbol\alpha_t\rVert^2$", "Squared sizes added over the antennas are a squared length. Noise is what the guess leaves over.")],
+        ("The first part is the same for every entry", r"$\sum_{n,t}\ln(\pi\eta)=NT\ln(\pi\eta)$", "There are N antennas times T snapshots."),
+        ("Collect the second part snapshot by snapshot", r"$\displaystyle\sum_{n}|\varepsilon_{n,t}|^2=\lVert\boldsymbol\varepsilon_t\rVert^2=\lVert\mathbf x_t-\mathbf A\boldsymbol\alpha_t\rVert^2$", "Squared sizes added over the antennas are a squared length. Noise is what the guess leaves over."),
+        ("Add both parts", r"$\displaystyle-\ln\Pr(\mathbf X\mid\boldsymbol\theta,\boldsymbol\alpha,\eta)=NT\ln(\pi\eta)+\frac1\eta\sum_t\lVert\mathbf x_t-\mathbf A\boldsymbol\alpha_t\rVert^2$", "The noise power is the same in every snapshot, so it stands in front of the sum.")],
         "x_surprise", "The surprise of one noise value (the formula).", c_loglik),
     "trace": D("The trace rule: from snapshots to the covariance", [
-        ("Projecting twice changes nothing more", r"$\lVert\mathbf P_A^{\perp}\mathbf x_t\rVert^2=\mathbf x_t^H\mathbf P_A^{\perp H}\mathbf P_A^{\perp}\mathbf x_t=\mathbf x_t^H\mathbf P_A^{\perp}\mathbf x_t$", "The matrix equals its own conjugate transpose, and applied twice it is the same."),
-        ("Write the product as a double sum", r"$\displaystyle\mathbf x_t^H\mathbf P_A^{\perp}\mathbf x_t=\sum_{n}\sum_{n'}\overline{x_{n,t}}\,P^{\perp}_{nn'}\,x_{n',t}=\sum_{n}\sum_{n'}P^{\perp}_{nn'}\,x_{n',t}\,\overline{x_{n,t}}$", "Plain numbers may change places. The last two factors are one entry of the snapshot's own small matrix."),
-        ("basics.lik", 4),
+        ("Projecting twice changes nothing more", r"$J^{\min}_t=\lVert\mathbf P_A^{\perp}\mathbf x_t\rVert^2=\mathbf x_t^H\mathbf P_A^{\perp H}\mathbf P_A^{\perp}\mathbf x_t=\mathbf x_t^H\mathbf P_A^{\perp}\mathbf x_t$", "The matrix equals its own conjugate transpose, and applied twice it is the same."),
+        ("Write the product as a double sum", r"$\displaystyle\mathbf x_t^H\mathbf P_A^{\perp}\mathbf x_t=\sum_{n}\sum_{n'}\overline{x_{n,t}}\,P^{\perp}_{nn'}\,x_{n',t}=\sum_{n}\sum_{n'}P^{\perp}_{nn'}\,x_{n',t}\,\overline{x_{n,t}}$", "Plain numbers may change places."),
+        ("Name the snapshot's own small matrix", r"$\mathbf S_t:=\mathbf x_t\mathbf x_t^H$, $\quad$ its entry in row $n'$, column $n$ is $\ x_{n',t}\,\overline{x_{n,t}}$", "These are the last two factors of the double sum."),
+        ("The double sum is a trace", r"$\displaystyle J^{\min}_t=\sum_n\Big(\sum_{n'}P^{\perp}_{nn'}\,x_{n',t}\,\overline{x_{n,t}}\Big)=\sum_n\big[\mathbf P_A^{\perp}\mathbf S_t\big]_{nn}=\operatorname{tr}[\mathbf P_A^{\perp}\mathbf S_t]$", "The inner sum is a matrix product, row times column. The outer sum adds up its diagonal."),
         ("Average: the covariance appears", r"$\displaystyle\frac1T\sum_t\operatorname{tr}[\mathbf P_A^{\perp}\mathbf S_t]=\operatorname{tr}\Big[\mathbf P_A^{\perp}\,\frac1T\sum_t\mathbf S_t\Big]=\operatorname{tr}[\mathbf P_A^{\perp}\hat{\mathbf R}]=Q(\boldsymbol\theta)$", "The first matrix is the same for all snapshots, so it can stay outside the average.")],
         "st_lik", f"What this number decides: the most likely angle, {ONE}.", c_trace),
     "noise_ml": D("The best noise power, put back in", [
-        ("What depends on the noise power?", r"$\displaystyle\mathcal U(\boldsymbol\theta)=NT\ln(\pi\eta)+\frac{T\,Q(\boldsymbol\theta)}{\eta}$", "A small noise power makes the first part small, but the second one large."),
-        ("basics.lik", 6),
-        ("The slope in detail", r"$\displaystyle\frac{NT}{\eta}-\frac{T\,Q(\boldsymbol\theta)}{\eta^2}=0\quad\Rightarrow\quad N\,\eta=Q(\boldsymbol\theta)$", "Multiply by the squared noise power and divide by T."),
+        ("Put the best signals in", r"$\displaystyle\mathcal U=NT\ln(\pi\eta)+\frac1\eta\sum_tJ^{\min}_t=NT\ln(\pi\eta)+\frac{T\,Q(\boldsymbol\theta)}{\eta}$", "Each snapshot leaves its smallest leftover. Their sum is T times the average leftover Q."),
+        ("Set the slope in η to zero", r"$\displaystyle\frac{\partial\,\mathcal U}{\partial\eta}=\frac{NT}{\eta}-\frac{T\,Q(\boldsymbol\theta)}{\eta^2}=0$", "A small η makes the first part small and the second one large. In between lies the best value."),
+        ("Solve for the noise power", r"$\displaystyle N\,\eta=Q(\boldsymbol\theta)\ \Rightarrow\ \hat\eta=\frac{Q(\boldsymbol\theta)}{N}$", "Multiply by the squared noise power and divide by T. The result is the leftover per antenna."),
         ("Put it back in", r"$\displaystyle\mathcal U_{\min}(\boldsymbol\theta)=NT\ln\frac{\pi\,Q(\boldsymbol\theta)}{N}+NT=NT\ln Q(\boldsymbol\theta)+\text{const}$", "The second part becomes NT. All numbers without an angle go into the constant.")],
         "x_noiseml", f"The {ONE} at its best angle.", c_noise_ml),
     "echo_new": D("How much of an echo is a copy?", [
@@ -572,22 +662,23 @@ DER = {
         "music_eig", f"Eigenvalues of the {TWO}.", c_eig_power),
     "noise_perp": D("Why the noise directions touch no source", [
         ("music.noise", 1),
-        ("music.noise", 3),
-        ("Apply the ideal covariance to such a direction", r"$\mathbf R\,\mathbf e_\perp=\mathbf A\mathbf R_\alpha\,(\mathbf A^H\mathbf e_\perp)+\eta\,\mathbf I\,\mathbf e_\perp=\mathbf 0+\eta\,\mathbf e_\perp$", "The bracket is zero by the line before. Only the noise is left: an eigenvector with eigenvalue η."),
-        ("music.noise", 5),
-        ("So the weakest eigenvectors are the noise", r"$\nu_1\ge\nu_2>\eta=\nu_3=\nu_4=\nu_5$", "Two sources, five antennas. With real data the last three are only nearly equal.")],
+        ("Count the directions", r"$\operatorname{rank}\big(\mathbf A\mathbf R_\alpha\mathbf A^H\big)=M\ \Rightarrow\ N-M$ of its eigenvalues are zero $\ \Rightarrow\ N-M$ eigenvalues of $\mathbf R$ equal $\eta$", "True for different angles, and signals that are not perfect copies. Adding η·I adds η to every eigenvalue."),
+        ("Take one of these eigenvectors", r"$\mathbf R\,\mathbf e_i=\eta\,\mathbf e_i\ \Rightarrow\ \mathbf A\mathbf R_\alpha\mathbf A^H\mathbf e_i+\eta\,\mathbf e_i=\eta\,\mathbf e_i\ \Rightarrow\ \mathbf A\mathbf R_\alpha\mathbf A^H\mathbf e_i=\mathbf 0$", "Put the first line in. The noise term stands on both sides and cancels."),
+        ("Multiply from the left by the same eigenvector", r"$\big(\mathbf A^H\mathbf e_i\big)^H\,\mathbf R_\alpha\,\big(\mathbf A^H\mathbf e_i\big)=0\ \Rightarrow\ \mathbf A^H\mathbf e_i=\mathbf 0$", "The signals' matrix gives every other vector a positive power. So the bracket itself must be zero."),
+        ("So the noise directions miss every fingerprint", r"$\mathbf E_n=[\mathbf e_{M+1}\,\cdots\,\mathbf e_N]\ \Rightarrow\ \mathbf a(\theta_m)^H\mathbf E_n=\mathbf 0$ $\ $ for every source $m$", "This holds for each of these eigenvectors. With real data it is only nearly zero.")],
         "x_perp", "A drawing: a noise direction and the plane of the sources.", c_noise_perp),
-    "coh_ev": D("The two eigenvalues of two alike paths", [
-        ("An eigenvalue makes the determinant zero", r"$\det(\mathbf R_\alpha-\nu_{+}\mathbf I)=(\mathcal E_1-\nu_{+})^2-|c_{12}|^2=0$", "Two equally strong paths. The determinant of a 2 by 2 matrix: diagonal product minus the other product."),
-        ("Take the root: two answers", r"$\mathcal E_1-\nu_{+}=-|c_{12}|\ \Rightarrow\ \nu_{+}=\mathcal E_1+|c_{12}|,\qquad\mathcal E_1-\nu_{-}=|c_{12}|\ \Rightarrow\ \nu_{-}=\mathcal E_1-|c_{12}|$", "The root may be positive or negative."),
-        ("Put the likeness in", r"$|c_{12}|=\varrho\,\mathcal E_1\ \Rightarrow\ \nu_{+}=\mathcal E_1(1+\varrho),\quad\nu_{-}=\mathcal E_1(1-\varrho)$", "For equally strong paths, the average product is the likeness times the power."),
+    "coh_ev": D("The two eigenvalues of the signals' matrix", [
+        ("An eigenvalue makes the determinant zero", r"$\det(\mathbf R_\alpha-\nu\,\mathbf I)=(\mathcal E_1-\nu)^2-|c_{12}|^2=0$", "Two equally strong paths. The determinant of a 2 by 2 matrix: diagonal product minus the other product."),
+        ("Take the root: two answers", r"$\mathcal E_1-\nu=\pm|c_{12}|\ \Rightarrow\ \nu_{+}=\mathcal E_1+|c_{12}|,\qquad\nu_{-}=\mathcal E_1-|c_{12}|$", "The root may be positive or negative. So there are two eigenvalues."),
+        ("Put the likeness in", r"$|c_{12}|=\varrho\,\mathcal E_1\ \Rightarrow\ \nu_{+}=\mathcal E_1(1+\varrho),\quad\nu_{-}=\mathcal E_1(1-\varrho)$", "These are powers in the signals' matrix. In the data, the fingerprints change the values, but not how many there are."),
         ("music.coh", 4)],
         "x_cohev", "Both eigenvalues against the likeness (the formula).", c_coh_ev),
     "ridge": D("The plain fit, and why it smears", [
         ("mfocuss.dict", 5),
-        ("Its slope is zero at the best answer", r"$-\tilde{\mathbf A}^H(\mathbf X-\tilde{\mathbf A}\mathbf B_{\mathrm r})+\lambda_k\mathbf B_{\mathrm r}=\mathbf 0\ \Rightarrow\ \big(\tilde{\mathbf A}^H\tilde{\mathbf A}+\lambda_k\mathbf I\big)\mathbf B_{\mathrm r}=\tilde{\mathbf A}^H\mathbf X$", "Misfit pulls one way, price the other. At the best answer both are equal."),
-        ("mfocuss.dict", 6),
-        ("Why it smears", r"$\mathbf B_{\mathrm r}=\tilde{\mathbf A}^H\,\big(\cdots\big)$: $\quad$ row $g$ is $\ \tilde{\mathbf a}_g^H\big(\cdots\big)$", "Neighbouring angles have nearly the same fingerprint, so their rows are nearly the same too.")],
+        ("Set its slope to zero", r"$\tilde{\mathbf A}^H(\mathbf X-\tilde{\mathbf A}\mathbf B_{\mathrm r})=\lambda_k\,\mathbf B_{\mathrm r}$", "The misfit pulls one way, the price the other. At the best answer both are equal."),
+        ("Name the scaled leftover", r"$\boldsymbol\Xi:=(\mathbf X-\tilde{\mathbf A}\mathbf B_{\mathrm r})/\lambda_k\ \Rightarrow\ \mathbf B_{\mathrm r}=\tilde{\mathbf A}^H\boldsymbol\Xi$", "This is step 2, divided by the price. The whole answer comes from this small matrix."),
+        ("Put the answer back into the leftover", r"$\lambda_k\boldsymbol\Xi=\mathbf X-\tilde{\mathbf A}\tilde{\mathbf A}^H\boldsymbol\Xi\ \Rightarrow\ \big(\tilde{\mathbf A}\tilde{\mathbf A}^H+\lambda_k\mathbf I\big)\,\boldsymbol\Xi=\mathbf X$", "Only an N by N matrix has to be inverted now. Step 3 then gives the answer."),
+        ("mfocuss.dict", 6)],
         "mf_mn", f"Row powers, {TWO}: the plain fit, and MFOCUSS's last layer.", c_ridge),
     "wridge": D("The weighted fit: set the slope to zero", [
         ("Write the price with a matrix", r"$\displaystyle\sum_gc_g\lVert\mathbf B_{g,:}\rVert^2=\lambda_k\operatorname{tr}\big[\mathbf B^H\boldsymbol\Gamma^{-1}\mathbf B\big]$", "The inverse of a diagonal matrix holds one over each weight."),
@@ -596,16 +687,24 @@ DER = {
         ("mfocuss.solve", 3)],
         "x_price", f"Start weights and prices, {TWO}.", c_wridge),
     "small_inv": D("A small matrix solves the big system", [
-        ("Try this answer in the big system", r"$\mathbf B=\boldsymbol\Gamma\tilde{\mathbf A}^H\mathbf M_\gamma^{-1}\mathbf X,\qquad\mathbf M_\gamma=\tilde{\mathbf A}\boldsymbol\Gamma\tilde{\mathbf A}^H+\lambda_k\mathbf I$", "We show that it solves the system of the derivation before."),
-        ("Multiply out the left side", r"$\big(\tilde{\mathbf A}^H\tilde{\mathbf A}+\lambda_k\boldsymbol\Gamma^{-1}\big)\,\boldsymbol\Gamma\tilde{\mathbf A}^H=\tilde{\mathbf A}^H\tilde{\mathbf A}\boldsymbol\Gamma\tilde{\mathbf A}^H+\lambda_k\tilde{\mathbf A}^H$", "In the second product, the weights and their inverse cancel."),
-        ("Take the common factor out", r"$=\tilde{\mathbf A}^H\big(\tilde{\mathbf A}\boldsymbol\Gamma\tilde{\mathbf A}^H+\lambda_k\mathbf I\big)=\tilde{\mathbf A}^H\mathbf M_\gamma$", "The small matrix appears."),
-        ("Put the rest of the answer behind it", r"$\big(\tilde{\mathbf A}^H\tilde{\mathbf A}+\lambda_k\boldsymbol\Gamma^{-1}\big)\,\mathbf B=\tilde{\mathbf A}^H\mathbf M_\gamma\,\mathbf M_\gamma^{-1}\mathbf X=\tilde{\mathbf A}^H\mathbf X$", "This is the right side of the big system. So the answer is correct.")],
+        ("The big system from before", r"$\tilde{\mathbf A}^H(\mathbf X-\tilde{\mathbf A}\mathbf B)=\lambda_k\boldsymbol\Gamma^{-1}\mathbf B$", "1,701 unknowns per snapshot, one for every grid angle."),
+        ("Name the scaled leftover", r"$\boldsymbol\Xi:=(\mathbf X-\tilde{\mathbf A}\mathbf B)/\lambda_k\ \Rightarrow\ \mathbf B=\boldsymbol\Gamma\tilde{\mathbf A}^H\boldsymbol\Xi$", "Divide step 1 by the price and multiply by the weights. So N numbers per snapshot build the answer."),
+        ("Put the answer back into the leftover", r"$\lambda_k\boldsymbol\Xi=\mathbf X-\tilde{\mathbf A}\boldsymbol\Gamma\tilde{\mathbf A}^H\boldsymbol\Xi\ \Rightarrow\ \big(\tilde{\mathbf A}\boldsymbol\Gamma\tilde{\mathbf A}^H+\lambda_k\mathbf I\big)\,\boldsymbol\Xi=\mathbf X$", "Sort the terms. This is a small system: only N unknowns per snapshot."),
+        ("Solve the small system: this is the answer", r"$\mathbf M_\gamma:=\tilde{\mathbf A}\boldsymbol\Gamma\tilde{\mathbf A}^H+\lambda_k\mathbf I\ \Rightarrow\ \boldsymbol\Xi=\mathbf M_\gamma^{-1}\mathbf X\ \Rightarrow\ \mathbf B=\boldsymbol\Gamma\tilde{\mathbf A}^H\,\mathbf M_\gamma^{-1}\,\mathbf X$", "Put it into step 2. This is the textbook formula of the slide.")],
         "x_dict", f"The sizes: few antennas, many angles. {TWO.capitalize()}, coarse grid.", c_small_inv),
+    "svd_form": D("The same answer, one direction at a time", [
+        ("Put the directions into the small matrix", r"$\mathbf M_\gamma=\tilde{\mathbf A}\boldsymbol\Gamma\tilde{\mathbf A}^H+\lambda_k\mathbf I=\mathbf U_\gamma\operatorname{diag}(\varsigma_i^2)\,\mathbf U_\gamma^H+\lambda_k\mathbf I$", "Use the split of the slide twice. The turn V meets its own reverse, and both cancel."),
+        ("The price adds to every direction alike", r"$\mathbf M_\gamma=\mathbf U_\gamma\operatorname{diag}(\varsigma_i^2+\lambda_k)\,\mathbf U_\gamma^H$", "Five directions fill the whole space of five antennas. So U times its reverse is the unit matrix."),
+        ("Now the inverse is easy", r"$\mathbf M_\gamma^{-1}=\mathbf U_\gamma\operatorname{diag}\Big(\dfrac{1}{\varsigma_i^2+\lambda_k}\Big)\,\mathbf U_\gamma^H$", "Turn, divide each direction by its own number, and turn back."),
+        ("Split the matrix in front in the same way", r"$\boldsymbol\Gamma\tilde{\mathbf A}^H=\boldsymbol\Gamma^{1/2}\big(\tilde{\mathbf A}\boldsymbol\Gamma^{1/2}\big)^H=\boldsymbol\Gamma^{1/2}\,\mathbf V_\gamma\operatorname{diag}(\varsigma_i)\,\mathbf U_\gamma^H$", "The weights are positive numbers, so their roots exist."),
+        ("Multiply: one factor per direction is left", r"$\mathbf B=\boldsymbol\Gamma\tilde{\mathbf A}^H\,\mathbf M_\gamma^{-1}\,\mathbf X=\boldsymbol\Gamma^{1/2}\,\mathbf V_\gamma\operatorname{diag}\Big(\dfrac{\varsigma_i}{\varsigma_i^2+\lambda_k}\Big)\,\mathbf U_\gamma^H\mathbf X$", "The inner turns cancel again. This is the textbook answer of the slide.")],
+        "x_gain", f"The fit keeps ς²/(ς²+λ) of a direction: its factor, times ς. Points: the five directions, {TWO}.", c_svd_form),
     "pnorm": D("From 'few rows' to the new weights", [
-        ("Why a tiny exponent counts rows", r"$p_k\to0:\qquad\lVert\mathbf B_{g,:}\rVert^{\,p_k}\to1\ $ for every active row, $\quad0$ for an empty row", "Any positive number to the power of nearly zero is nearly one. See the table."),
-        ("mfocuss.reweight", 2),
-        ("Write one over the price with the row's power", r"$\displaystyle\frac1{c^\star_g}=\lVert\mathbf B_{g,:}\rVert^{\,2-p_k}=\big(\lVert\mathbf B_{g,:}\rVert^2\big)^{1-p_k/2}=(T\,E_g)^{1-p_k/2}$", "The row's average power is its squared length, divided by the number of snapshots."),
-        ("Drop the constant", r"$\gamma_g:=E_g^{\,1-p_k/2}$", "The factor with T is the same for all rows. It only acts like another price λ.")],
+        ("Ask for a good fit with few rows", r"$\displaystyle J_{\mathrm{few}}(\mathbf B):=\lVert\mathbf X-\tilde{\mathbf A}\mathbf B\rVert_F^2+\lambda_{\mathrm f}\sum_g\lVert\mathbf B_{g,:}\rVert^{\,p_k}$", "With a tiny exponent, each active row costs about one. See the table."),
+        ("The slope of one row's price", r"$\lambda_{\mathrm f}\lVert\mathbf B_{g,:}\rVert^{\,p_k}$ $\ $ has the slope $\ \ p_k\,\lambda_{\mathrm f}\,\lVert\mathbf B_{g,:}\rVert^{\,p_k-2}\;\mathbf B_{g,:}$", "The chain rule, as for a plain power. The slope points along the row itself."),
+        ("Set the slope of the whole cost to zero", r"$\tilde{\mathbf A}^H(\mathbf X-\tilde{\mathbf A}\mathbf B)=\tfrac{p_k}{2}\,\lambda_{\mathrm f}\operatorname{diag}\big(\lVert\mathbf B_{g,:}\rVert^{\,p_k-2}\big)\,\mathbf B$", "The slope of the misfit carries a factor of two. We divided by it."),
+        ("Compare with the weighted fit", r"$\displaystyle\frac{\lambda_k}{\gamma_g}=\tfrac{p_k}{2}\,\lambda_{\mathrm f}\,\lVert\mathbf B_{g,:}\rVert^{\,p_k-2}\ \Rightarrow\ \gamma_g\propto\lVert\mathbf B_{g,:}\rVert^{\,2-p_k}$", "Both have the same left side. So this is a weighted fit whose weights depend on B."),
+        ("Take the rows of the last layer", r"$\gamma_g:=E_g^{\,1-p_k/2},\qquad E_g=\lVert\mathbf B_{g,:}\rVert^2/T$", "The square root of the power is the length. Constant factors only act like another price λ.")],
         "x_pnorm", "What a row costs for four exponents (the formula).", c_pnorm),
     "feats": D("The features in detail", [
         ("mft.net", 2),
@@ -613,29 +712,31 @@ DER = {
         ("mft.net", 4),
         ("Ratios in decibels", r"$\operatorname{dB}(\nu_1/\nu_2),\quad\operatorname{dB}(\nu_2/\nu_3),\quad\ln(\nu_1/\nu_N)$", "How far the strongest directions stand above the next ones. All features are ratios, so loudness cancels.")],
         "st_feat", f"Eigenvalue shares, and the beamscan's peak and mean, {TWO}.", c_feats),
-    "wls": D("Least squares with a fair ruler", [
-        ("iaa.fit", 3),
-        ("iaa.fit", 4),
-        ("Set the slope to zero", r"$\tilde{\mathbf a}_g^H\,\mathbf R_{\eta,\bar g}^{-1}\,\big(\mathbf x_t-\tilde{\mathbf a}_g\,\hat\alpha_{g,t}\big)=0$", "As in plain least squares: nothing is left along the fingerprint, now measured with the new ruler."),
-        ("Solve for the signal", r"$\displaystyle\hat\alpha_{g,t}=\frac{\tilde{\mathbf a}_g^H\,\mathbf R_{\eta,\bar g}^{-1}\,\mathbf x_t}{\tilde{\mathbf a}_g^H\,\mathbf R_{\eta,\bar g}^{-1}\,\tilde{\mathbf a}_g}$", "The slide uses the full covariance instead. The next derivation shows that the answer is the same.")],
+    "wls": D("Why the inverse covariance: the others are Gaussian noise", [
+        ("What this angle does not explain", r"$\mathbf r_{g,t}:=\mathbf x_t-\tilde{\mathbf a}_g\,\alpha_{g,t}$, $\quad$ with the covariance $\mathbf R_{\eta,\bar g}$", "It holds the signals of all other angles. We treat them as noise."),
+        ("The bell curve of such noise", r"$\Pr(\mathbf x_t\mid\alpha_{g,t})\ \propto\ \exp\big(-\mathbf r_{g,t}^H\,\mathbf R_{\eta,\bar g}^{-1}\,\mathbf r_{g,t}\big)$", "For plain noise the matrix is η·I, and this is the bell curve that we know."),
+        ("Most probable means least J", r"$\arg\max\Pr(\mathbf x_t\mid\alpha_{g,t})=\arg\min J_g,\qquad J_g:=\mathbf r_{g,t}^H\,\mathbf R_{\eta,\bar g}^{-1}\,\mathbf r_{g,t}$", "Take the logarithm; the minus turns max into min. Directions where the others are strong count less."),
+        ("Set the slope to zero", r"$\tilde{\mathbf a}_g^H\,\mathbf R_{\eta,\bar g}^{-1}\,\big(\mathbf x_t-\tilde{\mathbf a}_g\,\hat\alpha_{g,t}\big)=0$", "As in plain least squares: nothing is left along the fingerprint, now with the inverse in between."),
+        ("Solve for the signal", r"$\displaystyle\hat\alpha_{g,t}=\frac{\tilde{\mathbf a}_g^H\,\mathbf R_{\eta,\bar g}^{-1}\,\mathbf x_t}{\tilde{\mathbf a}_g^H\,\mathbf R_{\eta,\bar g}^{-1}\,\tilde{\mathbf a}_g}$", "The next derivation shows that the full covariance gives the same answer.")],
         "x_iaaw", f"What a fit at 0° lets through, {TWO}.", c_wls),
     "one_inv": D("One inverse serves every angle", [
         ("Add the angle back", r"$\mathbf R_\eta=\mathbf R_{\eta,\bar g}+\eta_g\,\tilde{\mathbf a}_g\tilde{\mathbf a}_g^H$", "This is how the covariance without angle g was made."),
         ("Multiply from the left", r"$\tilde{\mathbf a}_g^H\mathbf R_{\eta,\bar g}^{-1}\,\mathbf R_\eta=\tilde{\mathbf a}_g^H+\eta_g\,\big(\tilde{\mathbf a}_g^H\mathbf R_{\eta,\bar g}^{-1}\tilde{\mathbf a}_g\big)\,\tilde{\mathbf a}_g^H$", "The bracket is one number. So the right side is a number times the fingerprint, laid down."),
-        ("iaa.fit", 6),
+        ("Collect this number", r"$\displaystyle\tilde{\mathbf a}_g^H\mathbf R_{\eta,\bar g}^{-1}\,\mathbf R_\eta=\frac{1}{q_g}\,\tilde{\mathbf a}_g^H,\qquad q_g:=\frac{1}{1+\eta_g\,\tilde{\mathbf a}_g^H\mathbf R_{\eta,\bar g}^{-1}\tilde{\mathbf a}_g}$", "We only give the factor a name."),
+        ("Multiply from the right by the full inverse", r"$\tilde{\mathbf a}_g^H\mathbf R_\eta^{-1}=q_g\,\tilde{\mathbf a}_g^H\mathbf R_{\eta,\bar g}^{-1}$", "The full covariance cancels on the left side. So the two inverses differ by one factor only."),
         ("The factor cancels in the fraction", r"$\displaystyle\frac{\tilde{\mathbf a}_g^H\mathbf R_\eta^{-1}\mathbf x_t}{\tilde{\mathbf a}_g^H\mathbf R_\eta^{-1}\tilde{\mathbf a}_g}=\frac{q_g\,\tilde{\mathbf a}_g^H\mathbf R_{\eta,\bar g}^{-1}\mathbf x_t}{q_g\,\tilde{\mathbf a}_g^H\mathbf R_{\eta,\bar g}^{-1}\tilde{\mathbf a}_g}=\hat\alpha_{g,t}$", "So one inverse of the full covariance is enough for all 1,701 angles.")],
         "iaa_idea", f"The power map after some passes, {TWO}.", c_one_inv),
     "ista": D("The step and the bend", [
-        ("The slope of the misfit", r"$\displaystyle\tfrac12\lVert\mathbf x_t-\tilde{\mathbf A}\mathbf b\rVert^2$ $\quad$ has the slope $\quad-\tilde{\mathbf A}^H(\mathbf x_t-\tilde{\mathbf A}\mathbf b)=-\tilde{\mathbf A}^H\mathbf r^{(k)}$", "Walking against the slope lowers the misfit. That is the step of the slide."),
-        ("After that step, each entry settles its own price", r"$q_b(b_g):=\tfrac12\,|b_g-\hat b_g|^2+\epsilon_{\mathrm s}\lambda_{\mathrm s}\,|b_g|$", "It should stay close to the step's value, but every size costs. This is the second part of the cost."),
-        ("For a positive entry, set the slope to zero", r"$b_g-\hat b_g+\epsilon_{\mathrm s}\lambda_{\mathrm s}=0\ \Rightarrow\ b_g=\hat b_g-\epsilon_{\mathrm s}\lambda_{\mathrm s}$", "The entry shrinks by a fixed amount."),
-        ("If that would be negative, zero is best", r"$|\hat b_g|\le\epsilon_{\mathrm s}\lambda_{\mathrm s}\ \Rightarrow\ b_g=0$", "Small entries disappear. Negative or complex entries shrink in the same way and keep their direction.")],
+        ("Replace the misfit by a simple bowl above it", r"$\displaystyle\tfrac12\lVert\mathbf x_t-\tilde{\mathbf A}\mathbf b\rVert^2\ \le\ \frac{1}{2\epsilon_{\mathrm s}}\big\lVert\mathbf b-\hat{\mathbf b}^{(k)}\big\rVert^2+\text{const},\quad\hat{\mathbf b}^{(k)}=\mathbf b^{(k)}+\epsilon_{\mathrm s}\tilde{\mathbf A}^H\big(\mathbf x_t-\tilde{\mathbf A}\mathbf b^{(k)}\big)$", "Both agree at the last answer, in value and slope. The bowl lies above if the step size is small."),
+        ("Add the price: every entry has its own cost", r"$q_b(b_g):=\tfrac12\,|b_g-\hat b_g|^2+\epsilon_{\mathrm s}\lambda_{\mathrm s}\,|b_g|$", "In the bowl the entries do not mix. We multiplied the cost by the step size."),
+        ("If the entry is not zero, set the slope to zero", r"$\displaystyle b_g-\hat b_g+\epsilon_{\mathrm s}\lambda_{\mathrm s}\,\frac{b_g}{|b_g|}=0\ \Rightarrow\ |b_g|=|\hat b_g|-\epsilon_{\mathrm s}\lambda_{\mathrm s}$", "The entry keeps its direction and becomes shorter by a fixed amount."),
+        ("If that would be negative, zero is best", r"$|\hat b_g|\le\epsilon_{\mathrm s}\lambda_{\mathrm s}\ \Rightarrow\ b_g=0$", "Small entries disappear. Both cases together are the bend of the slide.")],
         "st_soft", "The bend: input entry against output entry (the formula).", c_ista),
     "logit": D("Why the shifted settings stay between 0 and 1", [
         ("du.learn", 2),
         ("The sigmoid is the way back", r"$\displaystyle\operatorname{sigmoid}(u_k)=\frac{1}{1+e^{-u_k}}=\frac{1}{1+(1-\lambda^0_k)/\lambda^0_k}=\lambda^0_k$", "Put the logarithm in. Without a shift we get the start value back."),
         ("With a shift", r"$\displaystyle\lambda_k=\operatorname{sigmoid}\big(u_k+\Delta^{\lambda}_k\big)=\frac{\lambda^0_k\,e^{\Delta^{\lambda}_k}}{(1-\lambda^0_k)+\lambda^0_k\,e^{\Delta^{\lambda}_k}}$", "The numerator is one part of the denominator. So the result is always between zero and one."),
-        ("For a small start value", r"$\lambda_k\approx\lambda^0_k\,e^{\Delta^{\lambda}_k}$", "The shift multiplies the price. A shift of 0.7 doubles it, and −0.7 halves it.")],
+        ("For a small start value", r"$\lambda_k\approx\lambda^0_k\,e^{\Delta^{\lambda}_k}$", "While the price is small, the shift multiplies it. A shift of 0.7 doubles it, −0.7 halves it.")],
         "du_idea", f"Start values and learned values, {TWO}.", c_logit),
     "valid": D("Why the repaired matrix is always a covariance", [
         ("It equals its own conjugate transpose", r"$\mathbf C_{+}^H=(\mathbf C^H\mathbf C+\mathbf I)^H=\mathbf C^H\mathbf C+\mathbf I=\mathbf C_{+}$", "Laying a product down swaps the factors. Here that gives the same product."),
@@ -645,10 +746,10 @@ DER = {
         "x_psd", "A small example with 2 by 2 matrices.", c_valid),
     "soft_peak": D("A slope through the peak", [
         ("Weights from the spectrum", r"$\displaystyle\varpi_g:=\frac{e^{\,S_{\mathrm{MU}}(\theta_g)/s_{\mathrm{soft}}}}{\sum_{g'}e^{\,S_{\mathrm{MU}}(\theta_{g'})/s_{\mathrm{soft}}}},\qquad\tilde\theta_m=\sum_g\varpi_g\,\theta_g$", "The softmax of the slide, written out. Angles near the peak get nearly all the weight."),
-        ("How a weight reacts to its own spectrum value", r"$\displaystyle\frac{\partial\varpi_g}{\partial S_{\mathrm{MU}}(\theta_g)}=\frac{\varpi_g(1-\varpi_g)}{s_{\mathrm{soft}}}$", "The quotient rule. All other weights shrink a little, because the sum stays one."),
-        ("How the soft peak reacts", r"$\displaystyle\frac{\partial\tilde\theta_m}{\partial S_{\mathrm{MU}}(\theta_g)}=\frac{\varpi_g\,(\theta_g-\tilde\theta_m)}{s_{\mathrm{soft}}}$", "More power on the right side pulls the soft peak to the right. This is the slope that training needs."),
+        ("How each weight reacts to one spectrum value", r"$\displaystyle\frac{\partial\varpi_g}{\partial S_{\mathrm{MU}}(\theta_g)}=\frac{\varpi_g\,(1-\varpi_g)}{s_{\mathrm{soft}}},\qquad\frac{\partial\varpi_{g'}}{\partial S_{\mathrm{MU}}(\theta_g)}=-\frac{\varpi_{g'}\,\varpi_g}{s_{\mathrm{soft}}}$ $\ $ for $g'\ne g$", "The quotient rule. The weight of this angle grows; all others shrink, because the sum stays one."),
+        ("Add up over all weights: how the soft peak reacts", r"$\displaystyle\frac{\partial\tilde\theta_m}{\partial S_{\mathrm{MU}}(\theta_g)}=\sum_{g'}\theta_{g'}\frac{\partial\varpi_{g'}}{\partial S_{\mathrm{MU}}(\theta_g)}=\frac{\varpi_g\,(\theta_g-\tilde\theta_m)}{s_{\mathrm{soft}}}$", "More power on the right side pulls the soft peak to the right. This is the slope that training needs."),
         ("What training does with it", r"$\mathcal L_{\mathrm{angle}}\ \to\ \tilde\theta_m\ \to\ S_{\mathrm{MU}}\ \to\ \mathbf E_n\ \to\ \mathbf R_z\ \to\ \mathbf C$", "The chain rule carries the slope back, step by step, to the network's weights.")],
-        "x_soft", f"MUSIC's peak read softly, {TWO}. The slopes treat the softness as fixed.", c_soft_peak),
+        "x_soft", f"MUSIC's peak read softly, {TWO}. These formulas treat the softness as fixed.", c_soft_peak),
     "softmax": D("Softmax, and why we divide by a root", [
         ("Shares are positive and add up to one", r"$\displaystyle\sum_{n'}\mathcal A_{nn'}=\frac{\sum_{n'}e^{\,e_{nn'}}}{\sum_{n''}e^{\,e_{nn''}}}=1$", "An exponential is never negative. Numerator and denominator add the same numbers."),
         ("Only differences between scores matter", r"$\displaystyle\frac{\mathcal A_{nn'}}{\mathcal A_{nn''}}=e^{\,e_{nn'}-e_{nn''}}$", "One point more means about 2.7 times the share. Ten points more means nearly everything."),
@@ -662,11 +763,11 @@ DER = {
         ("Both kinds of lies cost", r"$\sigma_m\ll|r_m|$: the second part explodes; $\quad\sigma_m\gg|r_m|$: the first part grows", "Being too sure is punished hard, being too careful a little. Over many scenes the honest value wins.")],
         "x_nll", "The loss for two misses (the formula).", c_sigma_best),
     "bayes": D("From beliefs to prices", [
-        ("Bayes' rule", r"$\displaystyle\Pr(\boldsymbol\theta\mid\mathbf X)\ \propto\ \Pr(\mathbf X\mid\boldsymbol\theta)\,\Pr(\boldsymbol\theta)$", "New belief: how well the angles fit the data, times what we believed before."),
-        ("Minus the logarithm: a product becomes a sum", r"$-\ln\Pr(\boldsymbol\theta\mid\mathbf X)=-\ln\Pr(\mathbf X\mid\boldsymbol\theta)-\ln\Pr(\boldsymbol\theta)+\text{const}$", "The largest belief becomes the lowest price."),
-        ("The data's part: the likelihood ({lik})", r"$-\ln\Pr(\mathbf X\mid\boldsymbol\theta)=NT\ln\operatorname{tr}[\mathbf P_A^{\perp}\hat{\mathbf R}]+\text{const}=C_{\mathrm{data}}(\boldsymbol\theta)+\text{const}$", "The power that the angles leave unexplained, with the best signals and noise power put in."),
-        ("The network's part: one bell curve per source", r"$\displaystyle-\ln\Pr(\boldsymbol\theta)=\sum_m\frac{(\theta_m-\mu_m)^2}{2\sigma_m^2}+\text{const}=C_{\mathrm{net}}(\boldsymbol\theta)+\text{const}$", "The logarithm undoes the exponential. A sure angle has a steep price."),
-        ("Add them", r"$C(\boldsymbol\theta)=\beta\,C_{\mathrm{data}}(\boldsymbol\theta)+C_{\mathrm{net}}(\boldsymbol\theta)$", "Bayes says β = 1. We tune it, because the network's belief already comes from the same data.")],
+        ("The most probable angles, by Bayes' rule", r"$\hat{\boldsymbol\theta}=\arg\max\ \Pr(\boldsymbol\theta\mid\mathbf X)=\arg\max\ \Pr(\mathbf X\mid\boldsymbol\theta)\,\Pr(\boldsymbol\theta)$", "How well the angles fit the data, times the belief before. The denominator holds no angle."),
+        ("Minus the logarithm: max becomes min, the product a sum", r"$\hat{\boldsymbol\theta}=\arg\min\big[-\ln\Pr(\mathbf X\mid\boldsymbol\theta)-\ln\Pr(\boldsymbol\theta)\big]$", "The largest belief becomes the lowest price."),
+        ("The data's part: best signals and noise power put in", r"$\displaystyle-\ln\max_{\boldsymbol\alpha,\,\eta}\Pr(\mathbf X\mid\boldsymbol\theta,\boldsymbol\alpha,\eta)=NT\ln\operatorname{tr}[\mathbf P_A^{\perp}\hat{\mathbf R}]+\text{const}=C_{\mathrm{data}}(\boldsymbol\theta)+\text{const}$", "The power that the angles leave unexplained ({lik})."),
+        ("The network's part: one bell curve per source", r"$-\ln\Pr(\boldsymbol\theta)=\sum_m(\theta_m-\mu_m)^2/(2\sigma_m^2)+\text{const}=C_{\mathrm{net}}(\boldsymbol\theta)+\text{const}$", "The logarithm undoes the exponential. A sure angle has a steep price."),
+        ("Add them", r"$C(\boldsymbol\theta)=\beta\,C_{\mathrm{data}}(\boldsymbol\theta)+C_{\mathrm{net}}(\boldsymbol\theta),\qquad\hat{\boldsymbol\theta}=\arg\min\ C(\boldsymbol\theta)$", "Bayes says β = 1. We tune it, because the network's belief already comes from the same data.")],
         "x_prices_dfm", f"Moving source 2 only, {TWO}, with β = 1.", c_bayes),
     "att_cost": D("Counting the work of attention", [
         ("One learned matrix, applied to one token", r"$d$ outputs, each a sum of $d$ products $\ \Rightarrow\ d^2$ multiply-adds", "A matrix with d rows and d columns, times a vector."),
@@ -674,17 +775,18 @@ DER = {
         ("All scores, then all averages", r"$L_{\mathrm t}\times L_{\mathrm t}\times d$ for the scores, the same for the averages: $\ 2L_{\mathrm t}^2d$", "Each token meets each token, and each meeting costs d multiply-adds."),
         ("With windows", r"$L_{\mathrm t}\times L_w\times d$ for each of the two: $\ 2L_{\mathrm t}L_w\,d$", "Each token meets only the tokens of its window. The square is gone.")],
         "x_who", "A drawing with 24 tokens: blue pairs are compared.", c_att_cost),
-    "mvdr": D("Why these weights are the best", [
-        ("Write any allowed beam as MVDR plus a rest", r"$\mathbf w=\mathbf w_{\mathrm{MV}}+\mathbf w_{\Delta},\qquad\mathbf w_{\Delta}^H\tilde{\mathbf a}(\theta)=0$", "Both beams pass the wanted angle with strength one. So the rest passes nothing of it."),
-        ("Power of the sum", r"$P(\mathbf w)=P(\mathbf w_{\mathrm{MV}})+\mathbf w_{\Delta}^H\hat{\mathbf R}\,\mathbf w_{\Delta}+2\operatorname{Re}\big(\mathbf w_{\Delta}^H\hat{\mathbf R}\,\mathbf w_{\mathrm{MV}}\big)$", "Multiply out, as for (a + b) squared."),
-        ("The mixed part is zero", r"$\displaystyle\mathbf w_{\Delta}^H\hat{\mathbf R}\,\mathbf w_{\mathrm{MV}}=\frac{\mathbf w_{\Delta}^H\,\hat{\mathbf R}\hat{\mathbf R}^{-1}\,\tilde{\mathbf a}(\theta)}{\tilde{\mathbf a}(\theta)^H\hat{\mathbf R}^{-1}\tilde{\mathbf a}(\theta)}=\frac{\mathbf w_{\Delta}^H\tilde{\mathbf a}(\theta)}{\tilde{\mathbf a}(\theta)^H\hat{\mathbf R}^{-1}\tilde{\mathbf a}(\theta)}=0$", "Matrix and inverse cancel. Then use the first line."),
-        ("Any other beam is louder", r"$P(\mathbf w)=P(\mathbf w_{\mathrm{MV}})+\mathbf w_{\Delta}^H\hat{\mathbf R}\,\mathbf w_{\Delta}\ \ge\ P(\mathbf w_{\mathrm{MV}})$", "The last part is a power, so it is never negative. MVDR gives the least power.")],
+    "mvdr": D("The best weights, by Lagrange's method", [
+        ("Least power, with the wanted angle kept", r"$\displaystyle\min_{\mathbf w}\ \mathbf w^H\hat{\mathbf R}\,\mathbf w\quad$ under the condition $\quad\mathbf w^H\tilde{\mathbf a}(\theta)=1$", "Without the condition, the beam with no weights at all would win."),
+        ("Add the condition to the cost", r"$J_{\mathrm L}(\mathbf w):=\mathbf w^H\hat{\mathbf R}\,\mathbf w-2\operatorname{Re}\big[\lambda_{\mathrm L}\,\big(\mathbf w^H\tilde{\mathbf a}(\theta)-1\big)\big]$", "Lagrange's method. The new term is zero for every allowed beam, so it changes nothing there."),
+        ("Set the slope to zero", r"$\hat{\mathbf R}\,\mathbf w-\lambda_{\mathrm L}\,\tilde{\mathbf a}(\theta)=\mathbf 0\ \Rightarrow\ \mathbf w=\lambda_{\mathrm L}\,\hat{\mathbf R}^{-1}\tilde{\mathbf a}(\theta)$", "The power is a bowl and never negative. So the one flat point is its lowest point."),
+        ("The condition fixes the multiplier", r"$\displaystyle\mathbf w^H\tilde{\mathbf a}(\theta)=\lambda_{\mathrm L}\,\tilde{\mathbf a}(\theta)^H\hat{\mathbf R}^{-1}\tilde{\mathbf a}(\theta)=1\ \Rightarrow\ \lambda_{\mathrm L}=\frac{1}{\tilde{\mathbf a}(\theta)^H\hat{\mathbf R}^{-1}\tilde{\mathbf a}(\theta)}$", "Put step 3 into the condition. The denominator is a positive number, so the multiplier is real."),
+        ("Put it in: the best beam and its power", r"$\displaystyle\mathbf w_{\mathrm{MV}}=\frac{\hat{\mathbf R}^{-1}\tilde{\mathbf a}(\theta)}{\tilde{\mathbf a}(\theta)^H\hat{\mathbf R}^{-1}\tilde{\mathbf a}(\theta)},\qquad P(\mathbf w_{\mathrm{MV}})=\mathbf w_{\mathrm{MV}}^H\big(\lambda_{\mathrm L}\,\tilde{\mathbf a}(\theta)\big)=\lambda_{\mathrm L}$", "In the power, matrix and inverse cancel. Then use the condition once more.")],
         "x_mvdr", f"Two beams aimed at 0°, {TWO}.", c_mvdr),
     "reach": D("How far one token can see", [
         ("One window", r"$L_w\,w_{\mathrm{tok}}=8\times0.5^\circ=4^\circ$", "Eight tokens of half a degree each."),
-        ("Then a shifted window", r"$R_{\mathrm{see}}=2L_w\,w_{\mathrm{tok}}=8^\circ$", "The tokens at the window's end already know their neighbours beyond the border. The view doubles."),
-        ("After a merge, a token is twice as wide", r"$w_{\mathrm{tok}}\leftarrow2\,w_{\mathrm{tok}}\ \Rightarrow\ R_{\mathrm{see}}\leftarrow R_{\mathrm{see}}+2L_w\,w_{\mathrm{tok}}$", "The next stage adds the same two windows, but they cover twice the angle."),
-        ("Three stages", r"$8^\circ\ \to\ 8^\circ+16^\circ=24^\circ\ \to\ 24^\circ+32^\circ=56^\circ$", "The view grows fast, while a window always holds eight tokens.")],
+        ("Then a shifted window", r"$R_{\mathrm{see}}=2L_w\,w_{\mathrm{tok}}=8^\circ$", "It joins two old windows. Its tokens already know what each of these held, so the view doubles."),
+        ("After a merge, a token is twice as wide", r"$w_{\mathrm{tok}}\leftarrow2\,w_{\mathrm{tok}},\quad$ then $\quad R_{\mathrm{see}}\leftarrow R_{\mathrm{see}}+2L_w\,w_{\mathrm{tok}}$", "The next stage adds the same two windows, but they cover twice the angle."),
+        ("Three stages", r"$8^\circ\ \to\ 8^\circ+16^\circ=24^\circ\ \to\ 24^\circ+32^\circ=56^\circ$", "These are the widest views; some tokens see less. A window always holds eight tokens.")],
         "x_tree", "A drawing: two tokens become one, twice.", c_reach),
     "bce": D("The loss for yes or no", [
         ("Probability of the right answer", r"$\mathrm{pres}(\bar\theta)\ $ if a source is there, $\qquad1-\mathrm{pres}(\bar\theta)\ $ if not", "The token states how likely a source is. We ask how much it believed in the truth."),

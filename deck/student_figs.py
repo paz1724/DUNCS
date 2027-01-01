@@ -159,6 +159,61 @@ def x_ls():
     PR._save(fig, "x_ls")
 
 
+def _best_signal(ang):
+    """First snapshot of the one-source scene, one angle: |x|^2, |a|^2, Y, the leftover of any signal, the antennas' guesses."""
+    x, a = PR.D["x1"][:, 0], E.steer(ang)
+    return np.vdot(x, x).real, np.vdot(a, a).real, np.vdot(a, x), lambda v: float(np.sum(np.abs(x - a * v) ** 2)), x / a
+
+
+def x_lsparts():
+    p, g, Y, J, _ = _best_signal(PR.D["gt1"][0])
+    y = abs(Y)
+    v = np.linspace(0, 2 * y / g, 41)
+    e = np.array([J(q * Y / y) for q in v])
+    assert np.allclose(e, p - 2 * v * y + g * v ** 2)
+    fig, ax = ax1()
+    for q, col, m, t in ((g * v ** 2, PAL[2], "s", r"$\lVert\mathbf a\rVert^2|\alpha_t|^2$"), (p + 0 * v, GRAY, "^", r"$\lVert\mathbf x_t\rVert^2$"),
+                         (-2 * v * y, PAL[1], "v", r"$-\alpha_t\overline{Y_t}-\overline{\alpha_t}Y_t$"), (e, PAL[0], "o", r"their sum: $J_t$")):
+        ax.plot(v, q, color=col, marker=m, markevery=5, ms=4, lw=2.2 if m == "o" else 1.3, label=t)
+    ax.axhline(0, color=INK, lw=0.6)
+    ax.set_ylim(-1250, 2300); ax.set_yticks([-1000, 0, 1000]); ax.set_xlabel(r"size of the signal, $|\alpha_t|$"); ax.set_ylabel("power"); ax.legend(loc="upper center", ncol=2)
+    PR._save(fig, "x_lsparts")
+
+
+def x_bestsig():
+    """The leftover while the signal's phase turns (at the best size) and while its size changes (at the best phase)."""
+    p, g, Y, J, _ = _best_signal(PR.D["gt1"][0])
+    al = Y / g
+    f, v = np.linspace(-180, 180, 73), np.linspace(0, 2 * abs(al), 41)
+    fig, ax = plt.subplots(1, 2, figsize=(W, 1.95))
+    for a, q, e, b, s in ((ax[0], f, [J(al * np.exp(1j * rad(t))) for t in f], 0, r"phase: $\phi_\alpha-\phi_Y$ [deg]"), (ax[1], v, [J(t * al / abs(al)) for t in v], abs(al), r"size: $|\alpha_t|$")):
+        a.plot(q, e, "-o", color=PAL[0], ms=3.5, lw=1.5, markevery=6 if b == 0 else 5)
+        a.plot([b], [J(al)], "D", color=PAL[1], ms=8, label="the best")
+        a.set_ylim(-0.06 * max(e), 1.38 * max(e)); a.set_xlabel(s); a.legend(loc="upper center")
+    ax[0].set_xticks([-180, 0, 180]); ax[0].set_ylabel(r"leftover $J_t$")
+    fig.tight_layout(w_pad=0.8)
+    PR._save(fig, "x_bestsig")
+
+
+def x_guesses():
+    """Each antenna's own guess of the signal, and their weighted average, at the true angle and at a wrong one."""
+    fig, ax = plt.subplots(1, 2, figsize=(W, 2.15))
+    for a, t, s in zip(ax, (PR.D["gt1"][0], 20.0), ("true angle", "guess")):
+        p, g, Y, J, q = _best_signal(t)
+        al = Y / g
+        for z in q:
+            a.plot([0, z.real], [0, z.imag], color=PAL[0], lw=1)
+        a.plot(q.real, q.imag, "o", color=PAL[0], ms=5, mfc="none", mew=1.4, label="antennas")
+        a.plot([0, al.real], [0, al.imag], color=PAL[1], lw=2)
+        a.plot([al.real], [al.imag], "D", color=PAL[1], ms=7, label="average")
+        a.plot([0], [0], "+", color=INK, ms=7)
+        a.set_title(rf"{s} ${t:.1f}^\circ$: left over ${100 * J(al) / p:.1f}\,\%$", fontsize=8.5)
+        a.set_aspect("equal"); a.set_xlim(-12, 12); a.set_ylim(-13, 8); a.set_xticks([-10, 0, 10]); a.set_yticks([-10, 0]); a.set_xlabel("real part")
+    ax[0].set_ylabel("imaginary part"); ax[0].legend(loc="upper center", ncol=2, fontsize=7.5, columnspacing=0.8, handletextpad=0.3)
+    fig.tight_layout(w_pad=0.6)
+    PR._save(fig, "x_guesses")
+
+
 def x_bell():
     m = PR.DD["model"]
     z = np.abs(m["noise"]).ravel()
@@ -288,6 +343,92 @@ def x_align():
         p = _chain(a, v, i, x)
         a.set_title(f"{s}\nsum: {abs(p[-1]):.1f}", fontsize=9); a.set_aspect("equal"); a.margins(0.14); a.axis("off")
     PR._save(fig, "x_align")
+
+
+def one_source_fit():
+    """Every grid angle on the one-source scene: (angles, scaled fingerprints, leftover J_min, best-fitting noise power)."""
+    x, az = PR.D["x1"], PR.D["ml"]["az"]
+    Ad = np.stack([unit(E.steer(t)) for t in az], 1)
+    J = np.sum(np.abs(x) ** 2) - np.sum(np.abs(Ad.conj().T @ x) ** 2, 1)
+    return az, Ad, J, J.min() / x.size
+
+
+def x_post():
+    """The probability of every grid angle: flat prior, best signals, best-fitting noise power."""
+    az, _, J, eta = one_source_fit()
+    p = np.exp(-(J - J.min()) / eta)
+    p *= 100 / p.sum()
+    k = int(np.argmax(p))
+    assert az[k] == PR.D["ml"]["est1"][0]
+    fig, ax = ax1()
+    ax.fill_between(az, 0, p, color=PAL[0], alpha=0.25, lw=0)
+    ax.plot(az, p, color=PAL[0], lw=1.6)
+    ax.plot([az[k]], [p[k]], "D", color=PAL[1], ms=8, label=rf"most probable: ${az[k]:.1f}^\circ$")
+    ax.axvline(PR.D["gt1"][0], color=GRAY, ls="--", lw=1.2, label="the truth")
+    ax.set_xlim(az[k] - 4, az[k] + 4); ax.set_ylim(0, 1.45 * p[k]); ax.set_xlabel(r"angle $\theta$ [deg]"); ax.set_ylabel(r"probability [\%]")
+    ax.legend(loc="upper center", ncol=2)
+    PR._save(fig, "x_post")
+
+
+def x_bellfit():
+    """What the best angle leaves over: the shares of its values, and the bell curve of Gaussian noise of that power."""
+    x = PR.D["x1"]
+    az, Ad, J, eta = one_source_fit()
+    a = Ad[:, int(np.argmin(J))]
+    r = x - np.outer(a, a.conj() @ x)
+    v = np.concatenate([r.real.ravel(), r.imag.ravel()])
+    u = np.linspace(-3, 3, 121)
+    fig, ax = ax1()
+    ax.hist(v, bins=np.arange(-3, 3.1, .5), density=True, color=PAL[0], alpha=.45, edgecolor=INK, hatch="//", label="what the best angle leaves")
+    ax.plot(u, np.exp(-u ** 2 / eta) / np.sqrt(np.pi * eta), color=PAL[1], lw=1.8, marker=MK[1], markevery=15, ms=5, label="bell curve of noise")
+    ax.set_ylim(0, 1.7 * max(np.histogram(v, np.arange(-3, 3.1, .5), density=True)[0].max(), 1 / np.sqrt(np.pi * eta)))
+    ax.set_xlabel("real or imaginary part of one value"); ax.set_ylabel("how often"); ax.legend(loc="upper center", ncol=2, fontsize=8)
+    PR._save(fig, "x_bellfit")
+
+
+def x_mirror():
+    """The logarithm of the likelihood and the least-squares cost, both divided by the noise power and set to zero at the best angle."""
+    az, _, J, eta = one_source_fit()
+    k, c = int(np.argmin(J)), (J - J.min()) / eta
+    fig, ax = ax1()
+    ax.plot(az, c, color=PAL[1], lw=1.6, marker=MK[1], markevery=170, ms=5, label=r"$+J/\eta$: look for the lowest point")
+    ax.plot(az, -c, color=PAL[0], lw=1.6, marker=MK[0], markevery=170, ms=5, label=r"$-J/\eta$: look for the highest point")
+    ax.plot([az[k]], [0], "D", color=INK, ms=7)
+    ax.axvline(az[k], color=INK, ls=":", lw=1.2)
+    ax.set_xlim(-85, 85); ax.set_ylim(-1.1 * c.max(), 2.3 * c.max()); ax.set_xlabel(r"angle $\theta$ [deg]"); ax.set_ylabel("against the best"); ax.legend(loc="upper center", ncol=1, fontsize=8)
+    PR._save(fig, "x_mirror")
+
+
+def x_leftover():
+    """What the best angle and a wrong one leave over, entry by entry, against the size of the noise."""
+    x = PR.D["x1"]
+    az, Ad, J, eta = one_source_fit()
+    left = lambda k: (x - np.outer(Ad[:, k], Ad[:, k].conj() @ x)).ravel()
+    k, w = int(np.argmin(J)), int(np.argmin(np.abs(az - 20)))
+    a, b = left(k), left(w)
+    assert np.isclose(np.mean(np.abs(a) ** 2), eta) and np.sum(np.abs(b) ** 2) > 10 * np.sum(np.abs(a) ** 2)
+    fig, ax = ax1()
+    ax.plot(b.real, b.imag, "s", color=PAL[1], ms=5, mfc="none", mew=1.3, label=rf"guess ${az[w]:.0f}^\circ$")
+    ax.plot(a.real, a.imag, "o", color=PAL[0], ms=2.5, label=rf"best angle ${az[k]:.1f}^\circ$")
+    ax.add_patch(Circle((0, 0), 2 * np.sqrt(eta), fc="none", ec=INK, ls="--", lw=1.6, zorder=5))
+    r = 1.1 * np.abs(b).max()
+    ax.set_aspect("equal"); ax.set_ylim(-r, r); ax.set_xlim(-r, 3.4 * r); ax.set_xticks([-10, 0, 10]); ax.set_xlabel("real part"); ax.set_ylabel("imaginary part")
+    ax.legend(loc="upper right"); ax.text(1.25 * r, -.75 * r, "dashed: twice the\nsize of the noise", fontsize=8.5, va="center")
+    PR._save(fig, "x_leftover")
+
+
+def x_minmax():
+    """Beam power and leftover against the angle: the two shares of the received power."""
+    az, _, J, _ = one_source_fit()
+    tot = np.sum(np.abs(PR.D["x1"]) ** 2)
+    k = int(np.argmin(J))
+    fig, ax = ax1()
+    ax.plot(az, 100 * (1 - J / tot), color=PAL[0], lw=1.6, marker=MK[0], markevery=170, ms=5, label=r"beam power $T\,P_{\mathrm b}(\theta)$")
+    ax.plot(az, 100 * J / tot, color=PAL[1], lw=1.6, marker=MK[1], markevery=170, ms=5, label=r"leftover $J_{\min}(\theta)$")
+    ax.axvline(az[k], color=INK, ls=":", lw=1.4)
+    ax.text(-40, 50, "highest and lowest\nat the same angle", ha="center", va="center", fontsize=8.5)
+    ax.set_xlim(-85, 85); ax.set_ylim(0, 150); ax.set_yticks([0, 50, 100]); ax.set_xlabel(r"angle $\theta$ [deg]"); ax.set_ylabel(r"share of the power [\%]"); ax.legend(loc="upper center", ncol=2)
+    PR._save(fig, "x_minmax")
 
 
 def x_share():
@@ -450,7 +591,7 @@ def x_cloud():
 def x_perp():
     fig, ax = ax1()
     o = _plane(ax, "source directions")
-    arrow(ax, o, o + [0, 1.25], PAL[1], 2.4); ax.text(*(o + [.07, 1.15]), r"$\mathbf e_\perp$: a noise direction", color=PAL[1], fontsize=9, va="center")
+    arrow(ax, o, o + [0, 1.25], PAL[1], 2.4); ax.text(*(o + [.07, 1.15]), r"$\mathbf e_i$: a noise direction", color=PAL[1], fontsize=9, va="center")
     ax.plot([o[0], o[0] + .12, o[0] + .12], [o[1] + .12, o[1] + .11, o[1] - .01], color=GRAY, lw=1)
     ax.text(o[0] + .22, o[1] + .78, "right angles to both\nfingerprints: no signal here", fontsize=8.5, va="center")
     ax.set_aspect("equal"); blank(ax, (-0.1, 4.1), (-0.05, 1.7))
@@ -520,6 +661,59 @@ def first_solve(lam, G=None):
     gam = s / np.linalg.norm(s)
     M = (Ad * gam) @ Ad.conj().T + lam * np.eye(len(x))
     return x, Ad, gam, (Ad.conj().T * gam[:, None]) @ np.linalg.solve(M, x)
+
+
+def two_solves():
+    """MFOCUSS's first layer on the two-path scene by the textbook factor and by our code's (the slide's equations): (data,
+    singular values, price, textbook rows, code rows). The code's rows must be the ones the method itself computes."""
+    f, nf = PR.D["mf"], PR.DD["du"]["nf_rms"]
+    lam = float(f["lam"][0])
+    x, Ad, gam, B = first_solve(lam)
+    U, sv, Vh = np.linalg.svd(Ad * np.sqrt(gam), full_matrices=False)
+    rows = lambda gain: np.sqrt(gam)[:, None] * ((Vh.conj().T * gain) @ U.conj().T @ x)
+    B0 = rows(np.sqrt(sv) / (sv + np.sqrt(lam)))
+    code = B0 * np.linalg.norm(x) / np.linalg.norm(Ad @ B0)
+    scale = nf ** 2 / np.mean(np.abs(PR.D["x2"]) ** 2)
+    assert np.allclose(rows(sv / (sv ** 2 + lam)), B, atol=1e-6 * np.abs(B).max())
+    assert np.allclose(10 * np.log10(np.mean(np.abs(code) ** 2, 1) / scale), f["pw"][0], atol=1e-6)
+    return x, Ad, U, sv, lam, B, code
+
+
+def x_keep():
+    """How much of each direction of the data the two fits keep."""
+    x, Ad, U, sv, lam, B, code = two_solves()
+    size = lambda M: np.linalg.norm(U.conj().T @ M, axis=1)
+    keep = [100 * size(Ad @ M) / size(x) for M in (B, code)]
+    fig, ax = ax1()
+    for i, (v, t, h) in enumerate(zip(keep, ("textbook", "our code"), ("//", ".."))):
+        ax.bar(np.arange(1, 6) + .4 * i - .2, v, width=.36, color=PAL[i], edgecolor=INK, hatch=h, label=t)
+    ax.set_ylim(0, 150); ax.set_yticks([0, 50, 100]); ax.set_xlabel(r"direction $i$, strongest first"); ax.set_ylabel(r"kept by the fit [\%]"); ax.legend(loc="upper center", ncol=2)
+    PR._save(fig, "x_keep")
+
+
+def x_gain():
+    """The share of a direction that the textbook fit keeps, against its singular value; dots: the five directions of the scene."""
+    _, _, _, sv, lam, _, _ = two_solves()
+    keep = lambda v, q: 100 * v ** 2 / (v ** 2 + q)
+    v = np.logspace(np.log10(sv.min()) - 2, np.log10(sv.max()) + .3, 200)
+    fig, ax = ax1()
+    for i, q in enumerate((lam, 1000 * lam)):
+        ax.semilogx(v, keep(v, q), color=PAL[i], lw=1.7, ls=("-", "--")[i], label=rf"$\lambda_k={q:.1g}$")
+        ax.plot(sv, keep(sv, q), MK[i], color=PAL[i], ms=7)
+    ax.set_ylim(0, 145); ax.set_yticks([0, 50, 100]); ax.set_xlabel(r"singular value $\varsigma_i$"); ax.set_ylabel(r"kept by the fit [\%]"); ax.legend(loc="upper center", ncol=2)
+    PR._save(fig, "x_gain")
+
+
+def x_solve2():
+    """The first layer's row powers by both solves."""
+    f = PR.D["mf"]
+    _, _, _, _, _, B, code = two_solves()
+    fig, ax = ax1()
+    for i, (M, t) in enumerate(((B, "textbook"), (code, "our code"))):
+        ax.plot(f["az"], db(np.sum(np.abs(M) ** 2, 1)), color=PAL[i], lw=1.6, marker=MK[i], markevery=170, ms=5, label=t)
+    PR._truth(ax, PR.D["gt2"], label=False)
+    ax.set_xlim(-85, 85); ax.set_ylim(-30, 9); ax.set_xlabel(r"$\theta_g$ [deg]"); ax.set_ylabel("row power [dB]"); ax.legend(loc="upper center", ncol=2)
+    PR._save(fig, "x_solve2")
 
 
 def x_three():
@@ -821,6 +1015,40 @@ def x_enc():
     ax.text(.98, .68, "tokens mix", fontsize=8.5, ha="center", va="top"); ax.text(2.74, .68, "each token alone", fontsize=8.5, ha="center", va="top")
     blank(ax, (0, 4.15), (.4, 1.85))
     PR._save(fig, "x_enc")
+
+
+def x_declayer():
+    """One decoder layer (a drawing)."""
+    fig, ax = ax1()
+    for i, (t, c) in enumerate((("the questions\nsee each other", PAL[0]), ("they collect\nevidence", PAL[1]), ("a small network\nrefines each", PAL[2]))):
+        box(ax, .62 + 1.22 * i, .75, .98, .5, t, c, 8)
+        if i < 2:
+            arrow(ax, (1.64 + 1.22 * i, 1), (1.8 + 1.22 * i, 1), INK, 1.3)
+    ax.text(.18, 1, "ques-\ntions", ha="center", va="center", fontsize=8.5); arrow(ax, (.4, 1), (.58, 1), INK, 1.3)
+    arrow(ax, (4.08, 1), (4.32, 1), INK, 1.3)
+    ax.text(2.33, .1, "tokens from the encoder", ha="center", va="center", fontsize=8.5); arrow(ax, (2.33, .24), (2.33, .7), INK, 1.3)
+    ax.annotate("", (.75, 1.35), (3.9, 1.35), arrowprops=dict(arrowstyle="->", color=INK, lw=1.2, connectionstyle="arc3,rad=0.16"))
+    ax.text(2.33, 1.82, "once more, with other weights", ha="center", va="center", fontsize=8.5)
+    blank(ax, (0, 4.35), (-.05, 1.95))
+    PR._save(fig, "x_declayer")
+
+
+def x_dfmbell():
+    """What the two outputs mean on the two-path scene: a bell curve per source."""
+    z = PR.D["dfm"]
+    u = np.linspace(-85, -15, 1401)
+    fig, ax = ax1()
+    top = 0
+    q = [(float(m), float(w)) for m, w in zip(np.ravel(z["mu"]), np.ravel(z["sig"]))]
+    for i, (m, w) in enumerate(q):
+        v = np.exp(-(u - m) ** 2 / (2 * w * w)) / (w * np.sqrt(2 * np.pi))
+        top = max(top, v.max())
+        ax.plot(u, v, color=PAL[i], lw=1.7, ls=("-", "--")[i]); ax.fill_between(u, 0, v, color=PAL[i], alpha=.25, lw=0)
+        left = m == min(m for m, _ in q)                          # the labels stand outside, clear of the dashed lines
+        ax.text(m - 3 * w if left else max(m + 2 * w, max(PR.D["gt2"]) + 1.5), .75 * v.max(), rf"$\mu_{i + 1}={m:.1f}^\circ$" + "\n" + rf"$\sigma_{i + 1}={w:.1f}^\circ$", ha="right" if left else "left", va="center", fontsize=8.5)
+    PR._truth(ax, PR.D["gt2"], label=False)
+    ax.set_xlim(-85, -15); ax.set_ylim(0, 1.1 * top); ax.set_xlabel(r"angle $\theta$ [deg]"); ax.set_ylabel("belief")
+    PR._save(fig, "x_dfmbell")
 
 
 def x_outs():
@@ -1332,9 +1560,9 @@ def bd_swin():
     PR._save(fig, "bd_swin")
 
 
-FIGS = [x_path, x_turn, x_wave, x_outer, x_db, x_covph, x_ls, x_bell, x_surprise, x_noiseml, x_echo, x_fine, x_map, x_rms, x_align, x_share, x_aper,
-        x_plane, x_pairs, x_geo, x_f2, x_moves, x_jump, x_cloud, x_perp, x_cohev, x_dict, x_price, x_pnorm, x_three, x_net, x_iaaw, x_iaahw,
-        x_climb, x_wrho, x_dumap, x_unroll, x_lista, x_logit, x_show, x_cos, x_es, x_xi, x_shift, x_psd, x_soft, x_tok, x_attv, x_enc, x_outs, x_nll, x_prices_dfm, x_prices_lite, x_sbell,
+FIGS = [x_path, x_turn, x_wave, x_outer, x_db, x_covph, x_ls, x_lsparts, x_bestsig, x_guesses, x_bell, x_surprise, x_noiseml, x_echo, x_fine, x_map, x_rms, x_align, x_post, x_bellfit, x_mirror, x_leftover, x_minmax, x_share, x_aper,
+        x_plane, x_pairs, x_geo, x_f2, x_moves, x_jump, x_cloud, x_perp, x_cohev, x_dict, x_price, x_keep, x_gain, x_solve2, x_pnorm, x_three, x_net, x_iaaw, x_iaahw,
+        x_climb, x_wrho, x_dumap, x_unroll, x_lista, x_logit, x_show, x_cos, x_es, x_xi, x_shift, x_psd, x_soft, x_tok, x_attv, x_enc, x_declayer, x_outs, x_dfmbell, x_nll, x_prices_dfm, x_prices_lite, x_sbell,
         x_beta, x_who, x_mvdr, x_mvsp, x_bins, x_win, x_roll, x_tree, x_bce, x_swerr, x_kplus,
         bd_ml, bd_ml2d, bd_mlap, bd_ref, bd_music, bd_mfocuss, bd_mft, bd_iaa, bd_du, bd_ssn, bd_dfm, bd_lite, bd_swin]     # x_neuron needs the toy run
 

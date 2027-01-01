@@ -219,10 +219,10 @@ _RX = {"herm": [r"\^(?:H|\{[^{}]*H\})(?![a-zA-Z])"], "transp": [r"\^T(?![a-zA-Z]
        "deta": [r"\\Delta(?:\\eta_g|\{?P_g\}?)"], "eta": [r"(?<!\\Delta)(?<!\\Delta\{)(?:\\eta_g|\{?P_g\}?)(?![a-zA-Z])"],   # P_g: its name in the plots
        "st_vt": [r"\\vartheta_\d"], "w": [r"(?<![a-zA-Z_])w(?=\(\\rho)"],
        "pr_Phi": [r"(?:\\hat\{\\boldsymbol\\Phi\}|\\boldsymbol\\Phi)\^\{\([^{}]*\)\}", r"\\boldsymbol\\Phi(?![_^])"]}
-_WORDS = (r"\\(?:mathrm|operatorname)\{(?:new|diag|mean|std|Re|Im|const|deg|rad|noise)\}|\\text\{[^{}]*\}|\\(?:begin|end)\{bmatrix\}|e(?=\^)")
+_WORDS = (r"\\(?:mathrm|operatorname)\{(?:new|diag|mean|std|Re|Im|const|deg|rad|noise|rank)\}|\\text\{[^{}]*\}|\\(?:begin|end)\{bmatrix\}|e(?=\^)")
 _CMDS = set("""displaystyle tfrac frac sum prod sqrt big Big bigg Bigg left right lVert rVert cdots dots ldots times to leftarrow
 Rightarrow bmod propto approx le ge in infty mid quad qquad cdot pm min max arg ln log sin cos tanh circ mathrm mathbf boldsymbol
-mathcal operatorname sim ne perp ll gg Leftrightarrow bar tilde hat partial det mathbb text star ast dfrac""".split())
+mathcal operatorname exp sim ne perp ll gg Leftrightarrow bar tilde hat partial det mathbb text star ast dfrac""".split())
 _PLAIN = [("λ", "lam"), ("σ", "sig"), ("β", "beta"), ("κ", "kap"), ("θ", "theta"), ("ϱ", "vrho"), (r"\bX\b", "X"), (r"\bB\b", "Bm"),
           (r"\bN\b", "N"), (r"\bM\b", "M"), (r"\bT\b", "T"), (r"\bNT\b", "N"), (r"\bNT\b", "T"), (r"\bQ, K, V\b", "pr_QKV"),
           (r"\b(?:row|angle) g\b", "g"), (r"\bsource m\b", "m"), (r"\b(?:antenna|[Tt]oken) n\b", "nel"), (r"\biteration k\b", "k"),
@@ -333,7 +333,7 @@ def check_steps(order):
         for s in reversed(p["steps"]):
             has = detect(s["eq"], f"{name}: {s['title']}")
             bad += [f"{name}: {s['title']}: {k} is not in the equation" for k in s["new"] if k not in has]
-            if not s["new"] or not re.search(r":=|:\\propto|\\leftarrow", s["eq"]):
+            if not s["rule"] and (not s["new"] or not re.search(r":=|:\\propto|\\leftarrow", s["eq"])):
                 bad.append(f"{name}: {s['title']}: defines nothing")
             parts = [detect(f"${q}$", name) for m in MATH.findall(s["eq"]) for q in re.split(r"\\q?quad", m)]   # defined and used in one line
             bad += [f"{name}: {s['title']}: {k} is never used" for k in s["new"] if k not in later and not s["end"] and sum(k in q for q in parts) < 2]
@@ -481,14 +481,14 @@ def lines_h(steps):
     return out
 
 
-def draw_lines(sl, steps, y, yb, what, more=None):
-    """Numbered lines (title, equation, explanation) from y down to yb at most; more: line -> its derivation."""
+def draw_lines(sl, steps, y, yb, what, more=None, at=1):
+    """Numbered lines (title, equation, explanation) from y down to yb at most; more: line -> its derivation; at: the first number."""
     col, hs = B.THEMES[CUR["theme"]][1], lines_h(steps)
     gap = min(GAP, (yb - y - sum(hs)) / len(steps))
     if gap < GAP_MIN:
         NOFIT.append(f"slide {len(B.prs.slides)} {what}: {sum(hs) + GAP_MIN * len(hs) - (yb - y):.2f} in too tall")
         gap = GAP_MIN
-    for i, (q, h) in enumerate(zip(steps, hs), 1):
+    for i, (q, h) in enumerate(zip(steps, hs), at):
         der = (more or {}).get(i)
         tw = LW - (BTN_W + 0.1 if der else 0)
         if text_w(f"{i}. {q['title']}", TITLE_PT, True) > tw - 0.1:
@@ -731,14 +731,31 @@ def end_slide(P):
 
 
 # ================================================================ the appendix: derivations, and the common symbols
-def der_lines(key, steps_of):
+def der_lines(d, steps_of):
     out = []
-    for q in SA.DER[key]["lines"]:
+    for q in d["lines"]:
         if len(q) == 2:                                        # (topic, number): a step that the main slide leaves out
             s = steps_of[q[0]][q[1] - 1]
             q = (s["title"], s["eq"], s["why"])
         out.append(dict(title=refs(q[0]), eq=q[1], why=refs(q[2])))
     return out
+
+
+def der_slide(k, d, at):
+    """(name in the checks, title, link target) of a derivation's slide; at: its first step's number, above 1 on a later slide."""
+    i = [v for _, v in SA.slides(SA.DER[k])].index(at) + 1
+    return f"derivation {k}" + (f", part {i}" if i > 1 else ""), d["title"] + (f": {d['part']}" if d["part"] else ""), f"der_{k}" + (f"_{i}" if i > 1 else "")
+
+
+def der_nav(sl, k, d, at):
+    """The buttons between the slides of one derivation, left of its Back buttons."""
+    x, pages = 10.35 - 1.6 * len(DER_FROM[k]), SA.slides(SA.DER[k])
+    i = [v for _, v in pages].index(at)
+    for j, s in ((i + 1, "Steps {} to {} ▸"), (i - 1, "◀ Steps {} to {}")):
+        if 0 <= j < len(pages):
+            q, a = pages[j]
+            button(sl, x, 0.12, 1.5, 0.34, s.format(a, a + len(q["lines"]) - 1), der_slide(k, q, a)[2])
+            x -= 1.6
 
 
 def appendix(steps_of):
@@ -750,27 +767,28 @@ def appendix(steps_of):
     for i, k in enumerate(order):
         button(sl, LX + 4.2 * (i // n), 1.2 + (i % n) * min(0.44, 6.0 / n), 4.05, min(0.36, 5.2 / n), f"{DER_NO[k]}  {SA.DER[k]['title']}", f"der_{k}", pt=11)
     note(sl, "Only if someone asks: the full algebra behind the steps. Each slide has a Back button.")
-    for k in order:
-        d, no = SA.DER[k], int(DER_NO[k][1:].split(".")[0])
+    for k, d, at in [(k, *q) for k in order for q in SA.slides(SA.DER[k])]:
+        no, (what, title, key) = int(DER_NO[k][1:].split(".")[0]), der_slide(k, d, at)
         ch = "basics" if no == 0 else KEYS[no - 1]
         CUR.update(no=no, name="Appendix: " + ("the basics" if no == 0 else NAME_OF[ch][0]), theme="Overview" if no == 0 else NAME_OF[ch][1], key=ch)
-        sl = new(d["title"], no=DER_NO[k], key=f"der_{k}")
+        sl = new(title, no=DER_NO[k], key=key)
+        der_nav(sl, k, d, at)
         for i, b in enumerate(reversed(DER_FROM[k])):
             button(sl, 10.35 - 1.6 * i, 0.12, 1.5, 0.34, f"◀ Back to {b}", b)
-        lines, table = der_lines(k, steps_of), d["check"]()
+        lines, table = der_lines(d, steps_of), d["check"]()
         cap = refs(d["cap"])
         plain = " ".join([cap] + [f"{q['title']} {q['why']}" for q in lines])
-        rows = rows_of(keys_of([q["eq"] for q in lines], [d["fig"]], plain, f"derivation {k}"))
-        yl = legend(sl, rows, what=d["title"]) - 0.06
-        draw_lines(sl, lines, TOP + 0.05, yl, f"derivation {k}")
+        rows = rows_of(keys_of([q["eq"] for q in lines], [d["fig"]], plain, what))
+        yl = legend(sl, rows, what=title) - 0.06
+        draw_lines(sl, lines, TOP + 0.05, yl, what, at=at)
         th = 0.3 + 0.3 * len(table)
         y = pictures(sl, [(d["fig"], cap)], TOP, max(yl - th, TOP + 1.6))
         A.text(sl, RX - 0.08, y - 0.04, RW, 0.28, "Check with real numbers", size=12, bold=True, color=B.THEMES[CUR["theme"]][1])
         m = len(table[0])
         C.table(sl, RX, y + 0.25, RW, table, {2: [2.75, 1.55], 3: [1.6, 1.35, 1.35], 4: [1.0, 1.1, 1.1, 1.1]}[m], size=10.5, head_fill=B.THEMES[CUR["theme"]][0])
         if y - 0.05 + th > yl + 0.02:
-            NOFIT.append(f"derivation {k}: the table is {y - 0.05 + th - yl:.2f} in too tall")
-        SLIDES.append(dict(n=len(B.prs.slides), title=f"derivation {k}", texts=[q["eq"] for q in lines], keys=rows, figs=[d["fig"]], plain=plain))
+            NOFIT.append(f"{what}: the table is {y - 0.05 + th - yl:.2f} in too tall")
+        SLIDES.append(dict(n=len(B.prs.slides), title=what, texts=[q["eq"] for q in lines], keys=rows, figs=[d["fig"]], plain=plain))
         note(sl, "Only if someone asks. Go through the titles; the table shows that both sides agree on our scene. Then use the Back button.")
 
 
@@ -918,7 +936,7 @@ def _fig_lik():
     g = int(np.argmin(v))
     ax.plot(m["az"][g], 0, "D", color=PR.PAL[1], ms=9, label=rf"least: ${m['az'][g]:.1f}^\circ$")
     PR._truth(ax, PR.D["gt1"])
-    ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel("how surprising the data are"); ax.set_ylim(-8, 1.45 * np.max(v - v.min())); ax.legend(loc="upper left")
+    ax.set_xlabel(r"$\theta$ [deg]"); ax.set_ylabel("how surprising the data are"); ax.set_ylim(-8, 1.9 * np.max(v - v.min())); ax.legend(loc="upper left", ncol=2)
     PR._save(fig, "st_lik")
     assert abs(m["az"][g] - m["est1"][0]) < 1e-9, "the likelihood's best angle is the beamscan's"
 
@@ -1210,7 +1228,7 @@ def setup():
                 txt += [t.get_text() for t in ax.get_legend().get_texts()]
         FIGTXT[name] = txt
         if name == "music_terms":                              # room for its legend below the curves
-            fig.axes[0].set_ylim(1e-7, 3); fig.axes[0].legend(loc="lower center", ncol=2, fontsize=7)
+            fig.axes[0].set_ylim(1e-10, 3); fig.axes[0].legend(loc="lower center", ncol=2, fontsize=7)
         if name == "ml_snap":                                  # its legend covered the curves
             fig.axes[0].legend(loc="lower right", fontsize=6.5, handlelength=1.3)
         if name == "lite_idea":                                # room for the star of the truth
@@ -1246,7 +1264,7 @@ def content(S):
     order = [(f"basics {p['id']}", p) for p in basics]
     for key, _, _ in TX.CHAPTERS:
         order += [(f"{key} {p['id']}", p) for p in ch[key]] + [(f"{key} recipe", [tex for _, tex, _ in recipe(key, S[key])[0]])]
-    order += [(f"derivation {k}", [q[1] for q in d["lines"] if len(q) == 3]) for k, d in SA.DER.items()]
+    order += [(f"derivation {k}", [q[1] for p, _ in SA.slides(d) for q in p["lines"] if len(q) == 3]) for k, d in SA.DER.items()]
     steps_of = {f"basics.{p['id']}": p["steps"] for p in basics} | {f"{k}.{p['id']}": p["steps"] for k in ch for p in ch[k]}
     bad = check_steps(order) + check_plan(steps_of) + check_words()
     assert not bad, "steps:\n" + "\n".join(bad)
@@ -1265,7 +1283,7 @@ def check_plan(steps_of):
         n = len(steps_of[t])
         shown = [i for g in pages for i in g["steps"]]
         der = {k for g in pages for k in g["more"].values()}
-        inside = {q[1] for k in der for q in SA.DER[k]["lines"] if len(q) == 2 and q[0] == t}
+        inside = {q[1] for k in der for p, _ in SA.slides(SA.DER[k]) for q in p["lines"] if len(q) == 2 and q[0] == t}
         bad += [f"{t}: step {i} is on no slide" for i in range(1, n + 1) if i not in shown and i not in inside]
         bad += [f"{t}: step {i} is planned twice or does not exist" for i in shown if shown.count(i) > 1 or i > n]
         bad += [f"{t}: a derivation at step {i}, which is on another slide" for g in pages for i in g["more"] if i not in g["steps"]]
@@ -1278,7 +1296,7 @@ def check_words():
     """Short sentences in the block diagrams, the captions and the derivations too."""
     txt = [(f"blocks {k}", t) for k, q in SB.BLOCKS.items() for t in [q["cap"]] + [b for _, b in q["boxes"]] + [f"{a} {b}" for a, b in q["qa"]]]
     txt += [(f"plan {k}", t) for k, pages in SB.PAGES.items() for g in pages for t in [c for _, c in g["figs"]] + [g["purpose"] or ""]]
-    txt += [(f"derivation {k}", t) for k, d in SA.DER.items() for t in [d["cap"], d["title"]] + [v for q in d["lines"] if len(q) == 3 for v in (q[0], q[2])]]
+    txt += [(f"derivation {k}", t) for k, q in SA.DER.items() for d, _ in SA.slides(q) for t in [d["cap"], d["title"], d["part"]] + [v for q in d["lines"] if len(q) == 3 for v in (q[0], q[2])]]
     return [f"{w}: too long: {q}" for w, t in txt for q in re.split(r"(?<=[.!?:;])\s+", t) if len(re.findall(r"[^\s]*\w[^\s]*", q)) > MAX_WORDS]
 
 

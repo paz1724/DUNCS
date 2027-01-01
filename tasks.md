@@ -1644,6 +1644,12 @@ Status: Done (2026-12-29; design: deck/presentation/DESIGN.md)
 - `[x]` deck/build_presentation_deck.py builds the deck without findings: 216 slides, 811 links
 - `[x]` Independent verifier: numbers, equations, wording, links (three rounds, every finding fixed)
 - `[x]` Run times measured again on a free computer, and confirmed by a verifier's own timing
+- `[x]` 2026-12-31, "That equation derivation is not clear to me": derivation A0.4 rewritten in eight steps on two slides (217 slides, 817 links)
+- `[x]` 2026-12-31, "the beamscan equations are not clear [...] fix all equation and make then very clear": the beamscan starts from the most
+  probable angle (three slides); 5 wrong lines and 27 unclear derivations rewritten; checked by a student reader and by a verifier against the
+  code (223 slides, 859 links)
+- `[x]` 2027-01-01, "Derivation A0.4 doesnt really explain the best signal for each angle": rewritten in sixteen steps on three slides; student
+  reader: pass; verifier: equations and numbers confirmed, five wordings fixed (224 slides, 865 links)
 
 ## In Progress
 
